@@ -35,6 +35,7 @@ Summary
 -   chore: add Node-native unit tests for schema accessors, shape traversal and URL matching
 -   chore: replace the upstream CI with a typecheck/test/build job and remove upstream store-publishing automation
 -   chore: start BB-Plus versioning at 0.1.0 and require Node >= 22.18 for the test runner
+-   docs: note that the legacy-verified skip uses a fixed 4 April 2023 snapshot
 -   feat: add a "skip government-verified accounts" option, enabled by default; turning it off treats Government verification as blockable
 -   feat: gate third-party integrations behind a blocking, versioned warning; migrated Soupcan settings start disabled (includes a revoke control)
 -   chore: rebrand the extension as BB-Plus with a new icon set and store-ready manifest metadata

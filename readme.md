@@ -45,6 +45,12 @@ By default, accounts you follow, accounts that follow you, legacy-verified accou
 government-verified accounts, affiliated organisations, and accounts above the
 follower threshold are spared. Every option is configurable from the extension popup.
 
+The legacy-verified check uses a fixed snapshot of accounts that held legacy
+verification on **4 April 2023**. X ended legacy verification in 2023, so the list is
+not updated and that is expected; there are no new legacy accounts to add. Accounts
+that later lost verification may remain on the snapshot. Turn
+**skip legacy verified users** off for indiscriminate muting.
+
 All state stays in the browser: IndexedDB for the queue and block history, extension
 storage for preferences. There is no telemetry and no third-party server, apart from
 the legacy-verified list that is downloaded from a public GitHub gist when the
