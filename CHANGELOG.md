@@ -35,6 +35,9 @@ Summary
 -   chore: add Node-native unit tests for schema accessors, shape traversal and URL matching
 -   chore: replace the upstream CI with a typecheck/test/build job and remove upstream store-publishing automation
 -   chore: start BB-Plus versioning at 0.1.0 and require Node >= 22.18 for the test runner
+-   chore: rebrand the extension as BB-Plus with a new icon set and store-ready manifest metadata
+-   chore: give the Firefox package a unique gecko ID and the AMO data-collection declaration
+-   docs: add a hosted privacy policy and a complete store submission pack
 -   fix: regenerate `package-lock.json` so `npm ci` installs esbuild's platform optional packages on Linux CI
 
 # v0.3.4 [2023.07.04]

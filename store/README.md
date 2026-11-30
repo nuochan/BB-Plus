@@ -1,0 +1,37 @@
+# Store submission pack
+
+Everything needed to submit BB-Plus to the Chrome Web Store, Firefox Add-ons, and
+Microsoft Edge Add-ons. Safari is deferred until the macOS build is verified.
+
+## Files
+
+-   [`listing.md`](listing.md) — name, short and long descriptions, category, URLs.
+-   [`permissions.md`](permissions.md) — plain-language justification for every
+    permission and host match.
+-   [`chrome-privacy-practices.md`](chrome-privacy-practices.md) — field-by-field
+    answers for the Chrome Web Store privacy practices tab.
+-   [`firefox-amo.md`](firefox-amo.md) — AMO data-collection declaration, source-code
+    note, and reviewer instructions.
+-   [`screenshots.md`](screenshots.md) — required image sizes and a capture checklist.
+-   [`release-checklist.md`](release-checklist.md) — build, verify, upload, and tag.
+
+## Submission order
+
+1. Publish the privacy page (`https://nuochan.github.io/BB-Plus/privacy.html`) and
+   confirm it loads.
+2. Run the release checklist and produce the Chrome and Firefox ZIPs.
+3. Submit Chrome first; its review is the longest. Then Edge (same ZIP), then Firefox.
+4. Safari is a separate App Store submission and requires a verified Mac build.
+
+## Identity
+
+The public name is **BB-Plus**, with the subtitle “a maintained fork of Blue Blocker”
+in descriptions. The icon is a blue rounded square with “BB+”. Descriptions state
+that the project is unofficial and not affiliated with X Corp. or the Blue Blocker
+maintainers.
+
+## Licence boundary
+
+BB-Plus is MPL-2.0. It does not bundle Make X Great Again code or data; the importer
+reads a file the user chooses. An imported snapshot remains under MXGA's AGPL-3.0
+terms. No store assets include X or Blue Blocker logos.

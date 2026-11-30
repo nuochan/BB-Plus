@@ -28,7 +28,7 @@ import { collectHeaders, matchEndpoint } from './match';
 				document.dispatchEvent(event);
 			}
 		} catch (e) {
-			console.debug('[Blue Blocker] could not dispatch an intercepted response', e);
+			console.debug('[BB-Plus] could not dispatch an intercepted response', e);
 		}
 	}
 

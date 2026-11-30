@@ -1,6 +1,6 @@
 import { resolveExtensionApi } from './api';
 
-export const logstr: string = '[Blue Blocker]';
+export const logstr: string = '[BB-Plus]';
 export const api = resolveExtensionApi(globalThis);
 export const DefaultOptions: Config = {
 	// by default, spare as many people as possible

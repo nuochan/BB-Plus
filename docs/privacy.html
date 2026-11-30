@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>BB-Plus Privacy Policy</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+				--bg: #ffffff;
+				--fg: #1f2937;
+				--muted: #4b5563;
+				--accent: #1d9bf0;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--bg: #0f172a;
+					--fg: #e5e7eb;
+					--muted: #9ca3af;
+				}
+			}
+			body {
+				margin: 0;
+				background: var(--bg);
+				color: var(--fg);
+				font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif;
+			}
+			main {
+				max-width: 68ch;
+				margin: 0 auto;
+				padding: 2.5rem 1.25rem 4rem;
+			}
+			h1,
+			h2 {
+				line-height: 1.25;
+			}
+			h1 {
+				margin-bottom: 0.25rem;
+			}
+			h2 {
+				margin-top: 2rem;
+			}
+			p,
+			li {
+				color: var(--fg);
+			}
+			.muted {
+				color: var(--muted);
+			}
+			a {
+				color: var(--accent);
+			}
+			code {
+				font-size: 0.92em;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<h1>BB-Plus Privacy Policy</h1>
+			<p class="muted">Last updated: 30 November 2026.</p>
+
+			<p>
+				BB-Plus is an unofficial, open-source fork of
+				<a href="https://github.com/kheina-com/Blue-Blocker">Blue Blocker</a>. It
+				is not affiliated with X Corp., Twitter, or the Blue Blocker maintainers.
+			</p>
+			<p>
+				This policy describes what the BB-Plus browser extension handles when you
+				use it.
+			</p>
+
+			<h2>Data the extension handles</h2>
+			<ul>
+				<li>
+					<strong>X response data.</strong> The extension reads the X API
+					responses that the page already loads. This includes posts, profile
+					fields, relationship flags, and verification flags. The data is
+					processed in your browser to decide whether an account matches your
+					settings. It is not sent to the BB-Plus maintainers.
+				</li>
+				<li>
+					<strong>Your X session credentials.</strong> The extension reads the
+					session cookies, CSRF token, and request headers that X itself uses,
+					and stores them in the extension's local storage. They are used only
+					to send mute or block requests to X under your own session. They are
+					never sent to the BB-Plus maintainers.
+				</li>
+				<li>
+					<strong>Local state.</strong> Settings, the mute/block queue, block
+					history, the safelist, and imported Make X Great Again account IDs are
+					stored locally in the browser's extension storage and IndexedDB.
+				</li>
+			</ul>
+
+			<h2>Network requests</h2>
+			<ul>
+				<li>
+					<strong>X.</strong> Mute and block requests go to the same X endpoints
+					the web client uses, with your existing session. BB-Plus does not
+					operate a proxy or a server for these actions.
+				</li>
+				<li>
+					<strong>Legacy-verified list.</strong> When "skip legacy verified
+					users" is enabled, the extension downloads a public CSV from a GitHub
+					gist. The request contains no account data.
+				</li>
+				<li>
+					<strong>Make X Great Again.</strong> When you press a fetch button on
+					the MXGA import page, the extension requests the public list from
+					<code>x.zuoluo.tv</code>. The request contains no account data.
+					Importing a file does not make any network request.
+				</li>
+				<li>
+					<strong>Optional integrations.</strong> If you enable an integration
+					such as Soupcan, the extension sends account data to that extension.
+					Its own privacy policy applies.
+				</li>
+			</ul>
+			<p>
+				BB-Plus has no analytics, advertising, telemetry, or developer-operated
+				server. It does not sell data.
+			</p>
+
+			<h2>Storage and deletion</h2>
+			<p>
+				All state is stored in your browser. Uninstalling the extension removes its
+				storage. The history, queue, safelist, and imported-list pages also
+				provide controls for clearing or removing entries.
+			</p>
+
+			<h2>Third parties</h2>
+			<ul>
+				<li>
+					X Corp. processes the mute and block requests described above under its
+					own terms.
+				</li>
+				<li>
+					The Make X Great Again project publishes the list format and data under
+					AGPL-3.0. BB-Plus does not bundle its code or data; a snapshot you
+					import remains subject to MXGA's terms.
+				</li>
+				<li>
+					The legacy-verified list is published by its own author on GitHub.
+				</li>
+			</ul>
+
+			<h2>Changes to this policy</h2>
+			<p>
+				The current version is kept in the repository at
+				<a
+					href="https://github.com/nuochan/BB-Plus/blob/main/privacy.md"
+					><code>privacy.md</code></a
+				>
+				and published at this page. Material changes are recorded in the
+				repository history.
+			</p>
+
+			<h2>Contact</h2>
+			<p>
+				Questions about this policy can be raised through
+				<a href="https://github.com/nuochan/BB-Plus/issues">GitHub Issues</a>.
+			</p>
+		</main>
+	</body>
+</html>

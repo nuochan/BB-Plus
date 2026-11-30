@@ -1,10 +1,10 @@
 <p align="center">
-	<img src="assets/marquee.png" alt="Blue Blocker" width="480">
+	<img src="assets/marquee.png" alt="BB-Plus" width="480">
 	<br>
-	Blocks paid Twitter Blue accounts on x.com.
+	Mutes or blocks paid blue-check accounts on X.
 </p>
 
-# Blue Blocker Plus (BB-Plus)
+# BB-Plus
 
 <p align="center">
 	<a href="https://github.com/nuochan/BB-Plus/actions/workflows/ci-main.yml"
@@ -20,13 +20,15 @@
 	<img src="https://img.shields.io/badge/license-MPL--2.0-blue" alt="License" />
 </p>
 
-BB-Plus is a maintained fork of [kheina-com/Blue-Blocker](https://github.com/kheina-com/Blue-Blocker).
+BB-Plus is a maintained fork of [kheina-com/Blue-Blocker](https://github.com/kheina-com/Blue-Blocker),
+previously published here as Blue Blocker Plus.
 The upstream project has not been updated since June 2025 and its maintainer is not accepting
 pull requests. X has changed both its client and its API since then. This fork restores blocking
 on the current site, starts its own version line at 0.1.0, and adds tests and a build pipeline so
 the next breakage is easier to find.
 
-Licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE).
+Licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE) and the
+[privacy policy](https://nuochan.github.io/BB-Plus/privacy.html).
 
 ## What it does
 
@@ -106,6 +108,10 @@ accounts that BB-Plus has not blocked yet.
     fired from the retry handler, and a Firefox consent check that was always truthy.
 -   Added unit tests (Node's built-in test runner, no extra dependencies) and a CI
     workflow that typechecks, tests, and builds the extension.
+-   Rebranded as BB-Plus with a new icon set and store-ready manifest metadata.
+-   Gave the Firefox package a unique extension ID and the AMO data-collection
+    declaration.
+-   Added a hosted privacy policy and a complete store submission pack.
 
 ## Install from a release
 
@@ -134,7 +140,7 @@ npm run build
 ### Firefox
 
 Firefox needs the Manifest V2 conversion performed by the makefile, which requires
-`jq` and `zip` to be installed.
+Firefox 142 or later, plus `jq` and `zip` to be installed.
 
 ```shell
 npm run build
@@ -155,7 +161,7 @@ Safari 17 or later.
 1. Run `npm run build`.
 2. Run `xcrun safari-web-extension-converter ./build` and follow the prompts.
 3. Open the generated project in Xcode and run the app.
-4. In Safari, open **Settings > Extensions**, enable **Blue Blocker Plus**, and while
+4. In Safari, open **Settings > Extensions**, enable **BB-Plus**, and while
    testing allow unsigned extensions from the **Develop** menu if Safari asks.
 
 Safari support is new and has not yet been verified on a Mac by the BB-Plus maintainers.
@@ -183,6 +189,14 @@ Project layout:
 -   `src/shared.ts` - block decisions, queueing, toasts.
 -   `src/background` - queue consumer, IndexedDB, toolbar state.
 -   `src/pages` and `src/popup` - options, queue, history, safelist and integrations UI.
+
+## Store submission
+
+BB-Plus is not yet listed in a store. The submission pack in
+[`store/README.md`](store/README.md) contains the listing copy, permission
+justifications, Chrome privacy-practice answers, Firefox AMO declaration, screenshot
+checklist, and release checklist. Chrome and Edge are the first targets, then Firefox;
+Safari follows once the Mac build is verified.
 
 ## Notes and limitations
 

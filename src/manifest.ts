@@ -1,16 +1,27 @@
 import { defineManifest } from '@crxjs/vite-plugin';
 
 export default defineManifest({
-	name: 'Blue Blocker Plus',
-	description: 'Blocks paid Twitter Blue accounts on x.com and twitter.com',
+	name: 'BB-Plus',
+	short_name: 'BB-Plus',
+	description: 'Mutes or blocks paid blue-check accounts on X. Local-only, reversible, open source.',
 	version: '0.1.0',
+	homepage_url: 'https://github.com/nuochan/BB-Plus',
 	manifest_version: 3,
 	icons: {
+		'16': 'icon/icon-16.png',
+		'32': 'icon/icon-32.png',
+		'48': 'icon/icon-48.png',
 		'128': 'icon/icon-128.png',
 	},
 	action: {
+		default_title: 'BB-Plus',
 		default_popup: 'src/popup/index.html',
-		default_icon: 'icon/icon-128.png',
+		default_icon: {
+			'16': 'icon/icon-16.png',
+			'32': 'icon/icon-32.png',
+			'48': 'icon/icon-48.png',
+			'128': 'icon/icon-128.png',
+		},
 	},
 	background: {
 		service_worker: 'src/background/index.ts',
