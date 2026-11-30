@@ -1,9 +1,9 @@
 import { defineManifest } from '@crxjs/vite-plugin';
 
 export default defineManifest({
-	name: 'Blue Blocker',
-	description: 'Blocks all Twitter Blue verified users on twitter.com',
-	version: '0.4.17',
+	name: 'Blue Blocker Plus',
+	description: 'Blocks paid Twitter Blue accounts on x.com and twitter.com',
+	version: '0.1.0',
 	manifest_version: 3,
 	icons: {
 		'128': 'icon/icon-128.png',
@@ -20,6 +20,8 @@ export default defineManifest({
 		{
 			matches: ['*://*.twitter.com/*', '*://twitter.com/*', '*://*.x.com/*', '*://x.com/*'],
 			js: ['src/content/index.ts'],
+			// Install the fetch/XHR hooks before the first API call of the page.
+			run_at: 'document_start',
 		},
 	],
 	permissions: ['storage', 'unlimitedStorage'],

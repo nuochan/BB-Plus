@@ -41,6 +41,10 @@ import {
 	isFollowedBy,
 	isBlocking,
 	isMuting,
+	isBlueVerified,
+	getVerifiedType,
+	getAffiliateLabelType,
+	exceedsFollowerThreshold,
 } from './utilities';
 
 // TODO: tbh this file shouldn't even exist anymore and should be
@@ -61,9 +65,11 @@ export function SetHeaders(headers: { [k: string]: string }) {
 	});
 }
 
-setInterval(blockCache.clear, 10 * 60e3); // clear the cache every 10 minutes
+// Passing the method itself loses its `this` binding; every call then throws
+// and the caches are never cleared.
+setInterval(() => blockCache.clear(), 10 * 60e3); // clear the cache every 10 minutes
 // this is just here so we don't double add users unnecessarily (and also overwrite name)
-setInterval(UnblockCache.clear, 10 * 60e3);
+setInterval(() => UnblockCache.clear(), 10 * 60e3);
 
 const twitterWindowRegex = /^https?:\/\/(?:\w+\.)?(?:twitter|x)\.com(?=$|\/)/;
 
@@ -349,7 +355,12 @@ function queueBlockUser(
 					config.mute ? 'mute' : 'block'
 				} due to ${ReasonMap[reason]}.`,
 			),
-		);
+		)
+		.catch(e => {
+			// Never let a failed enqueue surface as an unhandled rejection.
+			blockCache.delete(user_id);
+			console.error(logstr, `failed to queue ${FormatBlueBlockerUser(user)}`, e);
+		});
 }
 
 function checkBlockQueue(): Promise<void> {
@@ -524,88 +535,6 @@ function blockUser(user: BlockUser, attempt = 1) {
 							);
 						}
 
-						const options: {
-							body: string;
-							headers: { [k: string]: string };
-							method: string;
-							credentials: RequestCredentials;
-						} = {
-							body,
-							headers,
-							method: 'POST',
-							credentials: 'include',
-						};
-
-						fetch(url, options)
-							.then(response => {
-								console.debug(
-									logstr,
-									`${config.mute ? 'mute' : 'block'} response:`,
-									response,
-								);
-
-								if (response.status === 403 || response.status === 401) {
-									// user has been logged out, we need to stop queue and re-add
-									consumer.stop();
-									QueuePush(user);
-									api.storage.local.set({
-										[EventKey]: { type: UserLogoutEvent },
-									});
-									console.log(
-										logstr,
-										'user is logged out, queue consumer has been halted.',
-									);
-								} else if (response.status === 404) {
-									AddUserBlockHistory(user, HistoryStateGone).catch(e =>
-										console.error(logstr, e),
-									);
-									console.log(
-										logstr,
-										`could not ${
-											config.mute ? 'mute' : 'block'
-										} ${FormatLegacyName(user.user)}, user no longer exists`,
-									);
-								} else if (response.status >= 300) {
-									consumer.stop();
-									QueuePush(user);
-									console.error(
-										logstr,
-										`failed to ${
-											config.mute ? 'mute' : 'block'
-										} ${FormatLegacyName(
-											user.user,
-										)}, consumer stopped just in case.`,
-										response,
-									);
-								} else {
-									blockCounter.increment();
-									AddUserBlockHistory(user).catch(e => console.error(logstr, e));
-									console.log(
-										logstr,
-										`${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(
-											user.user,
-										)} due to ${ReasonMap[user.reason]}.`,
-									);
-									api.storage.local.set({
-										[EventKey]: { type: UserBlockedEvent, ...user },
-									});
-								}
-							})
-							.catch(error => {
-								if (attempt < 3) {
-									blockUser(user, attempt + 1);
-								} else {
-									QueuePush(user);
-									console.error(
-										logstr,
-										`failed to ${
-											config.mute ? 'mute' : 'block'
-										} ${FormatLegacyName(user.user)}:`,
-										user,
-										error,
-									);
-								}
-							});
 					});
 			});
 	});
@@ -619,24 +548,27 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 		return;
 	}
 
-	const formattedUserName = FormatBlueBlockerUser(user);
+	if (!user || user.rest_id === undefined) {
+		return;
+	}
+
+	let formattedUserName: string;
+	try {
+		formattedUserName = FormatBlueBlockerUser(user);
+	} catch (e) {
+		// Newer payloads occasionally omit both name fields. Skipping is
+		// correct: an unnamed user cannot be rendered in the history or toast.
+		console.debug(logstr, 'skipped a user object without a usable name', user);
+		return;
+	}
 
 	// set up this funky little function so that we can return to exit early from verified block but continue with other steps
 	const done: boolean = await (async (): Promise<boolean> => {
 		try {
-			if (
-				user?.rest_id === undefined ||
-				getUserName(user) === undefined ||
-				getScreenName(user) === undefined
-			) {
-				throw new Error('invalid user object passed to BlockBlueVerified');
-			}
-
-			const hasBlockableVerifiedTypes = blockableVerifiedTypes.has(
-				user.legacy?.verified_type || '',
-			);
+			const verifiedType = getVerifiedType(user);
+			const hasBlockableVerifiedTypes = blockableVerifiedTypes.has(verifiedType);
 			const hasBlockableAffiliateLabels = blockableAffiliateLabels.has(
-				user.affiliates_highlighted_label?.label?.userLabelType || '',
+				getAffiliateLabelType(user),
 			);
 
 			// some unified logic so it's not copied in a bunch of places. log everything as debug because it'll be noisy
@@ -671,19 +603,14 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 			}
 
 			// since we can be fairly certain all user objects will be the same, break this into a separate function
-			if (
-				user.legacy?.verified_type &&
-				!blockableVerifiedTypes.has(user.legacy.verified_type)
-			) {
+			if (verifiedType && !blockableVerifiedTypes.has(verifiedType)) {
 				return false;
 			}
 
-			const legacyDbRejectMessage =
-				'could not access the legacy verified database, skip legacy has been disabled.';
 			// step 1: is user verified
 			if (
 				!config.skipBlueCheckmark &&
-				(user.is_blue_verified || hasBlockableVerifiedTypes || hasBlockableAffiliateLabels)
+				(isBlueVerified(user) || hasBlockableVerifiedTypes || hasBlockableAffiliateLabels)
 			) {
 				if (
 					// group for skip-verified option
@@ -710,7 +637,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 				} else if (
 					// verified by follower count
 					config.skip1Mplus &&
-					user.legacy?.followers_count > config.skipFollowerCount
+					exceedsFollowerThreshold(user, config.skipFollowerCount)
 				) {
 					console.log(
 						logstr,

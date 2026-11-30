@@ -1,49 +1,128 @@
 <p align="center">
-	<img src="https://github.com/kheina-com/blue-blocker/raw/main/assets/marquee.png" alt="Blue Blocker Logo">
+	<img src="assets/marquee.png" alt="Blue Blocker" width="480">
 	<br>
-	Blocks all Verified Twitter Blue users on twitter.com
+	Blocks paid Twitter Blue accounts on x.com.
 </p>
 
-## Usage
+# Blue Blocker Plus (BB-Plus)
 
-Nothing! Just install and say goodbye to all the paid blue checkmarks!
+BB-Plus is a maintained fork of [kheina-com/Blue-Blocker](https://github.com/kheina-com/Blue-Blocker).
+The upstream project has not been updated since June 2025 and its maintainer is not accepting
+pull requests. X has changed both its client and its API since then. This fork restores blocking
+on the current site, starts its own version line at 0.1.0, and adds tests and a build pipeline so
+the next breakage is easier to find.
 
-By default, Blue Blocker does not block users you follow or who follow you that have purchased Twitter Blue. You can change this and other settings from the extension context menu found by clicking the extension icon in your browser's toolbar.
+Licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE).
 
-## Install
+## What it does
 
-[![Available from Chrome Webstore](assets/chrome.png)](https://chrome.google.com/webstore/detail/blue-blocker/jgpjphkbfjhlbajmmcoknjjppoamhpmm)
-[![Available from Firefox Add-ons](assets/firefox.png)](https://addons.mozilla.org/en-US/firefox/addon/blue-blocker/)
-[![Available from Microsoft Edge Add-ons](assets/edge.png)](https://microsoftedge.microsoft.com/addons/detail/blue-blocker/hicoljclclooehbejnglkgohmclmipip)
+The extension watches the X API responses that the page already loads, identifies
+accounts with a paid blue checkmark (and options such as business verification,
+promoted tweets, or disallowed words), and adds them to a local queue. A background
+consumer blocks or mutes those accounts at the interval configured in the popup.
 
-## Development
+By default, accounts you follow, accounts that follow you, legacy-verified accounts,
+affiliated organisations, and accounts above the follower threshold are spared.
+Every option is configurable from the extension popup.
 
-1. Check if your `Node.js` version is >= **18**.
-2. Make sure you have [`jq`](https://jqlang.github.io/jq/) installed via your system package manager, e.g. via `apt-get install jq` on systems with `apt-get`.
-3. Run `npm install` in the Blue-Blocker directory to install the npm-managed dependencies.
+All state stays in the browser: IndexedDB for the queue and block history, extension
+storage for preferences. There is no telemetry and no third-party server, apart from
+the legacy-verified list that is downloaded from a public GitHub gist when the
+"skip legacy verified" option is enabled.
 
-run the command
+## Changes in BB-Plus 0.1.0
+
+-   Restored blocking on Chromium 146+ and current Firefox builds. Chromium now exposes
+    a partial `browser` global, which previously hid `chrome.action` and crashed the
+    service worker.
+-   Restored parsing after X moved timeline traffic from `XMLHttpRequest` to `fetch()`.
+    Both transports are intercepted now, and the request headers needed for blocking
+    are captured from either one.
+-   Made parsing tolerant of X's new user schema. Display names and handles are read
+    from `core`, verification from `verification` and the top-level flag, follower
+    counts from `relationship_counts`, and relationship flags from
+    `relationship_perspectives`, with the old `legacy` locations kept as fallbacks.
+    This also fixes the "skip accounts over N followers" option, which had silently
+    stopped working when `legacy.followers_count` disappeared.
+-   Added a shape-based parser that finds timeline entries without relying on a fixed
+    GraphQL operation name or JSON path. Unknown timeline operations fall back to it
+    instead of raising an error toast.
+-   Fixed several latent bugs: unbound cache-clear timers, a duplicated block request
+    fired from the retry handler, and a Firefox consent check that was always truthy.
+-   Added unit tests (Node's built-in test runner, no extra dependencies) and a CI
+    workflow that typechecks, tests, and builds the extension.
+
+## Install from source
+
+Requirements: Node.js >= 22.18 and npm.
 
 ```shell
-npm run dev
+git clone https://github.com/nuochan/BB-Plus.git
+cd BB-Plus
+npm install
+npm run build
 ```
 
-### Chrome
+### Chrome and Edge
 
-1. run `npm run dev` or `npm run build`
-2. Visit the [chrome extentions page](chrome://extensions/)
-    1. (or enter `chrome://extensions/` in the Chrome url bar)
-3. Enable `Developer mode` in the top right
-4. Click `Load unpacked` in the top left and select `blue-blocker/build` folder
+1. Run `npm run build`.
+2. Open `chrome://extensions` (or `edge://extensions`).
+3. Enable **Developer mode**.
+4. Choose **Load unpacked** and select the `build` directory.
 
 ### Firefox
 
-1. Run `npm run build`
-2. Run `make firefox`
-3. Visit the [firefox addon debugging page](about:debugging#/runtime/this-firefox)
-    1. (or enter `about:debugging#/runtime/this-firefox` in the Firefox url bar)
-4. Click `Load Temporary Add-on` in the top right and select `manifest.json` in the `blue-blocker/build` folder
+Firefox needs the Manifest V2 conversion performed by the makefile, which requires
+`jq` and `zip` to be installed.
 
-## License
+```shell
+npm run build
+make firefox
+```
 
-This work is licensed under the [Mozilla Public License 2.0](https://choosealicense.com/licenses/mpl-2.0/), allowing for public, private, and commercial use so long as access to this library's source code is provided. If this library's source code is modified, then the modified source code must be licensed under the same license or an [applicable GNU license](https://www.mozilla.org/en-US/MPL/2.0/#1.12) and made publicly available.
+Then open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and
+select `build/manifest.json`.
+
+The Firefox add-on is temporary: it is removed when the browser closes. Reload it with
+the same steps after a restart.
+
+## Development
+
+```shell
+npm install
+npm run dev        # Vite dev server
+npm run typecheck  # TypeScript only
+npm test           # Node-native unit tests
+npm run build      # production build in build/
+```
+
+The tests cover the schema accessors, the shape-based traversal, and URL matching.
+They run directly on TypeScript through Node's built-in type stripping, so no test
+framework is installed.
+
+Project layout:
+
+-   `src/injected` - page-context fetch and XHR hooks; forwards matching responses.
+-   `src/content` - listens for those events, routes by operation, runs the parsers.
+-   `src/parsers` - path-based parsers plus the shape-based fallback.
+-   `src/shared.ts` - block decisions, queueing, toasts.
+-   `src/background` - queue consumer, IndexedDB, toolbar state.
+-   `src/pages` and `src/popup` - options, queue, history, safelist and integrations UI.
+
+## Notes and limitations
+
+-   Blocking requires a logged-in X session. The extension reuses the page's own
+    credentials and CSRF token; it never asks for a password.
+-   X changes its private API frequently. The shape-based fallback is designed to keep
+    working through renames, but a change to the user object itself may still need a
+    code update. Please open an issue with the console output if blocking stops.
+-   Automated blocking can be rate-limited or flagged by X. The default interval is
+    deliberately conservative; lowering it increases that risk.
+-   The extension does not collect analytics, and no data leaves the browser except the
+    requests the extension makes to X itself.
+
+## Credits
+
+Original project: [kheina-com/Blue-Blocker](https://github.com/kheina-com/Blue-Blocker)
+by kheina and contributors. The legacy-verified list comes from
+[travisbrown's public gist](https://gist.github.com/travisbrown/b50d6745298cccd6b1f4697e4ec22103).

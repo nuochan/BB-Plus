@@ -1,25 +1,7 @@
-let _api: {
-	action: typeof chrome.action | typeof browser.browserAction;
-	runtime: typeof chrome.runtime;
-	storage: typeof chrome.storage | typeof browser.storage;
-	tabs: typeof chrome.tabs | typeof browser.tabs;
-	management: typeof chrome.management | typeof browser.management;
-};
-try {
-	_api = {
-		// @ts-ignore
-		runtime: browser.runtime,
-		storage: browser.storage,
-		action: browser.browserAction,
-		contentScripts: browser.contentScripts,
-		tabs: browser.tabs,
-		management: browser.management,
-	};
-} catch (ReferenceError) {
-	_api = chrome;
-}
-export const api = _api;
+import { resolveExtensionApi } from './api';
+
 export const logstr: string = '[Blue Blocker]';
+export const api = resolveExtensionApi(globalThis);
 export const DefaultOptions: Config = {
 	// by default, spare as many people as possible
 	// let the user decide if they want to be stricter

@@ -1,4 +1,4 @@
-import { api, logstr, EventKey, ErrorEvent } from '../constants';
+import { logstr } from '../constants';
 import { BlockBlueVerified } from '../shared';
 import { getScreenName, getUserName, isFollowing } from '../utilities';
 // This file contains a bit of a special case for responses. many responses
@@ -72,15 +72,21 @@ export function ParseTimelineUser(obj: any, config: CompiledConfig, from_blue: b
 function handleTweetObject(obj: any, config: CompiledConfig, promoted: boolean) {
 	let ptr = obj,
 		uses_blue_feats = false;
+	if (ptr?.__typename === 'TweetWithVisibilityResults' && ptr.tweet) {
+		ptr = ptr.tweet;
+	}
 	for (const key of UserObjectPath) {
-		if (ptr.__typename == 'TweetTombstone') {
+		if (ptr?.__typename == 'TweetTombstone') {
 			// If we hit a deleted tweet, we bail
 			return;
 		}
-		if (ptr.hasOwnProperty(key)) {
+		if (ptr && Object.prototype.hasOwnProperty.call(ptr, key)) {
 			ptr = ptr[key];
+			if (ptr?.__typename === 'TweetWithVisibilityResults' && ptr.tweet) {
+				ptr = ptr.tweet;
+			}
 			if (
-				ptr.__typename == 'Tweet' &&
+				ptr?.__typename == 'Tweet' &&
 				(ptr?.note_tweet?.is_expandable == true ||
 					typeof ptr?.edit_control?.edit_tweet_ids?.initial_tweet_id == 'string')
 			) {
@@ -88,8 +94,10 @@ function handleTweetObject(obj: any, config: CompiledConfig, promoted: boolean) 
 			}
 		}
 	}
-	if (ptr.__typename !== 'User') {
-		console.error(logstr, 'could not parse tweet', obj);
+	if (ptr?.__typename !== 'User') {
+		// Schema drift is expected; the shape-based fallback will retry this
+		// payload. Do not raise a user-facing error toast for it.
+		console.debug(logstr, 'could not parse tweet', obj);
 		return;
 	}
 	ptr.promoted_tweet = promoted;
@@ -99,12 +107,16 @@ function handleTweetObject(obj: any, config: CompiledConfig, promoted: boolean) 
 }
 
 export function ParseTimelineTweet(tweet: any, config: CompiledConfig) {
-	if (IgnoreTweetTypes.has(tweet.itemContent.itemType)) {
+	const itemContent = tweet?.itemContent ?? tweet?.item?.itemContent;
+	if (!itemContent) {
+		return;
+	}
+	if (IgnoreTweetTypes.has(itemContent.itemType)) {
 		return;
 	}
 
 	let promoted: boolean = false;
-	if (tweet?.itemContent?.promotedMetadata !== undefined) {
+	if (itemContent?.promotedMetadata !== undefined) {
 		promoted = true;
 	} else if (PromotedStrings.has(tweet?.clientEventInfo?.component)) {
 		promoted = true;
@@ -114,54 +126,91 @@ export function ParseTimelineTweet(tweet: any, config: CompiledConfig) {
 		promoted = true;
 	}
 
+	// Ads carry the advertiser's user object outside the tweet, under
+	// promotedMetadata.advertiser_results.result.
+	const advertiser = itemContent?.promotedMetadata?.advertiser_results?.result;
+	if (advertiser?.__typename === 'User') {
+		BlockBlueVerified(advertiser as BlueBlockerUser, config);
+	}
+
 	try {
+		const tweetResult = itemContent?.tweet_results?.result;
 		const userResult =
-			tweet?.itemContent?.tweet_results?.result?.core?.user_results?.result ||
-			tweet?.itemContent?.tweet_results?.result?.tweet?.core?.user_results?.result;
-		const following = isFollowing(userResult);
-		if (
-			config.skipFollowingQrts &&
-			following &&
-			(tweet?.itemContent?.tweet_results?.result?.legacy?.is_quote_status ||
-				tweet?.tweet_results?.result?.legacy?.retweeted_status_result)
-		) {
+			tweetResult?.core?.user_results?.result ||
+			tweetResult?.tweet?.core?.user_results?.result;
+		const following = userResult ? isFollowing(userResult) : false;
+		const isQuoteOrRetweet =
+			tweetResult?.legacy?.is_quote_status ||
+			tweetResult?.quoted_status_result?.result !== undefined ||
+			tweetResult?.legacy?.retweeted_status_result !== undefined;
+		if (config.skipFollowingQrts && following && isQuoteOrRetweet) {
 			const skippedUser =
-				tweet?.itemContent?.tweet_results?.result?.legacy?.retweeted_status_result?.result
-					?.core?.user_results?.result ||
-				tweet?.itemContent?.tweet_results?.result?.quoted_status_result?.result?.core
-					?.user_results?.result;
-			const username = getUserName(skippedUser);
-			const screenName = getScreenName(skippedUser);
-			console.log(
-				logstr,
-				`skipping ${username} (@${screenName}) because they got retweeted by someone you follow`,
-			);
+				tweetResult?.legacy?.retweeted_status_result?.result?.core?.user_results?.result ||
+				tweetResult?.quoted_status_result?.result?.core?.user_results?.result;
+			if (skippedUser) {
+				const username = getUserName(skippedUser);
+				const screenName = getScreenName(skippedUser);
+				console.log(
+					logstr,
+					`skipping ${username} (@${screenName}) because they got retweeted by someone you follow`,
+				);
+			}
 		}
 		// Handle retweets and quoted tweets (check the retweeted user, too)
-		else if (tweet?.itemContent?.tweet_results?.result?.quoted_status_result?.result) {
-			handleTweetObject(
-				tweet.itemContent.tweet_results.result.quoted_status_result.result,
-				config,
-				promoted,
-			);
-		} else if (
-			tweet?.itemContent?.tweet_results?.result?.legacy?.retweeted_status_result?.result
-		) {
-			handleTweetObject(
-				tweet.itemContent.tweet_results.result.legacy.retweeted_status_result.result,
-				config,
-				promoted,
-			);
+		else if (tweetResult?.quoted_status_result?.result) {
+			handleTweetObject(tweetResult.quoted_status_result.result, config, promoted);
+		} else if (tweetResult?.legacy?.retweeted_status_result?.result) {
+			handleTweetObject(tweetResult.legacy.retweeted_status_result.result, config, promoted);
 		}
-		handleTweetObject(tweet.itemContent, config, promoted);
+		handleTweetObject(itemContent, config, promoted);
 	} catch (e) {
 		console.error(logstr, 'found unexpected tweet shape:', JSON.stringify(tweet), e);
-		api.storage.local.set({
-			[EventKey]: {
-				type: ErrorEvent,
-			},
-		});
 	}
+}
+
+// Shared by the path-based parser and the shape-based fallback. Returns the
+// number of entry objects examined.
+export function ProcessEntries(
+	entries: any[],
+	config: CompiledConfig,
+	fromBlue = false,
+): number {
+	let processed = 0;
+	for (const tweet of entries ?? []) {
+		const content = tweet?.content ?? tweet?.item?.content ?? tweet?.item;
+		const entryType = content?.entryType;
+		if (!entryType) {
+			continue;
+		}
+
+		switch (entryType) {
+			case 'TimelineTimelineItem':
+				if (content.itemContent?.itemType === 'TimelineTweet') {
+					ParseTimelineTweet(content, config);
+					processed++;
+				} else if (content.itemContent?.itemType === 'TimelineUser') {
+					ParseTimelineUser(content, config, fromBlue);
+					processed++;
+				}
+				break;
+
+			case 'TimelineTimelineModule':
+				for (const innerTweet of content.items || []) {
+					ParseTimelineTweet(innerTweet?.item ?? innerTweet, config);
+				}
+				processed++;
+				break;
+
+			default:
+				if (!IgnoreTweetTypes.has(entryType)) {
+					// A new entry type is a schema change, not a crash: log it and
+					// let the rest of the payload be processed.
+					console.debug(logstr, `unhandled timeline entry type: ${entryType}`);
+				}
+		}
+	}
+
+	return processed;
 }
 
 export function HandleInstructionsResponse(
@@ -209,12 +258,9 @@ export function HandleInstructionsResponse(
 		}
 	}
 	if (tweets === undefined) {
-		console.error(
-			logstr,
-			'response object does not contain an instruction to add entries',
-			body,
+		throw new Error(
+			`response object does not contain an instruction to add entries for ${e.detail.parsedUrl[1]}`,
 		);
-		return;
 	}
 
 	tweets.entries = tweets.entries || [];
@@ -230,39 +276,8 @@ export function HandleInstructionsResponse(
 		];
 	}
 
-	// tweets object should now contain an array of all returned tweets
-	for (const tweet of tweets.entries) {
-		// parse each tweet for the user object
-		switch (tweet?.content?.entryType) {
-			case null:
-				console.error(logstr, 'tweet structure does not match expectation', tweet);
-				break;
-
-			case 'TimelineTimelineItem':
-				if (tweet.content.itemContent?.itemType == 'TimelineTweet') {
-					ParseTimelineTweet(tweet.content, config);
-				} else if (tweet.content.itemContent?.itemType == 'TimelineUser') {
-					const from_blue = e.detail.parsedUrl[1] == 'BlueVerifiedFollowers';
-					ParseTimelineUser(tweet.content.itemContent, config, from_blue);
-				}
-				break;
-
-			case 'TimelineTimelineModule':
-				for (const innerTweet of tweet.content.items || []) {
-					ParseTimelineTweet(innerTweet.item, config);
-				}
-				break;
-
-			default:
-				if (!IgnoreTweetTypes.has(tweet.content.entryType)) {
-					throw {
-						message: `unexpected tweet type found: ${tweet?.content?.entryType}`,
-						name: 'TweetType',
-						tweet,
-					};
-				}
-		}
-	}
+	const fromBlue = e.detail.parsedUrl[1] == 'BlueVerifiedFollowers';
+	ProcessEntries(tweets.entries, config, fromBlue);
 
 	if (isAddToModule) {
 		tweets.moduleItems = tweets.entries?.[0]?.content?.items || [];

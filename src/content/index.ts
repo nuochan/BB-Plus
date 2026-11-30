@@ -2,6 +2,7 @@ import { SetHeaders } from '../shared';
 import { api, logstr, DefaultOptions, emojiRegExp, ErrorEvent, EventKey } from '../constants';
 import { escapeRegExp } from '../utilities';
 import { HandleInstructionsResponse } from '../parsers/instructions';
+import { HandleGenericResponse } from '../parsers/generic';
 import { HandleForYou } from '../parsers/timeline';
 import { HandleTypeahead } from '../parsers/search';
 import { HandleUnblock } from '../parsers/unblock';
@@ -45,6 +46,30 @@ function compileConfig(config: Config): CompiledConfig {
 	} as CompiledConfig;
 }
 
+// Unknown operations that can still carry users. This is deliberately broad:
+// X renames GraphQL operations without notice, and the shape-based parser is
+// the fallback that keeps blocking alive across those renames.
+const TimelineLikeOperation = /(Timeline|Tweets|Tweet|Follow|Search|UserBy|Recommend|List|Community)/i;
+
+function handleInstructions(
+	e: CustomEvent<BlueBlockerEvent>,
+	body: any,
+	config: CompiledConfig,
+) {
+	try {
+		HandleInstructionsResponse(e, body, config);
+	} catch (err) {
+		console.debug(
+			logstr,
+			'path-based parse failed for',
+			e.detail.parsedUrl[1],
+			'- using shape-based parsing',
+			err,
+		);
+		HandleGenericResponse(e, body, config);
+	}
+}
+
 function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 	if (e.detail.status < 300) {
 		SetHeaders(e.detail.request.headers);
@@ -57,7 +82,8 @@ function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 		const config = _config as Config;
 		const body_str = e.detail.body;
 		try {
-			const parsed_body = JSON.parse(body_str);
+			// XHR with responseType "json" hands over an object instead of text.
+			const parsed_body = typeof body_str === 'string' ? JSON.parse(body_str) : body_str;
 			if (parsed_body?.error || parsed_body?.errors) {
 				// another error response, this time returned as a 200!
 				console.debug(
@@ -87,7 +113,7 @@ function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 				case 'BlueVerifiedFollowers':
 				case 'Favoriters':
 				case 'Retweeters':
-					return HandleInstructionsResponse(e, parsed_body, compileConfig(config));
+					return handleInstructions(e, parsed_body, compileConfig(config));
 				case 'timeline/home.json':
 				case 'search/adaptive.json':
 					return HandleForYou(e, parsed_body, compileConfig(config));
@@ -97,17 +123,22 @@ function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 					return HandleUserByScreenName(e, parsed_body, compileConfig(config));
 				case 'recommendations.json':
 					return HandleRecommendations(e, parsed_body, compileConfig(config));
-				default:
-					console.error(
+				default: {
+					const operation = String(e.detail.parsedUrl[1] ?? '');
+					if (TimelineLikeOperation.test(operation)) {
+						console.debug(
+							logstr,
+							'unrecognized timeline operation, using shape-based parsing:',
+							operation,
+						);
+						return HandleGenericResponse(e, parsed_body, compileConfig(config));
+					}
+					console.debug(
 						logstr,
-						"found an unexpected url that we don't know how to handle",
-						e,
+						'ignoring an endpoint with no parseable users:',
+						operation,
 					);
-					api.storage.local.set({
-						[EventKey]: {
-							type: ErrorEvent,
-						},
-					});
+				}
 			}
 		} catch (error) {
 			console.error(logstr, 'unexpected error occurred while parsing request body', {

@@ -127,7 +127,11 @@ function sliderMirror(
 		);
 		input.addEventListener('change', e => {
 			const target = e.target as HTMLInputElement;
-			const targetValue = parseInt(target.value);
+			const targetValue = parseInt(target.value, 10);
+			if (!Number.isFinite(targetValue)) {
+				target.value = config[key].toString();
+				return;
+			}
 			const textValue = targetValue.toString() + 's';
 			document
 				.getElementsByName(target.name + '-value')
@@ -305,7 +309,7 @@ document.addEventListener('DOMContentLoaded', () => {
 				if (!startup) {
 					updateSavedStatus(target.id + '-status', target.checked ? 'paused' : 'resumed');
 				}
-				api.action.setIcon({
+				api.action?.setIcon({
 					path: target.checked ? '/icon/icon-128-greyscale.png' : '/icon/icon-128.png',
 				});
 			},
@@ -343,7 +347,13 @@ document.addEventListener('DOMContentLoaded', () => {
 			.forEach(e => (e.innerText = abbreviate(config.skipFollowerCount)));
 		inputMirror('skip-follower-count', config.skipFollowerCount, e => {
 			const target = e.target as HTMLInputElement;
-			const value = parseInt(target.value);
+			const value = parseInt(target.value, 10);
+			if (!Number.isFinite(value) || value < 0) {
+				// An empty or malformed field used to be stored as NaN, which
+				// silently disabled the follower threshold until re-entered.
+				updateSavedStatus(target.name + '-status', 'invalid');
+				return;
+			}
 			const textValue = abbreviate(value);
 			document
 				.getElementsByName('skip-follower-count-value')

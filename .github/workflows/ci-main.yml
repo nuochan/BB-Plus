@@ -1,73 +1,59 @@
----
-name: "Test (CI)"
+name: CI
 
 on:
   push:
-    branches: ["main", "ci-workflow"]
+    branches: [main]
   pull_request:
-    # The branches below must be a subset of the branches above
-    branches: ["main", "ci-workflow"]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  test-with-npm:
-    runs-on: ubuntu-22.04
-    strategy:
-      fail-fast: false
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4.1.0
-        with:
-          node-version: '18'
-      - name: Package install
-        run: |
-          npm --version && npm install
-          sudo npm install -g vite
-      - name: Package build
-        run: |
-          npm ci
-          if test -x "$(which timeout)"; then \
-            (timeout -v 1m npm run dev) || echo "never mind"; \
-          elif test -x "$(which gtimeout)"; then \
-            (gtimeout -v 1m npm run dev) || echo "never mind"; \
-          else \
-            sync && echo "'npm run dev' ought to be run under timeout"; \
-          fi
-          npm run build || vite build || make
-      - name: Firefox build
-        run: make firefox
-      - name: zip source code
-        run: |
-          zip "blue-blocker-source-$(make version).zip" -r ./* -x ".git/*" \
-           "build/*" "node_modules/*" ".vscode/*" ".editorconfig"
-
-  test-with-yarn:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4.1.0
-        with:
-          node-version: '18'
-      - name: Package install
-        run: |
-          yarn install
-          yarn global add vite
-      - name: Package build
-        run: yarn
-      - name: Package test
-        run: yarn check || yarn run build || vite build || make
-      - name: Package audit
-        run: yarn audit || echo "audit failed, but whatever, nothing matters"
-
-  linting:
+  build-and-test:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: actionlint
-        uses: devops-actions/actionlint@v0.1.3
-      - name: yamllint
-        uses: reviewdog/action-yamllint@v1
+      - uses: actions/setup-node@v4
         with:
-          reporter: github-pr-review
-          yamllint_flags: '.github/'
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: blue-blocker-build
+          path: build
+          if-no-files-found: error
+
+  package:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Package browser zips
+        run: |
+          make chrome
+          make firefox
+      - name: Upload zips
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-zips
+          path: "*.zip"
+          if-no-files-found: error

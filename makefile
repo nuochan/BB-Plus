@@ -3,9 +3,8 @@
 
 export PATH = $(shell echo "$${PATH}:./node_modules/node-jq/bin")
 
-_ := $(shell rm -rf build && npm run build)
-VERSION := $(shell cat build/manifest.json | jq .version)
-PKG_VERSION := $(shell jq .version package.json)
+VERSION := $(shell cat build/manifest.json | jq -r .version)
+PKG_VERSION := $(shell jq -r .version package.json)
 
 ifneq ($(VERSION), $(PKG_VERSION))
 $(error Extension version mismatch. manifest: $(VERSION), package.json: $(PKG_VERSION))

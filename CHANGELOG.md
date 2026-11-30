@@ -9,6 +9,21 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.1.0 [2026.11.30]
+
+-   fix: detect the WebExtension namespace per API, so Chromium 146+ (which exposes a partial `browser` global) no longer loses `chrome.action` and crashes the service worker (#427)
+-   fix: read blue verification, relationship flags and follower counts from the current user schema (`core`, `verification`, `relationship_perspectives`, `relationship_counts`), with legacy fallbacks (#437)
+-   fix: intercept `fetch()` as well as `XMLHttpRequest`; x.com moved timeline traffic to fetch, so responses were never parsed
+-   fix: locate timeline entries by shape when the GraphQL operation or the `instructions` path changes; unknown timeline operations no longer raise an error toast
+-   fix: handle promoted-tweet advertisers, `TweetWithVisibilityResults`, and `UserByScreenName` responses
+-   fix: bind the block-cache clear timers (the unbound methods threw on every interval) and remove a duplicated block request fired from the retry handler
+-   fix: honour the Firefox consent state on startup; `canLoad` was tested as an object and was therefore always truthy
+-   fix: reject an empty or non-numeric follower threshold instead of storing `NaN` and silently disabling the option
+-   perf: install the page hooks at `document_start` and create the toast container once `<body>` exists
+-   chore: add Node-native unit tests for schema accessors, shape traversal and URL matching
+-   chore: replace the upstream CI with a typecheck/test/build job and remove upstream store-publishing automation
+-   chore: start BB-Plus versioning at 0.1.0 and require Node >= 22.18 for the test runner
+
 # v0.3.4 [2023.07.04]
 
 -   feat: show alert when user is logged out

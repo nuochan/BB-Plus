@@ -71,9 +71,10 @@ export function HandleUserByScreenName(
 	body: any,
 	config: CompiledConfig,
 ) {
-	let obj = body?.data?.user?.result;
-
-	let userObj = obj.user_results?.result;
+	// The profile response already contains the user object at
+	// data.user.result; the old `user_results` lookup always logged "empty
+	// user result" and never blocked a profile author.
+	const userObj = body?.data?.user?.result;
 	if (!userObj) {
 		console.log(logstr, 'empty user result');
 		return;
@@ -89,5 +90,5 @@ export function HandleUserByScreenName(
 		return;
 	}
 
-	BlockBlueVerified(obj.user_results.result, config);
+	BlockBlueVerified(userObj, config);
 }

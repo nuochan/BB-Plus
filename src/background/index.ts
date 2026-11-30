@@ -29,16 +29,22 @@ import {
 	RemoveUserFromHistory,
 } from './db';
 
-api.action.setBadgeBackgroundColor({ color: '#666' });
-if (api.action.hasOwnProperty('setBadgeTextColor')) {
-	// setBadgeTextColor requires chrome 110+
-	api.action.setBadgeTextColor({ color: '#fff' });
+const action = api.action as typeof chrome.action | undefined;
+if (!action) {
+	// A missing toolbar API must not take the whole service worker down.
+	console.error(logstr, 'toolbar action API is unavailable; badge and icon updates are disabled');
+} else {
+	action.setBadgeBackgroundColor({ color: '#666' });
+	if (typeof (action as any).setBadgeTextColor === 'function') {
+		// setBadgeTextColor requires chrome 110+
+		(action as any).setBadgeTextColor({ color: '#fff' });
+	}
 }
 
 // TODO: change to message listener ?
 api.storage.local.onChanged.addListener(items => {
 	if (items.hasOwnProperty('BlockCounter')) {
-		api.action.setBadgeText({
+		action?.setBadgeText({
 			text: abbreviate(items.BlockCounter.newValue),
 		});
 	}
@@ -46,7 +52,7 @@ api.storage.local.onChanged.addListener(items => {
 
 api.storage.sync.get(DefaultOptions).then(async items => {
 	// set initial extension state
-	api.action.setIcon({
+	action?.setIcon({
 		path: items.suspendedBlockCollection
 			? '/icon/icon-128-greyscale.png'
 			: '/icon/icon-128.png',
@@ -77,6 +83,7 @@ async function registerConsentScript() {
 	const consentScript = {
 		matches: ['*://*.twitter.com/*', '*://twitter.com/*', '*://*.x.com/*', '*://x.com/*'],
 		js: [{file: path}],
+		runAt: 'document_start',
 	}
 	// this is a method in MV2, so it's kosher here
 	// @ts-ignore
@@ -94,6 +101,7 @@ async function registerContentScript() {
 	const contentScript = {
 		matches: ['*://*.twitter.com/*', '*://twitter.com/*', '*://*.x.com/*', '*://x.com/*'],
 		js: [{file: path}],
+		runAt: 'document_start',
 	};
 	// @ts-ignore see above
 	api.contentScripts.register(contentScript).then(
@@ -110,7 +118,9 @@ api.runtime.onStartup.addListener(() => {
 		api.runtime?.getBrowserInfo().then(info => {
 			if(/Firefox/.test(info.name)) {
 				api.storage.local.get({"canLoad": false}).then( val => {
-					if (!val) {
+					// The previous check tested the wrapper object, which is always
+					// truthy, so every start skipped the consent screen.
+					if (!val.canLoad) {
 						registerConsentScript();
 					}
 					else {
