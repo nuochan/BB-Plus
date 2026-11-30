@@ -1,0 +1,29 @@
+name: Question
+description: Ask about behaviour, settings, or development
+title: "[question] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask a focused question. Do not include cookies, tokens, or private data.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What would you like to know?
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: BB-Plus version and browser
+      placeholder: 0.1.0, Edge 158
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Settings, steps, or links that would help answer the question.

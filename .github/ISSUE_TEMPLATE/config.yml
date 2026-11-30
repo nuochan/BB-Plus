@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/nuochan/BB-Plus/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue.
+  - name: MXGA blacklist appeal
+    url: https://github.com/foru17/make-x-great-again/issues/new
+    about: Appeal an entry in the Make X Great Again list with its maintainers.
