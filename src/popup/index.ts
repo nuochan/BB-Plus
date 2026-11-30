@@ -11,6 +11,7 @@ function checkHandler(
 		optionName?: string;
 		callback?: (t: HTMLInputElement, startup: boolean) => void;
 		statusText?: string;
+		confirmUncheck?: string;
 	} = {},
 ) {
 	// @ts-ignore
@@ -48,6 +49,18 @@ function checkHandler(
 
 	target.addEventListener('input', e => {
 		const target = e.target as HTMLInputElement;
+
+		if (
+			!target.checked &&
+			options.confirmUncheck &&
+			!window.confirm(options.confirmUncheck)
+		) {
+			// The user backed out: restore the visual state without saving.
+			target.checked = true;
+			ele.forEach(label => label.classList.add('checked'));
+			return;
+		}
+
 		api.storage.sync
 			.set({
 				[key]: target.checked,
@@ -325,7 +338,18 @@ document.addEventListener('DOMContentLoaded', () => {
 		checkHandler(skipFollowingQrts, config, 'skipFollowingQrts');
 		checkHandler(skipVerified, config, 'skipVerified');
 		checkHandler(skipAffiliated, config, 'skipAffiliated');
-		checkHandler(skipGovernment, config, 'skipGovernment');
+		checkHandler(skipGovernment, config, 'skipGovernment', {
+			confirmUncheck:
+				'Government-verified accounts, including official agencies, will be treated as blockable. Continue?',
+			callback(target: HTMLInputElement, startup: boolean) {
+				if (!startup) {
+					updateSavedStatus(target.id + '-status');
+				}
+				document.getElementsByName('skip-government-warning').forEach(e => {
+					e.style.display = target.checked ? 'none' : '';
+				});
+			},
+		});
 		checkHandler(skip1Mplus, config, 'skip1Mplus', {
 			optionName: 'skip-follower-count-option',
 		});
