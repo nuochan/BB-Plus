@@ -1,0 +1,146 @@
+// Parser for Make X Great Again's public v1 snapshots.
+//
+// MXGA is AGPL-3.0. BB-Plus does not bundle its code or data: this module only
+// understands the documented JSON schema so a user can import a snapshot they
+// downloaded themselves.
+//
+// blacklist/v1.json: { schema, generatedAt, count, list: [{ handle, x_user_id,
+//   verdict_label, confidence, reasons, evidence_text, reporters, published_at }] }
+// whitelist/v1.json: { schema, generatedAt, count, list: [{ handle, x_user_id,
+//   last_scored }] }
+
+export type MxgaKind = 'blacklist' | 'whitelist';
+
+export interface MxgaEntry {
+	handle: string;
+	userId: string | null;
+	verdict: string | null;
+	confidence: number | null;
+	reasons: string[];
+	evidence: string | null;
+	reporters: number | null;
+	publishedAt: number | null;
+}
+
+export interface MxgaList {
+	kind: MxgaKind;
+	schema: number;
+	generatedAt: number | null;
+	entries: MxgaEntry[];
+	withoutId: number;
+}
+
+function isObject(value: unknown): value is Record<string, any> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function finiteNumber(value: unknown): number | null {
+	return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function normalizeHandle(value: unknown): string {
+	if (typeof value !== 'string') {
+		return '';
+	}
+	return value.trim().replace(/^@/, '').toLowerCase();
+}
+
+function normalizeId(value: unknown): string | null {
+	if (typeof value === 'string' && /^\d+$/.test(value)) {
+		return value;
+	}
+	if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
+		return String(value);
+	}
+	return null;
+}
+
+function detectKind(list: Record<string, any>[]): MxgaKind {
+	for (const entry of list) {
+		if (typeof entry.verdict_label === 'string' || typeof entry.confidence === 'number') {
+			return 'blacklist';
+		}
+		if (typeof entry.last_scored === 'number') {
+			return 'whitelist';
+		}
+	}
+	throw new Error('cannot tell whether this is an MXGA blacklist or whitelist');
+}
+
+export function parseMxgaList(input: unknown): MxgaList {
+	if (!isObject(input)) {
+		throw new Error('the MXGA snapshot must be a JSON object');
+	}
+	if (input.schema !== 1) {
+		throw new Error(`unsupported MXGA schema: ${String(input.schema)}`);
+	}
+	if (!Array.isArray(input.list)) {
+		throw new Error('the MXGA snapshot is missing its "list" array');
+	}
+
+	const rawEntries = input.list.filter(isObject);
+	const kind = detectKind(rawEntries);
+
+	const entries: MxgaEntry[] = [];
+	let withoutId = 0;
+	for (const raw of rawEntries) {
+		const handle = normalizeHandle(raw.handle);
+		if (!handle) {
+			continue;
+		}
+		const userId = normalizeId(raw.x_user_id);
+		if (!userId) {
+			withoutId++;
+		}
+		entries.push({
+			handle,
+			userId,
+			verdict: typeof raw.verdict_label === 'string' ? raw.verdict_label : null,
+			confidence: finiteNumber(raw.confidence),
+			reasons: Array.isArray(raw.reasons)
+				? raw.reasons.filter((reason): reason is string => typeof reason === 'string')
+				: [],
+			evidence: typeof raw.evidence_text === 'string' ? raw.evidence_text : null,
+			reporters: finiteNumber(raw.reporters),
+			publishedAt: finiteNumber(raw.published_at),
+		});
+	}
+
+	return {
+		kind,
+		schema: 1,
+		generatedAt: finiteNumber(input.generatedAt),
+		entries,
+		withoutId,
+	};
+}
+
+// Highest-confidence entries first, then most independently reported, then
+// most recently published. Only entries with an X numeric ID can be queued,
+// because the block endpoint keys on the ID and handles can change.
+export function prioritizeBlacklist(entries: MxgaEntry[], limit: number): MxgaEntry[] {
+	return entries
+		.filter(entry => entry.userId !== null)
+		.sort(
+			(a, b) =>
+				(b.confidence ?? 0) - (a.confidence ?? 0) ||
+				(b.reporters ?? 0) - (a.reporters ?? 0) ||
+				(b.publishedAt ?? 0) - (a.publishedAt ?? 0),
+		)
+		.slice(0, Math.max(0, limit));
+}
+
+export function formatMxgaReason(entry: MxgaEntry): string {
+	const parts = [entry.verdict ? `MXGA ${entry.verdict}` : 'MXGA listed'];
+	if (entry.confidence !== null) {
+		parts.push(`confidence ${entry.confidence}`);
+	}
+	if (entry.reasons.length > 0) {
+		parts.push(entry.reasons.slice(0, 4).join('; '));
+	}
+	return parts.join(' — ').slice(0, 500);
+}
+
+export function mergeIds(existing: string[], incoming: string[]): string[] {
+	return [...new Set([...existing, ...incoming])].sort();
+}

@@ -1,0 +1,21 @@
+main {
+	max-width: 70ch;
+}
+
+section {
+	margin-top: 1.25rem;
+}
+
+input[type='number'] {
+	width: 7ch;
+	margin: 0 0.35rem;
+}
+
+#preview-breakdown {
+	font-size: 0.9rem;
+	opacity: 0.85;
+}
+
+#import-status {
+	min-height: 1.5em;
+}

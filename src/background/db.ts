@@ -399,6 +399,27 @@ export function AddUserToQueue(blockUser: BlockUser): Promise<void> {
 	});
 }
 
+export function RemoveUsersFromQueue(userIds: string[]): Promise<void> {
+	if (userIds.length === 0) {
+		return Promise.resolve();
+	}
+
+	return ConnectDb().then(
+		qdb =>
+			new Promise<void>((resolve, reject) => {
+				const transaction = qdb.transaction([queueDbStore], 'readwrite');
+				transaction.onabort = transaction.onerror = reject;
+				transaction.oncomplete = () => resolve();
+
+				const store = transaction.objectStore(queueDbStore);
+				for (const userId of userIds) {
+					store.delete(userId);
+				}
+				transaction.commit();
+			}),
+	);
+}
+
 export function PopUserFromQueue(): Promise<BlockUser | null> {
 	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throw
 	return new Promise<BlockUser | null>(async (resolve, reject) => {
@@ -440,6 +461,19 @@ export function PopUserFromQueue(): Promise<BlockUser | null> {
 		ConnectDb().finally(() => {
 			throw e; // re-throw error to retry
 		}),
+	);
+}
+
+export function WholeHistory(): Promise<BlockedUser[]> {
+	return ConnectDb().then(
+		hdb =>
+			new Promise<BlockedUser[]>((resolve, reject) => {
+				const transaction = hdb.transaction([historyDbStore], 'readonly');
+				transaction.onabort = transaction.onerror = reject;
+				const req = transaction.objectStore(historyDbStore).getAll();
+				req.onerror = reject;
+				req.onsuccess = () => resolve(req.result as BlockedUser[]);
+			}),
 	);
 }
 

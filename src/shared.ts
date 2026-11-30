@@ -56,6 +56,37 @@ const blockCounter = new BlockCounter(api.storage.local);
 const blockCache: Set<string> = new Set();
 export const UnblockCache: Set<string> = new Set();
 
+// MXGA whitelist imported by the user, kept in local storage because the sync
+// quota cannot hold thousands of entries. Cached as a Set for lookup; the
+// listener invalidates it after an import.
+let mxgaWhitelistCache: Promise<Set<string>> | null = null;
+
+function loadMxgaWhitelist(): Promise<Set<string>> {
+	if (!mxgaWhitelistCache) {
+		mxgaWhitelistCache = api.storage.local
+			.get({ mxgaWhitelist: [] })
+			.then(items => new Set<string>((items.mxgaWhitelist as string[]) ?? []))
+			.catch(error => {
+				// A failed read must not stop blocking or produce an unhandled
+				// rejection; treat it as an empty safelist and retry next change.
+				console.error(logstr, 'could not read the imported MXGA safelist', error);
+				mxgaWhitelistCache = null;
+				return new Set<string>();
+			});
+	}
+	return mxgaWhitelistCache;
+}
+
+async function isMxgaWhitelisted(userId: string): Promise<boolean> {
+	return (await loadMxgaWhitelist()).has(userId);
+}
+
+api.storage.local.onChanged.addListener(items => {
+	if (items.hasOwnProperty('mxgaWhitelist')) {
+		mxgaWhitelistCache = null;
+	}
+});
+
 export function SetHeaders(headers: { [k: string]: string }) {
 	api.storage.local.get({ headers: {} }).then(items => {
 		// so basically we want to only update items that have values
@@ -523,6 +554,12 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 	}
 
 	if (!user || user.rest_id === undefined) {
+		return;
+	}
+
+	if (await isMxgaWhitelisted(String(user.rest_id))) {
+		// An imported MXGA whitelist outranks every other rule: the community
+		// has confirmed this account as legitimate.
 		return;
 	}
 

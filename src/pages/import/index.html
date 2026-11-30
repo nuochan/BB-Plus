@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>MXGA lists</title>
+		<link href="../style.css" rel="stylesheet" />
+		<link href="./style.css" rel="stylesheet" />
+		<link href="/icon/icon-128.png" rel="icon" type="image/png" sizes="128x128" />
+		<script src="./index.ts" type="module"></script>
+	</head>
+	<body>
+		<main>
+			<h1>MXGA lists</h1>
+			<p class="subtitle">
+				Reads a Make X Great Again v1 snapshot (<code>blacklist/v1.json</code> or
+				<code>whitelist/v1.json</code>) from a file you choose. The file is parsed
+				locally and never uploaded.
+			</p>
+			<p class="subtitle">
+				Download the snapshot from
+				<a
+					href="https://github.com/foru17/make-x-great-again/tree/data-mirror/data"
+					target="_blank"
+					>the MXGA data-mirror branch</a
+				>. BB-Plus does not bundle MXGA's code or data; MXGA is AGPL-3.0 and its
+				data remains under its own terms.
+			</p>
+			<p class="subtitle" id="import-status">choose a file to preview it</p>
+
+			<div class="option">
+				<p>list file</p>
+				<input id="import-file" type="file" accept="application/json,.json" />
+				<label for="import-file" class="button">choose</label>
+			</div>
+
+			<section id="preview" hidden>
+				<h2 id="preview-kind"></h2>
+				<p class="subtitle" id="preview-counts"></p>
+				<p class="subtitle" id="preview-breakdown"></p>
+
+				<div id="blacklist-actions" class="option" hidden>
+					<label for="queue-limit">queue the first</label>
+					<input id="queue-limit" type="number" min="1" max="5000" value="100" />
+					<span>accounts (highest confidence first)</span>
+					<a id="queue-import" class="button">queue them</a>
+					<p class="subtitle">
+						Safe pacing blocks roughly one account every 45 seconds to 4
+						minutes, so a large import takes hours or days.
+					</p>
+				</div>
+
+				<div id="whitelist-actions" class="option" hidden>
+					<a id="whitelist-import" class="button">add to local safelist</a>
+					<p class="subtitle">
+						Accounts on this list will never be blocked by BB-Plus, and any
+						matching queued entries are removed.
+					</p>
+					<p class="subtitle">
+						currently <span id="whitelist-count">0</span> imported accounts.
+						<a id="whitelist-clear" class="button">clear imported safelist</a>
+					</p>
+				</div>
+			</section>
+
+			<section id="export">
+				<h2>Export BB-Plus block history for MXGA</h2>
+				<p class="subtitle">
+					Writes an <code>mxga-backup</code> v1 file that MXGA's backup importer
+					accepts as hidden accounts. Each block keeps its reason; no spam verdict
+					is invented unless the account came from an imported MXGA blacklist
+					entry.
+				</p>
+				<div class="option">
+					<label>
+						<input id="export-queue" type="checkbox" />
+						include accounts still waiting in the queue
+					</label>
+					<a id="export-mxga" class="button">export for MXGA</a>
+				</div>
+				<p class="subtitle" id="export-status"></p>
+			</section>
+		</main>
+	</body>
+</html>

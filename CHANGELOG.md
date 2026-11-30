@@ -21,6 +21,8 @@ Summary
 -   feat: opt-in silent mode that hides every toast, including errors (idea from solusops' fork)
 -   feat: opt-in block reason for accounts that mention `@grok`, reading text from `note_tweet`, `legacy.full_text`, and wrapped results (idea from upstream PR #412 by rougetimelord; rewritten for the current schema)
 -   feat: bounded randomised block pacing with bursts, rests, a session cap, rate-limit back-off, and a lease-based cross-tab lock; the fixed block-interval setting is removed (model adapted from cancerdoc389's `feat/humanise-block-pacing` branch)
+-   feat: import Make X Great Again v1 snapshots; blacklist entries queue with their verdict and reasons, whitelist entries become a local safelist that outranks every blocking rule (data format by foru17/MXGA)
+-   feat: export BB-Plus block history as an MXGA `mxga-backup` v1 file for MXGA's backup importer, preserving reasons without inventing spam verdicts
 -   feat: Safari build path using the same MV3 output and Xcode's converter, plus promise-namespace detection for Safari (idea from upstream PR #430 by alcayaga)
 -   fix: reject an empty or non-numeric follower threshold instead of storing `NaN` and silently disabling the option
 -   fix: ignore community cards and the inline tweet composer, and stop on tweet tombstones instead of reporting parse errors (from upstream PR #412)

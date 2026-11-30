@@ -30,6 +30,38 @@ storage for preferences. There is no telemetry and no third-party server, apart 
 the legacy-verified list that is downloaded from a public GitHub gist when the
 "skip legacy verified" option is enabled.
 
+## Make X Great Again lists
+
+BB-Plus can read the public v1 snapshots published by
+[Make X Great Again](https://github.com/foru17/make-x-great-again):
+
+-   **`blacklist/v1.json`** queues accounts for blocking or muting. BB-Plus keeps
+    the X numeric ID and records the verdict, confidence, and first reasons as the
+    queue reason. Entries without an X numeric ID are skipped, because handles can
+    change. You choose how many accounts to take; the highest-confidence entries
+    are selected first.
+-   **`whitelist/v1.json`** adds accounts to a local safelist. They are never
+    blocked, and matching entries are removed from the queue.
+
+Download a snapshot from the
+[data-mirror branch](https://github.com/foru17/make-x-great-again/tree/data-mirror/data),
+open the extension popup, and choose **import MXGA list** in the advanced tab.
+
+The import is file-based on purpose: BB-Plus neither fetches nor bundles MXGA's
+AGPL-3.0 code or data. A snapshot you import remains subject to MXGA's own terms.
+Only the v1 full snapshots are read; the sharded CDN format is not imported. Safe
+pacing means a large import takes hours or days, so start with a small limit and
+review the queue page. Keep an x.com tab open: the queue is consumed there.
+
+### Exporting BB-Plus blocks to MXGA
+
+The same page exports your blocked history in MXGA's `mxga-backup` v1 format.
+MXGA's backup importer accepts the `data.hidden` section as locally hidden
+accounts. Each record keeps the BB-Plus reason and date; a spam verdict is
+included only when the block originally came from an imported MXGA blacklist
+entry. Ticking **include accounts still waiting in the queue** also exports
+accounts that BB-Plus has not blocked yet.
+
 ## Changes in BB-Plus 0.1.0
 
 -   Restored blocking on Chromium 146+ and current Firefox builds. Chromium now exposes
@@ -149,3 +181,4 @@ Ideas and fixes adapted into BB-Plus, with thanks:
 -   **isowkii** — shape-based parsing.
 -   **solusops** — silent mode.
 -   **alcayaga** — Safari packaging (upstream PR #430).
+-   **foru17 and the MXGA contributors** — the public v1 list format that the importer reads.
