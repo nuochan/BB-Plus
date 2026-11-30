@@ -71,15 +71,22 @@ npm run build
 ## Commit and pull request rules
 
 - Commit subjects are imperative and explain what changed; the body explains why.
-- Every commit must be signed. CI and repository rules enforce this on `main`.
-- `main` is PR-only. Direct pushes are rejected by the ruleset; open a pull request
-  from a topic branch. The required checks are `build-and-test`, `package`,
-  `njsscan code scanning`, `dependency-review`, and `CodeQL`.
+- Every commit must be signed. The ruleset enforces this on `main` for accounts
+  without a bypass; the owner's bypass does not change the policy.
+- `main` is PR-only for contributors. Open a pull request from a topic branch;
+  direct pushes are rejected for accounts without a ruleset bypass. The required
+  checks are `build-and-test`, `package`, `njsscan code scanning`,
+  `dependency-review`, and `CodeQL`.
+- The repository owner has a ruleset bypass with `always` mode. The owner may push
+  directly or merge without waiting for checks. The bypass is ruleset-wide, so it
+  also covers required signatures and force-push/deletion protection. The owner
+  continues to sign commits and run the local gates; CI still runs on every push.
 - Every pull request includes an AI statement. You remain responsible for the
   change, including code you did not write yourself.
 - Keep the pull request description accurate: summary, type, testing, and risk.
 - Complete the checklist in `.github/pull_request_template.md`.
-- A maintainer reviews on a best-effort basis. CI must pass before merge.
+- A maintainer reviews on a best-effort basis. Required checks must pass before
+  merge for contributors; the owner may bypass them.
 
 ## Releases
 
