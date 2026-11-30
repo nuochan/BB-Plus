@@ -19,6 +19,7 @@ import {
 	IntegrationStateReceiveOnly,
 	ReasonDisallowedWordsOrEmojis,
 	ReasonUsingBlueFeatures,
+	ReasonUsingGrok,
 	SoupcanExtensionId,
 	IntegrationStateSendAndReceive,
 } from './constants';
@@ -391,18 +392,15 @@ async function checkBlockQueue(): Promise<void> {
 		throw new Error('block queue is empty');
 	}
 
-	blockUser(item);
+	await blockUser(item);
 }
 
-const consumer = new QueueConsumer(api.storage.local, checkBlockQueue, async () => {
-	const items = await api.storage.sync.get({ blockInterval: DefaultOptions.blockInterval });
-	return items.blockInterval * 1000;
-});
+const consumer = new QueueConsumer(api.storage.local, checkBlockQueue);
 consumer.start();
 
 const CsrfTokenRegex = /ct0=\s*(\w+)(?:;|$)/;
 
-function blockUser(user: BlockUser, attempt = 1) {
+async function blockUser(user: BlockUser, attempt = 1): Promise<void> {
 	const match = window.location.href.match(twitterWindowRegex);
 
 	if (!match) {
@@ -418,114 +416,102 @@ function blockUser(user: BlockUser, attempt = 1) {
 		url = `${root}/i/api/1.1/`;
 	}
 
-	api.storage.sync.get(DefaultOptions).then(_config => {
-		const config = _config as Config;
-		if (config.mute) {
-			url += 'mutes/users/create.json';
-		} else {
-			url += 'blocks/create.json';
+	const config = (await api.storage.sync.get(DefaultOptions)) as Config;
+	const verb = config.mute ? 'mute' : 'block';
+	url += config.mute ? 'mutes/users/create.json' : 'blocks/create.json';
+
+	const storedHeaders = (await api.storage.local.get({ headers: null })).headers as {
+		[k: string]: string;
+	} | null;
+	const req_headers = storedHeaders ?? {};
+
+	const body = `user_id=${user.user_id}`;
+	const headers: { [k: string]: string } = {
+		'content-length': body.length.toString(),
+		'content-type': 'application/x-www-form-urlencoded',
+	};
+
+	for (const header of Headers) {
+		if (req_headers[header]) {
+			headers[header] = req_headers[header];
 		}
+	}
 
-		api.storage.local
-			.get({ headers: null })
-			.then(items => items.headers as { [k: string]: string })
-			.then(req_headers => {
-				const body = `user_id=${user.user_id}`;
-				const headers: { [k: string]: string } = {
-					'content-length': body.length.toString(),
-					'content-type': 'application/x-www-form-urlencoded',
-				};
+	// attempt to manually set the csrf token to the current active cookie
+	const csrf = CsrfTokenRegex.exec(document.cookie);
+	if (csrf) {
+		headers['x-csrf-token'] = csrf[1];
+	} else {
+		// default to the request's csrf token
+		headers['x-csrf-token'] = req_headers['x-csrf-token'];
+	}
 
-				for (const header of Headers) {
-					if (req_headers[header]) {
-						headers[header] = req_headers[header];
-					}
-				}
+	let response: Response;
+	try {
+		response = await fetch(url, {
+			body,
+			headers,
+			method: 'POST',
+			credentials: 'include',
+		});
+	} catch (error) {
+		if (attempt < 3) {
+			return blockUser(user, attempt + 1);
+		}
+		QueuePush(user).catch(e => console.error(logstr, 'failed to re-queue', e));
+		console.error(
+			logstr,
+			`failed to ${verb} ${FormatLegacyName(user.user)}:`,
+			user,
+			error,
+		);
+		return;
+	}
 
-				// attempt to manually set the csrf token to the current active cookie
-				const csrf = CsrfTokenRegex.exec(document.cookie);
-				if (csrf) {
-					headers['x-csrf-token'] = csrf[1];
-				} else {
-					// default to the request's csrf token
-					headers['x-csrf-token'] = req_headers['x-csrf-token'];
-				}
+	console.debug(logstr, `${verb} response:`, response);
 
-				const options: {
-					body: string;
-					headers: { [k: string]: string };
-					method: string;
-					credentials: RequestCredentials;
-				} = {
-					body,
-					headers,
-					method: 'POST',
-					credentials: 'include',
-				};
-
-				fetch(url, options)
-					.then(response => {
-						console.debug(logstr, 'block response:', response);
-
-						if (response.status === 403 || response.status === 401) {
-							// user has been logged out, we need to stop queue and re-add
-							consumer.stop();
-							QueuePush(user);
-							api.storage.local.set({ [EventKey]: { type: UserLogoutEvent } });
-							console.log(
-								logstr,
-								'user is logged out, queue consumer has been halted.',
-							);
-						} else if (response.status === 404) {
-							AddUserBlockHistory(user, HistoryStateGone).catch(e =>
-								console.error(logstr, e),
-							);
-							console.log(
-								logstr,
-								`could not block ${FormatLegacyName(
-									user.user,
-								)}, user no longer exists`,
-							);
-						} else if (response.status >= 300) {
-							consumer.stop();
-							QueuePush(user);
-							console.error(
-								logstr,
-								`failed to block ${FormatLegacyName(
-									user.user,
-								)}, consumer stopped just in case.`,
-								response,
-							);
-						} else {
-							blockCounter.increment();
-							AddUserBlockHistory(user).catch(e => console.error(logstr, e));
-							console.log(
-								logstr,
-								`blocked ${FormatLegacyName(user.user)} due to ${
-									ReasonMap?.[user.reason] ?? user?.external_reason
-								}.`,
-							);
-							api.storage.local.set({
-								[EventKey]: { type: UserBlockedEvent, ...user },
-							});
-						}
-					})
-					.catch(error => {
-						if (attempt < 3) {
-							blockUser(user, attempt + 1);
-						} else {
-							QueuePush(user);
-							console.error(
-								logstr,
-								`failed to block ${FormatLegacyName(user.user)}:`,
-								user,
-								error,
-							);
-						}
-
-					});
-			});
-	});
+	if (response.status === 403 || response.status === 401) {
+		// user has been logged out, we need to stop queue and re-add
+		consumer.stop();
+		QueuePush(user).catch(e => console.error(logstr, 'failed to re-queue', e));
+		api.storage.local.set({ [EventKey]: { type: UserLogoutEvent } });
+		console.log(logstr, 'user is logged out, queue consumer has been halted.');
+	} else if (response.status === 404) {
+		AddUserBlockHistory(user, HistoryStateGone).catch(e => console.error(logstr, e));
+		console.log(
+			logstr,
+			`could not ${verb} ${FormatLegacyName(user.user)}, user no longer exists`,
+		);
+	} else if (response.status === 429) {
+		// Rate limited: re-queue and back off on our own schedule instead of
+		// retrying as soon as the next queue event arrives.
+		QueuePush(user).catch(e => console.error(logstr, 'failed to re-queue', e));
+		consumer.cooldown();
+		console.warn(
+			logstr,
+			`rate limited by x.com, re-queued ${FormatLegacyName(user.user)}.`,
+		);
+	} else if (response.status >= 300) {
+		consumer.stop();
+		QueuePush(user).catch(e => console.error(logstr, 'failed to re-queue', e));
+		console.error(
+			logstr,
+			`failed to ${verb} ${FormatLegacyName(user.user)}, consumer stopped just in case.`,
+			response,
+		);
+	} else {
+		blockCounter.increment();
+		AddUserBlockHistory(user).catch(e => console.error(logstr, e));
+		console.log(
+			logstr,
+			`${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(user.user)} due to ${
+				ReasonMap?.[user.reason] ?? user?.external_reason
+			}.`,
+		);
+		api.storage.local.set({
+			[EventKey]: { type: UserBlockedEvent, ...user },
+		});
+	}
 }
 
 const blockableAffiliateLabels: Set<string> = new Set([]);
@@ -656,6 +642,11 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 
 	if (config.blockForUse && user.used_blue) {
 		queueBlockUser(user, String(user.rest_id), ReasonUsingBlueFeatures);
+		return;
+	}
+
+	if (config.blockForGrok && user.used_grok) {
+		queueBlockUser(user, String(user.rest_id), ReasonUsingGrok);
 		return;
 	}
 

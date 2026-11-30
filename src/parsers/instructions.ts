@@ -1,6 +1,7 @@
 import { logstr } from '../constants';
 import { BlockBlueVerified } from '../shared';
 import { getScreenName, getUserName, isFollowing } from '../utilities';
+import { mentionsGrok, tweetText } from '../tweet_text';
 // This file contains a bit of a special case for responses. many responses
 // on twitter contain a shared type stored in an "instructions" key within
 // the response body. since it doesn't match one specific request, it has
@@ -78,7 +79,8 @@ export function ParseTimelineUser(obj: any, config: CompiledConfig, from_blue: b
 
 function handleTweetObject(obj: any, config: CompiledConfig, promoted: boolean) {
 	let ptr = obj,
-		uses_blue_feats = false;
+		uses_blue_feats = false,
+		uses_grok = false;
 	if (ptr?.__typename === 'TweetWithVisibilityResults' && ptr.tweet) {
 		ptr = ptr.tweet;
 	}
@@ -92,12 +94,16 @@ function handleTweetObject(obj: any, config: CompiledConfig, promoted: boolean) 
 			if (ptr?.__typename === 'TweetWithVisibilityResults' && ptr.tweet) {
 				ptr = ptr.tweet;
 			}
-			if (
-				ptr?.__typename == 'Tweet' &&
-				(ptr?.note_tweet?.is_expandable == true ||
-					typeof ptr?.edit_control?.edit_tweet_ids?.initial_tweet_id == 'string')
-			) {
-				uses_blue_feats = true;
+			if (ptr?.__typename == 'Tweet') {
+				if (
+					ptr?.note_tweet?.is_expandable == true ||
+					typeof ptr?.edit_control?.edit_tweet_ids?.initial_tweet_id == 'string'
+				) {
+					uses_blue_feats = true;
+				}
+				if (mentionsGrok(tweetText(ptr))) {
+					uses_grok = true;
+				}
 			}
 		}
 	}
@@ -110,6 +116,7 @@ function handleTweetObject(obj: any, config: CompiledConfig, promoted: boolean) 
 	ptr.promoted_tweet = promoted;
 	ptr.is_blue_verified = ptr.is_blue_verified || uses_blue_feats;
 	ptr.used_blue = uses_blue_feats;
+	ptr.used_grok = uses_grok;
 	BlockBlueVerified(ptr as BlueBlockerUser, config);
 }
 

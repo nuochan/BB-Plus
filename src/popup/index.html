@@ -64,6 +64,7 @@
 		</div>
 		<input type="checkbox" id="suspend-block-collection" />
 		<input type="checkbox" id="show-block-popups" />
+		<input type="checkbox" id="silent-mode" />
 		<input type="checkbox" id="mute-instead-of-block" />
 		<input type="checkbox" id="block-following" />
 		<input type="checkbox" id="block-followers" />
@@ -73,6 +74,7 @@
 		<input type="checkbox" id="skip-1mplus" />
 		<input type="checkbox" id="block-promoted-tweets" />
 		<input type="checkbox" id="block-for-use" />
+		<input type="checkbox" id="block-for-grok" />
 		<input type="checkbox" id="blockstrings" />
 		<input type="checkbox" id="skip-following-qrts">
 		<div class="tab" id="general">
@@ -129,23 +131,6 @@
 					<p>skip blocking retweets from people I follow</p>
 				</label>
 				<span name="skip-following-qrts-status"></span>
-			</div>
-			<div>
-				<div class="option">
-					<p>
-						block interval (<span
-							class="variance"
-							name="variance"
-							title="Blue Blocker varies the interval by this amount so that requests appear less automated"
-							>±</span
-						>)
-					</p>
-					<span name="block-interval-status"></span>
-				</div>
-				<div class="slider">
-					<input type="range" min="5" max="60" value="15" name="block-interval" />
-					<span name="block-interval-value"></span>
-				</div>
 			</div>
 			<div class="safelist">
 				<p name="safelist-status">
@@ -285,6 +270,21 @@
 		</div>
 		<div class="tab" id="moderation">
 			<div class="option">
+				<label for="block-for-grok" name="block-for-grok">
+					<div class="checkmark">
+						<div></div>
+					</div>
+					<p>block users that mention @grok</p>
+				</label>
+				<span name="block-for-grok-status"></span>
+			</div>
+			<div class="block-for-grok option" name="block-for-grok-option">
+				<p>
+					∟ this option blocks unverified users!
+					<img src="/icon/warn.png" alt="⚠️" class="emoji" />
+				</p>
+			</div>
+			<div class="option">
 				<label for="block-promoted-tweets" name="block-promoted-tweets">
 					<div class="checkmark">
 						<div></div>
@@ -328,6 +328,15 @@
 					<p>show a popup for each blocked user</p>
 				</label>
 				<span name="show-block-popups-status"></span>
+			</div>
+			<div class="option">
+				<label for="silent-mode" name="silent-mode">
+					<div class="checkmark">
+						<div></div>
+					</div>
+					<p>silent mode (hide all popups and errors)</p>
+				</label>
+				<span name="silent-mode-status"></span>
 			</div>
 			<div class="toasts-location option" name="show-block-popups-option">
 				<p>

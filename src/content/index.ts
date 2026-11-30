@@ -22,13 +22,14 @@ function compileConfig(config: Config): CompiledConfig {
 		skipVerified: config.skipVerified,
 		skipAffiliated: config.skipAffiliated,
 		skip1Mplus: config.skip1Mplus,
-		blockInterval: config.blockInterval,
 		unblocked: config.unblocked,
 		popupTimer: config.popupTimer,
 		skipFollowerCount: config.skipFollowerCount,
 		soupcanIntegration: config.soupcanIntegration,
 		blockPromoted: config.blockPromoted,
 		blockForUse: config.blockForUse,
+		blockForGrok: config.blockForGrok,
+		silentMode: config.silentMode,
 		blockDisallowedWords: config.blockDisallowedWords,
 		disallowedWords:
 			config.disallowedWords.length === 0

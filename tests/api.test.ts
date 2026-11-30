@@ -53,6 +53,19 @@ test('falls back to chrome.action when the primary namespace lacks action', () =
 	assert.equal(api.action, action);
 });
 
+test('Safari: prefer the promise-based browser namespace over chrome', () => {
+	const safariRuntime = { getManifest: () => ({}) };
+	const safariAction = { setIcon: () => undefined };
+	const api = resolveExtensionApi({
+		navigator: { vendor: 'Apple Computer, Inc.', userAgent: 'Safari/605.1.15' },
+		browser: { runtime: safariRuntime, storage, action: safariAction },
+		chrome: { runtime, storage, action },
+	});
+
+	assert.equal(api.runtime, safariRuntime, 'must select the browser namespace');
+	assert.equal(api.action, safariAction);
+});
+
 test('throws when no extension namespace is present', () => {
 	assert.throws(() => resolveExtensionApi({}), /WebExtension API namespace/);
 	assert.throws(() => resolveExtensionApi({ browser: {} }), /WebExtension API namespace/);

@@ -53,3 +53,12 @@ chrome:
 	cp readme.md build/readme.md
 	cd build; zip "blue-blocker-chrome-${VERSION}.zip" -r *
 	mv "build/blue-blocker-chrome-${VERSION}.zip" "blue-blocker-chrome-${VERSION}.zip"
+
+.PHONY: safari
+safari:
+	cp LICENSE build/LICENSE
+	cp readme.md build/readme.md
+	@echo "Safari uses the same MV3 build as Chrome."
+	@echo "On macOS, convert it to a Safari App Extension with:"
+	@echo "  xcrun safari-web-extension-converter ./build"
+	@echo "Then open the generated project in Xcode and run the app."

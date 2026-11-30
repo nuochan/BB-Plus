@@ -152,6 +152,11 @@ export function MakeToast(
 		elements?: Array<HTMLElement>;
 	} = {},
 ) {
+	if (config.silentMode) {
+		// The user asked for no popups of any kind, including errors.
+		return;
+	}
+
 	const ele = document.getElementById('injected-blue-block-toasts');
 	if (!ele) {
 		throw new Error('blue blocker was unable to create or find toasts div.');

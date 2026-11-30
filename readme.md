@@ -86,6 +86,20 @@ select `build/manifest.json`.
 The Firefox add-on is temporary: it is removed when the browser closes. Reload it with
 the same steps after a restart.
 
+### Safari
+
+Safari uses the same Manifest V3 build. Requirements: macOS with Xcode 15 or later and
+Safari 17 or later.
+
+1. Run `npm run build`.
+2. Run `xcrun safari-web-extension-converter ./build` and follow the prompts.
+3. Open the generated project in Xcode and run the app.
+4. In Safari, open **Settings > Extensions**, enable **Blue Blocker Plus**, and while
+   testing allow unsigned extensions from the **Develop** menu if Safari asks.
+
+Safari support is new and has not yet been verified on a Mac by the BB-Plus maintainers.
+Please report failures with the console output.
+
 ## Development
 
 ```shell
@@ -116,8 +130,9 @@ Project layout:
 -   X changes its private API frequently. The shape-based fallback is designed to keep
     working through renames, but a change to the user object itself may still need a
     code update. Please open an issue with the console output if blocking stops.
--   Automated blocking can be rate-limited or flagged by X. The default interval is
-    deliberately conservative; lowering it increases that risk.
+-   Automated blocking can be rate-limited or flagged by X. BB-Plus uses bounded,
+    randomised pacing with bursts and rests rather than a fixed interval; the old
+    interval setting has been removed.
 -   The extension does not collect analytics, and no data leaves the browser except the
     requests the extension makes to X itself.
 
@@ -126,3 +141,11 @@ Project layout:
 Original project: [kheina-com/Blue-Blocker](https://github.com/kheina-com/Blue-Blocker)
 by kheina and contributors. The legacy-verified list comes from
 [travisbrown's public gist](https://gist.github.com/travisbrown/b50d6745298cccd6b1f4697e4ec22103).
+
+Ideas and fixes adapted into BB-Plus, with thanks:
+
+-   **rougetimelord** — parser fixes and the Grok-rule idea (upstream PR #412).
+-   **cancerdoc389** — fetch interception, schema accessors, the queue-wedge fix, and the randomised pacing model.
+-   **isowkii** — shape-based parsing.
+-   **solusops** — silent mode.
+-   **alcayaga** — Safari packaging (upstream PR #430).

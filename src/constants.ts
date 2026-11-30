@@ -16,7 +16,6 @@ export const DefaultOptions: Config = {
 	skipVerified: true,
 	skipAffiliated: true,
 	skip1Mplus: true,
-	blockInterval: 15,
 	popupTimer: 30,
 	skipFollowerCount: 1e6,
 	soupcanIntegration: false,
@@ -28,6 +27,8 @@ export const DefaultOptions: Config = {
 	// TODO: when migrating to firefox manifest v3, check to see if sets can be stored yet
 	unblocked: {},
 	blockForUse: false,
+	blockForGrok: false,
+	silentMode: false,
 };
 export const Headers = [
 	// set by function:
@@ -66,6 +67,7 @@ export const ReasonTransphobia: number = 3;
 export const ReasonPromoted: number = 4;
 export const ReasonDisallowedWordsOrEmojis: number = 5;
 export const ReasonUsingBlueFeatures: number = 6;
+export const ReasonUsingGrok: number = 7;
 export const ReasonMap = {
 	[ReasonBlueVerified]: 'Twitter Blue verified',
 	[ReasonNftAvatar]: 'NFT avatar',
@@ -74,16 +76,30 @@ export const ReasonMap = {
 	[ReasonPromoted]: 'promoting tweets',
 	[ReasonDisallowedWordsOrEmojis]: 'disallowed words or emojis',
 	[ReasonUsingBlueFeatures]: 'using Twitter Blue features',
+	[ReasonUsingGrok]: 'using Grok',
 };
 
 export const emojiRegExp = RegExp(/^[\p{Emoji_Presentation}\u200d]+$/u, 'u');
 
 export const LegacyVerifiedUrl: string =
 	'https://gist.githubusercontent.com/travisbrown/b50d6745298cccd6b1f4697e4ec22103/raw/012009351630dc351e3a763b49bf24fa50ca3eb7/legacy-verified.csv';
-export const Browser =
-	api.runtime.getManifest()?.browser_specific_settings?.gecko === undefined
-		? 'chrome'
-		: 'firefox';
+export const Browser = (() => {
+	const manifest = api.runtime.getManifest?.();
+	if (manifest?.browser_specific_settings?.gecko !== undefined) {
+		return 'firefox';
+	}
+
+	const navigatorInfo = typeof navigator !== 'undefined' ? navigator : undefined;
+	const vendor = navigatorInfo?.vendor ?? '';
+	const userAgent = navigatorInfo?.userAgent ?? '';
+	// Safari is the only common Apple-vendor extension host; Chrome and Edge on
+	// macOS report Google/Microsoft vendors.
+	if (/Apple/i.test(vendor) && !/CriOS|FxiOS|EdgiOS/i.test(userAgent)) {
+		return 'safari';
+	}
+
+	return 'chrome';
+})();
 export const SoupcanExtensionId =
 	Browser === 'chrome' ? 'hcneafegcikghlbibfmlgadahjfckonj' : 'soupcan@beth.lgbt';
 

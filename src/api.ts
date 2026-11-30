@@ -23,8 +23,13 @@ export function resolveExtensionApi(scope: any = globalThis): ExtensionApi {
 
 	// `browser.runtime.getBrowserInfo` is Firefox-only and distinguishes a real
 	// WebExtension namespace from the partial `browser` alias in Chromium.
-	const isFirefox = typeof browserNs?.runtime?.getBrowserInfo === 'function';
-	const base = isFirefox ? browserNs : chromeNs?.runtime ? chromeNs : browserNs;
+	// Safari also exposes `browser`, but not getBrowserInfo; its `chrome` alias
+	// is callback-based, so the promise namespace must win there too.
+	const isSafari = /Apple/i.test(scope?.navigator?.vendor ?? '');
+	const prefersBrowserNamespace =
+		typeof browserNs?.runtime?.getBrowserInfo === 'function' ||
+		(isSafari && typeof browserNs?.runtime !== 'undefined');
+	const base = prefersBrowserNamespace ? browserNs : chromeNs?.runtime ? chromeNs : browserNs;
 
 	if (!base?.runtime) {
 		throw new Error('could not find a WebExtension API namespace');

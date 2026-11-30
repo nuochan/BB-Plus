@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { BlockPacing, DefaultPacing, randInt, randLog } from '../src/models/pacing.ts';
+
+const low = () => 0;
+const high = () => 0.999999;
+
+test('randLog stays inside its bounds', () => {
+	for (const rng of [low, high, Math.random]) {
+		const value = randLog(10, 1000, rng);
+		assert.ok(value >= 10 && value <= 1000, `value ${value} outside bounds`);
+	}
+});
+
+test('randLog is log-uniform, not uniform', () => {
+	// The median in log space is the geometric mean, far above the arithmetic
+	// midpoint. A uniform draw would put the median at 55.
+	const values = Array.from({ length: 2001 }, (_, i) => randLog(10, 100, () => i / 2000));
+	const median = values[1000];
+	assert.ok(median > 25 && median < 45, `median ${median} is not near the geometric mean`);
+});
+
+test('randInt returns inclusive integer bounds', () => {
+	assert.equal(randInt(4, 12, low), 4);
+	assert.equal(randInt(4, 12, high), 12);
+	for (let i = 0; i < 100; i++) {
+		const value = randInt(4, 12);
+		assert.ok(Number.isInteger(value) && value >= 4 && value <= 12);
+	}
+});
+
+test('pacing draws a startup delay first, then burst gaps and a rest', () => {
+	const pacing = new BlockPacing(DefaultPacing, low);
+
+	assert.equal(pacing.nextDelay(), DefaultPacing.startupMinMs);
+
+	// The constructor drew burstMin, so three gaps precede the rest.
+	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
+	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
+	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
+	assert.equal(pacing.nextDelay(), DefaultPacing.restMinMs);
+	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
+});
+
+test('the burst length is drawn at construction', () => {
+	const pacing = new BlockPacing(DefaultPacing, high);
+	const startup = pacing.nextDelay();
+	assert.ok(
+		startup >= DefaultPacing.startupMinMs && startup <= DefaultPacing.startupMaxMs,
+		`startup ${startup} outside bounds`,
+	);
+
+	// 12 blocks in the burst means 11 ordinary gaps before the rest.
+	for (let i = 0; i < 11; i++) {
+		const gap = pacing.nextDelay();
+		assert.ok(
+			gap >= DefaultPacing.perBlockMinMs && gap <= DefaultPacing.perBlockMaxMs,
+			`gap ${gap} outside bounds`,
+		);
+	}
+	const rest = pacing.nextDelay();
+	assert.ok(
+		rest >= DefaultPacing.restMinMs && rest <= DefaultPacing.restMaxMs,
+		`rest ${rest} outside bounds`,
+	);
+});
+
+test('the session cap reports exactly once per cycle', () => {
+	const pacing = new BlockPacing({ ...DefaultPacing, sessionCap: 2 }, low);
+	assert.equal(pacing.recordBlock(), 'continue');
+	assert.equal(pacing.recordBlock(), 'session-cap');
+	assert.equal(pacing.recordBlock(), 'continue');
+});
+
+test('cooldown and cap pauses stay within their bounds', () => {
+	const pacing = new BlockPacing(DefaultPacing, low);
+	assert.equal(pacing.cooldownDelay(), DefaultPacing.cooldownMinMs);
+	assert.equal(pacing.capPauseDelay(), DefaultPacing.capPauseMinMs);
+
+	const highPacing = new BlockPacing(DefaultPacing, high);
+	const cooldown = highPacing.cooldownDelay();
+	const capPause = highPacing.capPauseDelay();
+	assert.ok(
+		cooldown >= DefaultPacing.cooldownMinMs && cooldown <= DefaultPacing.cooldownMaxMs,
+		`cooldown ${cooldown} outside bounds`,
+	);
+	assert.ok(
+		capPause >= DefaultPacing.capPauseMinMs && capPause <= DefaultPacing.capPauseMaxMs,
+		`cap pause ${capPause} outside bounds`,
+	);
+});

@@ -12,13 +12,14 @@ interface Config {
 	skipVerified: boolean;
 	skipAffiliated: boolean;
 	skip1Mplus: boolean;
-	blockInterval: number;
 	unblocked: { [k: string]: string? };
 	popupTimer: number;
 	skipFollowerCount: number;
 	soupcanIntegration: boolean;
 	blockPromoted: boolean;
 	blockForUse: boolean;
+	blockForGrok: boolean;
+	silentMode: boolean;
 	blockDisallowedWords: boolean;
 	disallowedWords: string[];
 }
@@ -35,13 +36,14 @@ interface CompiledConfig {
 	skipVerified: boolean;
 	skipAffiliated: boolean;
 	skip1Mplus: boolean;
-	blockInterval: number;
 	unblocked: { [k: string]: string? };
 	popupTimer: number;
 	skipFollowerCount: number;
 	soupcanIntegration: boolean;
 	blockPromoted: boolean;
 	blockForUse: boolean;
+	blockForGrok: boolean;
+	silentMode: boolean;
 	blockDisallowedWords: boolean;
 	disallowedWords: RegExp | null;
 }
@@ -101,6 +103,7 @@ interface BlueBlockerUser {
 	profile_image_shape?: string;
 	promoted_tweet?: boolean;
 	used_blue?: boolean;
+	used_grok?: boolean;
 }
 
 // extension message types

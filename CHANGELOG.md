@@ -18,6 +18,10 @@ Summary
 -   fix: handle promoted-tweet advertisers, `TweetWithVisibilityResults`, and `UserByScreenName` responses
 -   fix: bind the block-cache clear timers (the unbound methods threw on every interval) and remove a duplicated block request fired from the retry handler
 -   fix: honour the Firefox consent state on startup; `canLoad` was tested as an object and was therefore always truthy
+-   feat: opt-in silent mode that hides every toast, including errors (idea from solusops' fork)
+-   feat: opt-in block reason for accounts that mention `@grok`, reading text from `note_tweet`, `legacy.full_text`, and wrapped results (idea from upstream PR #412 by rougetimelord; rewritten for the current schema)
+-   feat: bounded randomised block pacing with bursts, rests, a session cap, rate-limit back-off, and a lease-based cross-tab lock; the fixed block-interval setting is removed (model adapted from cancerdoc389's `feat/humanise-block-pacing` branch)
+-   feat: Safari build path using the same MV3 output and Xcode's converter, plus promise-namespace detection for Safari (idea from upstream PR #430 by alcayaga)
 -   fix: reject an empty or non-numeric follower threshold instead of storing `NaN` and silently disabling the option
 -   fix: ignore community cards and the inline tweet composer, and stop on tweet tombstones instead of reporting parse errors (from upstream PR #412)
 -   fix: read quote-tweet authors through the `tweet.core` wrapper, so the skip-following-quotes check works on wrapped results

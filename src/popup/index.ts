@@ -100,7 +100,7 @@ function inputMirror(
 
 function sliderMirror(
 	name: string,
-	key: 'popupTimer' | 'blockInterval',
+	key: 'popupTimer',
 	config: Config,
 	options: { onInput?: (e: Event, ele: HTMLInputElement[]) => any } = {},
 ) {
@@ -289,6 +289,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		'suspend-block-collection',
 	) as HTMLInputElement;
 	const showBlockPopups = document.getElementById('show-block-popups') as HTMLInputElement;
+	const silentMode = document.getElementById('silent-mode') as HTMLInputElement;
 	const muteInsteadOfBlock = document.getElementById('mute-instead-of-block') as HTMLInputElement;
 	const blockFollowing = document.getElementById('block-following') as HTMLInputElement;
 	const blockFollowers = document.getElementById('block-followers') as HTMLInputElement;
@@ -298,6 +299,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	const skip1Mplus = document.getElementById('skip-1mplus') as HTMLInputElement;
 	const blockPromoted = document.getElementById('block-promoted-tweets') as HTMLInputElement;
 	const blockForUse = document.getElementById('block-for-use') as HTMLInputElement;
+	const blockForGrok = document.getElementById('block-for-grok') as HTMLInputElement;
 	const skipCheckmark = document.getElementById('skip-checkmark') as HTMLInputElement;
 	const disallowedWordsCheckmark = document.getElementById('blockstrings') as HTMLInputElement;
 	const disallowedWordsInput = document.getElementById('blockstrings-input') as HTMLInputElement;
@@ -315,6 +317,7 @@ document.addEventListener('DOMContentLoaded', () => {
 			},
 		});
 		checkHandler(showBlockPopups, config, 'showBlockPopups');
+		checkHandler(silentMode, config, 'silentMode');
 		checkHandler(muteInsteadOfBlock, config, 'mute');
 		checkHandler(blockFollowing, config, 'blockFollowing');
 		checkHandler(blockFollowers, config, 'blockFollowers');
@@ -326,6 +329,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		});
 		checkHandler(blockPromoted, config, 'blockPromoted');
 		checkHandler(blockForUse, config, 'blockForUse');
+		checkHandler(blockForGrok, config, 'blockForGrok');
 		checkHandler(skipCheckmark, config, 'skipBlueCheckmark', {
 			callback(target: HTMLInputElement, startup: boolean) {
 				if (!startup) {
@@ -381,19 +385,6 @@ document.addEventListener('DOMContentLoaded', () => {
 		});
 
 		sliderMirror('popup-timer', 'popupTimer', config);
-		sliderMirror('block-interval', 'blockInterval', config, {
-			onInput(e, ele) {
-				const target = e.target as HTMLInputElement;
-				const targetValue = parseInt(target.value);
-				ele.forEach(i => (i.value = target.value));
-				document
-					.getElementsByName('variance')
-					.forEach(e => (e.innerText = '±' + (targetValue / 10).toFixed(1) + 's'));
-				document
-					.getElementsByName(target.name + '-value')
-					.forEach(v => (v.textContent = target.value.toString() + 's'));
-			},
-		});
 
 		// safelist logic
 		// import cannot be done here, only on a standalone page
