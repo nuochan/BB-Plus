@@ -8,7 +8,7 @@ export const DefaultOptions: Config = {
 	suspendedBlockCollection: false,
 	toastsLocation: 'bottom-left',
 	showBlockPopups: true,
-	mute: false,
+	mute: true,
 	blockFollowing: false,
 	blockFollowers: false,
 	skipFollowingQrts: false,

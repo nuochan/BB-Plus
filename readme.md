@@ -19,7 +19,11 @@ Licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE).
 The extension watches the X API responses that the page already loads, identifies
 accounts with a paid blue checkmark (and options such as business verification,
 promoted tweets, or disallowed words), and adds them to a local queue. A background
-consumer blocks or mutes those accounts at the interval configured in the popup.
+consumer mutes or blocks those accounts at a bounded, randomised pace.
+
+The default action is a **mute**, not a block. Blocking is one toggle away in the
+popup; muting is the safer starting point because it is easier to reverse and does
+not make the account mutually invisible.
 
 By default, accounts you follow, accounts that follow you, legacy-verified accounts,
 affiliated organisations, and accounts above the follower threshold are spared.
@@ -157,11 +161,11 @@ Project layout:
 
 ## Notes and limitations
 
--   Blocking requires a logged-in X session. The extension reuses the page's own
-    credentials and CSRF token; it never asks for a password.
+-   Muting or blocking requires a logged-in X session. The extension reuses the page's
+    own credentials and CSRF token; it never asks for a password.
 -   X changes its private API frequently. The shape-based fallback is designed to keep
     working through renames, but a change to the user object itself may still need a
-    code update. Please open an issue with the console output if blocking stops.
+    code update. Please open an issue with the console output if either action stops.
 -   Automated blocking can be rate-limited or flagged by X. BB-Plus uses bounded,
     randomised pacing with bursts and rests rather than a fixed interval; the old
     interval setting has been removed.
