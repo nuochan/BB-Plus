@@ -84,6 +84,10 @@ export const ReasonMap = {
 
 export const emojiRegExp = RegExp(/^[\p{Emoji_Presentation}\u200d]+$/u, 'u');
 
+// Fixed snapshot of accounts holding legacy verification on 4 April 2023.
+// X ended legacy verification in 2023, so there are no new legacy accounts to
+// add. The revision is pinned deliberately: a changed gist should not silently
+// alter who is spared.
 export const LegacyVerifiedUrl: string =
 	'https://gist.githubusercontent.com/travisbrown/b50d6745298cccd6b1f4697e4ec22103/raw/012009351630dc351e3a763b49bf24fa50ca3eb7/legacy-verified.csv';
 export const Browser = (() => {
