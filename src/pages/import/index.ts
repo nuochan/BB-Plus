@@ -9,6 +9,7 @@ import {
 import {
 	formatMxgaReason,
 	mergeIds,
+	parseMxgaApiList,
 	parseMxgaList,
 	prioritizeBlacklist,
 } from '../../models/mxga';
@@ -18,8 +19,13 @@ import type { BlockRecordLike } from '../../models/mxga_export';
 import '../style.css';
 import './style.css';
 
+const MXGA_API = 'https://x.zuoluo.tv';
+
 const fileInput = document.getElementById('import-file') as HTMLInputElement;
 const status = document.getElementById('import-status') as HTMLElement;
+const fetchLimit = document.getElementById('fetch-limit') as HTMLInputElement;
+const fetchBlacklist = document.getElementById('fetch-blacklist') as HTMLElement;
+const fetchWhitelist = document.getElementById('fetch-whitelist') as HTMLElement;
 const preview = document.getElementById('preview') as HTMLElement;
 const previewKind = document.getElementById('preview-kind') as HTMLElement;
 const previewCounts = document.getElementById('preview-counts') as HTMLElement;
@@ -121,6 +127,38 @@ fileInput.addEventListener('change', async () => {
 		setStatus(`could not read ${file.name}: ${(error as Error).message}`);
 	}
 });
+
+async function fetchLatest(kind: 'blacklist' | 'whitelist') {
+	const requested = parseInt(fetchLimit.value, 10) || 100;
+	const limit = Math.max(1, Math.min(kind === 'blacklist' ? 500 : 2000, requested));
+	fetchBlacklist.classList.add('disabled');
+	fetchWhitelist.classList.add('disabled');
+	setStatus(`fetching the latest MXGA ${kind}...`);
+
+	try {
+		const endpoint = kind === 'blacklist' ? '/v1/list' : '/v1/whitelist';
+		const response = await fetch(`${MXGA_API}${endpoint}?limit=${limit}`, {
+			headers: { accept: 'application/json' },
+		});
+		if (!response.ok) {
+			throw new Error(`MXGA returned HTTP ${response.status}`);
+		}
+		list = parseMxgaApiList(kind, await response.json());
+		renderPreview();
+		setStatus(
+			`fetched ${list.entries.length} ${kind} entries from MXGA; choose an action below.`,
+		);
+	} catch (error) {
+		resetPreview();
+		setStatus(`could not fetch the MXGA ${kind}: ${(error as Error).message}`);
+	} finally {
+		fetchBlacklist.classList.remove('disabled');
+		fetchWhitelist.classList.remove('disabled');
+	}
+}
+
+fetchBlacklist.addEventListener('click', () => fetchLatest('blacklist'));
+fetchWhitelist.addEventListener('click', () => fetchLatest('whitelist'));
 
 queueButton.addEventListener('click', async () => {
 	if (!list || list.kind !== 'blacklist') {

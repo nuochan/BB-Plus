@@ -49,13 +49,18 @@ BB-Plus can read the public v1 snapshots published by
 
 Download a snapshot from the
 [data-mirror branch](https://github.com/foru17/make-x-great-again/tree/data-mirror/data),
-open the extension popup, and choose **import MXGA list** in the advanced tab.
+or use the page's **fetch blacklist** and **fetch whitelist** buttons to pull the
+latest lists directly from MXGA's public API (bounded to 500 blacklist and 2,000
+whitelist entries; the full list is far too large for a browser import). The page
+is under the popup's **General** tab, next to the safelist controls.
 
-The import is file-based on purpose: BB-Plus neither fetches nor bundles MXGA's
-AGPL-3.0 code or data. A snapshot you import remains subject to MXGA's own terms.
-Only the v1 full snapshots are read; the sharded CDN format is not imported. Safe
-pacing means a large import takes hours or days, so start with a small limit and
-review the queue page. Keep an x.com tab open: the queue is consumed there.
+Importing is either a file you choose or an explicit fetch from `x.zuoluo.tv`;
+the request carries no account data and BB-Plus bundles no MXGA code or data.
+Fetched and imported data remains subject to MXGA's own AGPL-3.0 terms. Only the
+v1 snapshot and the public API shapes are read; the sharded CDN format is not
+imported. Safe pacing means a large import takes hours or days, so start with a
+small limit and review the queue page. Keep an x.com tab open: the queue is
+consumed there.
 
 ### Exporting BB-Plus blocks to MXGA
 

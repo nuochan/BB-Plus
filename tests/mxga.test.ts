@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
 	formatMxgaReason,
 	mergeIds,
+	parseMxgaApiList,
 	parseMxgaList,
 	prioritizeBlacklist,
 } from '../src/models/mxga.ts';
@@ -118,4 +119,54 @@ test('formats a reason line without losing the verdict', () => {
 test('merges and sorts safelist ids without duplicates', () => {
 	assert.deepEqual(mergeIds(['3', '1'], ['2', '1']), ['1', '2', '3']);
 	assert.deepEqual(mergeIds([], []), []);
+});
+
+const apiBlacklist = {
+	list: [
+		{
+			x_user_id: '827658296458833920',
+			handle: 'ApiSpam',
+			display_name: 'Binance',
+			verdict_label: 'spam',
+			confidence: 1,
+			category: 'crypto',
+			reasons: '["matched keyword rule \\"返佣\\" on display_name"]',
+			evidence_text: 'evidence',
+			published_at: 1796028644032,
+			reporters: 0,
+		},
+	],
+	nextBefore: 1796028644032,
+	latestAt: 1796028644032,
+};
+
+test('parses the live MXGA blacklist API shape', () => {
+	const parsed = parseMxgaApiList('blacklist', apiBlacklist);
+
+	assert.equal(parsed.kind, 'blacklist');
+	assert.equal(parsed.generatedAt, 1796028644032);
+	assert.equal(parsed.entries.length, 1);
+	assert.equal(parsed.entries[0].handle, 'apispam');
+	assert.equal(parsed.entries[0].userId, '827658296458833920');
+	assert.equal(parsed.entries[0].verdict, 'spam');
+	assert.equal(parsed.entries[0].confidence, 1);
+	assert.deepEqual(parsed.entries[0].reasons, ['matched keyword rule "返佣" on display_name']);
+});
+
+test('parses the live MXGA whitelist API shape', () => {
+	const parsed = parseMxgaApiList('whitelist', {
+		list: [{ x_user_id: '2', handle: 'SafeHandle', last_scored: 1779713805181 }],
+		latestAt: 1779713805181,
+		count: 1,
+	});
+
+	assert.equal(parsed.kind, 'whitelist');
+	assert.equal(parsed.generatedAt, 1779713805181);
+	assert.equal(parsed.entries[0].handle, 'safehandle');
+	assert.equal(parsed.entries[0].userId, '2');
+});
+
+test('rejects a malformed API response', () => {
+	assert.throws(() => parseMxgaApiList('blacklist', {}), /missing its "list"/);
+	assert.throws(() => parseMxgaApiList('whitelist', []), /missing its "list"/);
 });

@@ -12,12 +12,13 @@
 		<main>
 			<h1>MXGA lists</h1>
 			<p class="subtitle">
-				Reads a Make X Great Again v1 snapshot (<code>blacklist/v1.json</code> or
-				<code>whitelist/v1.json</code>) from a file you choose. The file is parsed
-				locally and never uploaded.
+				Fetch the latest public lists from MXGA's API, or read a downloaded v1
+				snapshot (<code>blacklist/v1.json</code> or
+				<code>whitelist/v1.json</code>) from a file. A fetched response and a
+				chosen file are both processed locally.
 			</p>
 			<p class="subtitle">
-				Download the snapshot from
+				Snapshots live on
 				<a
 					href="https://github.com/foru17/make-x-great-again/tree/data-mirror/data"
 					target="_blank"
@@ -25,10 +26,23 @@
 				>. BB-Plus does not bundle MXGA's code or data; MXGA is AGPL-3.0 and its
 				data remains under its own terms.
 			</p>
-			<p class="subtitle" id="import-status">choose a file to preview it</p>
+			<p class="subtitle" id="import-status">choose a file or fetch the latest list</p>
 
 			<div class="option">
-				<p>list file</p>
+				<p>latest from MXGA</p>
+				<label for="fetch-limit">take</label>
+				<input id="fetch-limit" type="number" min="1" max="2000" value="100" />
+				<a id="fetch-blacklist" class="button">fetch blacklist</a>
+				<a id="fetch-whitelist" class="button">fetch whitelist</a>
+			</div>
+			<p class="subtitle">
+				This contacts x.zuoluo.tv and carries no account data. The full list is
+				far larger than a browser import should handle, so the limit is capped at
+				500 for blacklists and 2,000 for whitelists.
+			</p>
+
+			<div class="option">
+				<p>or choose a downloaded file</p>
 				<input id="import-file" type="file" accept="application/json,.json" />
 				<label for="import-file" class="button">choose</label>
 			</div>

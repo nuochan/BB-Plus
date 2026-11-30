@@ -67,6 +67,37 @@ function detectKind(list: Record<string, any>[]): MxgaKind {
 	throw new Error('cannot tell whether this is an MXGA blacklist or whitelist');
 }
 
+function normalizeReasons(value: unknown): string[] {
+	if (Array.isArray(value)) {
+		return value.filter((reason): reason is string => typeof reason === 'string');
+	}
+	if (typeof value === 'string') {
+		try {
+			const parsed = JSON.parse(value);
+			if (Array.isArray(parsed)) {
+				return parsed.filter((reason): reason is string => typeof reason === 'string');
+			}
+		} catch {
+			// The API has returned reasons as a JSON string; fall back to raw text.
+		}
+		return [value];
+	}
+	return [];
+}
+
+function toEntry(raw: Record<string, any>): MxgaEntry {
+	return {
+		handle: normalizeHandle(raw.handle),
+		userId: normalizeId(raw.x_user_id),
+		verdict: typeof raw.verdict_label === 'string' ? raw.verdict_label : null,
+		confidence: finiteNumber(raw.confidence),
+		reasons: normalizeReasons(raw.reasons),
+		evidence: typeof raw.evidence_text === 'string' ? raw.evidence_text : null,
+		reporters: finiteNumber(raw.reporters),
+		publishedAt: finiteNumber(raw.published_at),
+	};
+}
+
 export function parseMxgaList(input: unknown): MxgaList {
 	if (!isObject(input)) {
 		throw new Error('the MXGA snapshot must be a JSON object');
@@ -84,32 +115,50 @@ export function parseMxgaList(input: unknown): MxgaList {
 	const entries: MxgaEntry[] = [];
 	let withoutId = 0;
 	for (const raw of rawEntries) {
-		const handle = normalizeHandle(raw.handle);
-		if (!handle) {
+		const entry = toEntry(raw);
+		if (!entry.handle) {
 			continue;
 		}
-		const userId = normalizeId(raw.x_user_id);
-		if (!userId) {
+		if (!entry.userId) {
 			withoutId++;
 		}
-		entries.push({
-			handle,
-			userId,
-			verdict: typeof raw.verdict_label === 'string' ? raw.verdict_label : null,
-			confidence: finiteNumber(raw.confidence),
-			reasons: Array.isArray(raw.reasons)
-				? raw.reasons.filter((reason): reason is string => typeof reason === 'string')
-				: [],
-			evidence: typeof raw.evidence_text === 'string' ? raw.evidence_text : null,
-			reporters: finiteNumber(raw.reporters),
-			publishedAt: finiteNumber(raw.published_at),
-		});
+		entries.push(entry);
 	}
 
 	return {
 		kind,
 		schema: 1,
 		generatedAt: finiteNumber(input.generatedAt),
+		entries,
+		withoutId,
+	};
+}
+
+// The public /v1/list and /v1/whitelist endpoints return a slightly different
+// shape from the v1 snapshot: no schema/count, a latestAt timestamp, and
+// reasons as a JSON-encoded string.
+export function parseMxgaApiList(kind: MxgaKind, input: unknown): MxgaList {
+	if (!isObject(input) || !Array.isArray(input.list)) {
+		throw new Error('the MXGA API response is missing its "list" array');
+	}
+
+	const entries: MxgaEntry[] = [];
+	let withoutId = 0;
+	for (const raw of input.list.filter(isObject)) {
+		const entry = toEntry(raw);
+		if (!entry.handle) {
+			continue;
+		}
+		if (!entry.userId) {
+			withoutId++;
+		}
+		entries.push(entry);
+	}
+
+	return {
+		kind,
+		schema: 1,
+		generatedAt: finiteNumber(input.latestAt),
 		entries,
 		withoutId,
 	};
