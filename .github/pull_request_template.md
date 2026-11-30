@@ -50,7 +50,7 @@ users are affected.
 ## Checklist
 
 - [ ] Every commit is signed.
-- [ ] No AI or harness `Co-Authored-By` trailer.
+- [ ] The AI statement below is complete (or says "None").
 - [ ] Tests added or updated for new behaviour and response shapes.
 - [ ] `readme.md`, `privacy.md`, or `CHANGELOG.md` updated when behaviour,
       permissions, or data flow changes.
@@ -58,6 +58,17 @@ users are affected.
       user paths, or personal data.
 - [ ] No Make X Great Again code or data is bundled. MXGA is AGPL-3.0 and is read
       only from a user-supplied file or its public API.
+
+## AI assistance
+
+Required for every pull request. Describe any AI or harness tools used, what they
+contributed, and how you reviewed and tested the output. Write "None" if no AI was
+used. A `Co-Authored-By` trailer is optional; this statement is the requirement. You
+remain responsible for the change, including code you did not write yourself.
+
+- Tools used:
+- Assisted with:
+- Review and verification:
 
 ## Screenshots or recordings
 

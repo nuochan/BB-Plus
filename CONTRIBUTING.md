@@ -40,7 +40,10 @@ npm run build
    git config commit.gpgsign true
    ```
 
-4. Do not add an AI or harness `Co-Authored-By` trailer.
+4. Disclose AI assistance in the pull request: describe any AI or harness tools
+   used, what they helped with, and how you reviewed and tested the output. Write
+   "None" if no AI was used. A `Co-Authored-By` trailer is optional; the AI
+   statement is the requirement.
 5. Run `npm run typecheck`, `npm test`, and `npm run build` before opening the pull
    request. CI runs the same checks.
 6. For parser, blocking, scheduling, or permission changes, test manually on
@@ -69,6 +72,8 @@ npm run build
 
 - Commit subjects are imperative and explain what changed; the body explains why.
 - Every commit must be signed. CI and repository rules enforce this on `main`.
+- Every pull request includes an AI statement. You remain responsible for the
+  change, including code you did not write yourself.
 - Keep the pull request description accurate: summary, type, testing, and risk.
 - Complete the checklist in `.github/pull_request_template.md`.
 - A maintainer reviews on a best-effort basis. CI must pass before merge.
