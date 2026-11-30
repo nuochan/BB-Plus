@@ -35,6 +35,9 @@ A clear and concise description of what you expected to happen.
 **Screenshots and console logs**
 If applicable, add screenshots and console output. Filter the console for `[Blue Blocker]` and remove handles, IDs, or other personal data you do not want public.
 
+**Unexpected mute or block**
+If an account was muted or blocked despite not matching your settings, include the enabled options and the `[Blue Blocker]` line that queued it. This is a rule-matching bug, not a moderation appeal.
+
 **Please fill in the following information:**
  - Browser and version [e.g. Edge 158, Firefox 142, Safari 18]
  - BB-Plus version (shown in the popup footer)
