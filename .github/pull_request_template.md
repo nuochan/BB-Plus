@@ -70,6 +70,7 @@ remain responsible for the change, including code you did not write yourself.
 - Assisted with:
 - Review and verification:
 
-## Screenshots or recordings
+## Screenshots or recordings (optional)
 
-For UI changes, include a before and after image. Remove personal account data.
+Optional. For UI changes, a before and after image helps reviewers. Remove personal
+account data.
