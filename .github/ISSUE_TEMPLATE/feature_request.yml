@@ -1,0 +1,52 @@
+name: Feature request
+description: Suggest an idea for a BB-Plus feature
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem before the solution. A focused request is easier to
+        evaluate than a broad redesign.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem are you trying to solve?
+      placeholder: A clear description of the problem, its impact, and who experiences it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: What would you like to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What else did you consider, and why is it weaker?
+    validations:
+      required: false
+
+  - type: textarea
+    id: ai-assistance
+    attributes:
+      label: AI assistance
+      description: Required. Describe any AI or harness tools used to prepare this request, what they helped with, and how you checked it. Write None if no AI was used.
+      placeholder: "None, or: tool, what it helped with, how the request was checked."
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Links, examples, or constraints that would help.
+    validations:
+      required: false

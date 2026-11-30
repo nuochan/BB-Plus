@@ -43,7 +43,8 @@ npm run build
 4. Disclose AI assistance in the pull request: describe any AI or harness tools
    used, what they helped with, and how you reviewed and tested the output. Write
    "None" if no AI was used. A `Co-Authored-By` trailer is optional; the AI
-   statement is the requirement.
+   statement is the requirement. The issue templates require the same statement
+   for bug reports, feature requests, and questions.
 5. Run `npm run typecheck`, `npm test`, and `npm run build` before opening the pull
    request. CI runs the same checks.
 6. For parser, blocking, scheduling, or permission changes, test manually on
@@ -81,8 +82,9 @@ npm run build
   directly or merge without waiting for checks. The bypass is ruleset-wide, so it
   also covers required signatures and force-push/deletion protection. The owner
   continues to sign commits and run the local gates; CI still runs on every push.
-- Every pull request includes an AI statement. You remain responsible for the
-  change, including code you did not write yourself.
+- Every pull request and issue report includes an AI statement. You remain
+  responsible for the change or report, including content you did not write
+  yourself.
 - Keep the pull request description accurate: summary, type, testing, and risk.
 - Complete the checklist in `.github/pull_request_template.md`.
 - A maintainer reviews on a best-effort basis. Required checks must pass before

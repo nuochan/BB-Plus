@@ -17,13 +17,27 @@ body:
       required: true
 
   - type: input
-    id: version
+    id: environment
     attributes:
       label: BB-Plus version and browser
-      placeholder: 0.1.0, Edge 158
+      description: The version shown in the popup footer, and the browser and version.
+      placeholder: "0.1.0, Edge 158"
+    validations:
+      required: false
+
+  - type: textarea
+    id: ai-assistance
+    attributes:
+      label: AI assistance
+      description: Required. Describe any AI or harness tools used to prepare this question, what they helped with, and how you checked it. Write None if no AI was used.
+      placeholder: "None, or: tool, what it helped with, how the question was checked."
+    validations:
+      required: true
 
   - type: textarea
     id: context
     attributes:
       label: Context
       description: Settings, steps, or links that would help answer the question.
+    validations:
+      required: false

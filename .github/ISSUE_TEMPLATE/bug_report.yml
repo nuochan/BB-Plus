@@ -1,0 +1,90 @@
+name: Bug report
+description: Report a problem with BB-Plus
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. Remove personal information from logs and
+        screenshots before posting.
+
+  - type: checkboxes
+    id: checked-dupes
+    attributes:
+      label: Duplicate check
+      description: Check the [open bug reports](https://github.com/nuochan/BB-Plus/labels/bug) before filing.
+      options:
+        - label: I have checked the open issues and this is not a duplicate.
+          required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear and concise description of what went wrong.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: To reproduce
+      description: Steps that reproduce the behaviour.
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What should have happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots and console logs
+      description: Filter the console for `[Blue Blocker]` and remove handles, IDs, or other personal data you do not want public.
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: unexpected-action
+    attributes:
+      label: Unexpected mute or block
+      description: If an account was muted or blocked despite not matching your settings, include the enabled options and the `[Blue Blocker]` line that queued it. This is a rule-matching bug, not a moderation appeal.
+    validations:
+      required: false
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment and settings
+      description: Browser and version, BB-Plus version, mute or block mode, and whether an imported MXGA list is in use.
+      placeholder: "Edge 158, BB-Plus 0.1.0, mute mode, no imported MXGA list"
+    validations:
+      required: false
+
+  - type: textarea
+    id: ai-assistance
+    attributes:
+      label: AI assistance
+      description: Required. Describe any AI or harness tools used to prepare this report, what they helped with, and how you checked the report. Write None if no AI was used.
+      placeholder: "None, or: tool, what it helped with, how the report was checked."
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Anything else that would help.
+    validations:
+      required: false
