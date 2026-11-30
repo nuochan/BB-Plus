@@ -35,6 +35,7 @@ Summary
 -   chore: add Node-native unit tests for schema accessors, shape traversal and URL matching
 -   chore: replace the upstream CI with a typecheck/test/build job and remove upstream store-publishing automation
 -   chore: start BB-Plus versioning at 0.1.0 and require Node >= 22.18 for the test runner
+-   fix: regenerate `package-lock.json` so `npm ci` installs esbuild's platform optional packages on Linux CI
 
 # v0.3.4 [2023.07.04]
 

@@ -6,6 +6,20 @@
 
 # Blue Blocker Plus (BB-Plus)
 
+<p align="center">
+	<a href="https://github.com/nuochan/BB-Plus/actions/workflows/ci-main.yml"
+		><img
+			src="https://github.com/nuochan/BB-Plus/actions/workflows/ci-main.yml/badge.svg"
+			alt="CI"
+	/></a>
+	<a href="https://github.com/nuochan/BB-Plus/releases"
+		><img
+			src="https://img.shields.io/github/v/release/nuochan/BB-Plus?label=release"
+			alt="Latest release"
+	/></a>
+	<img src="https://img.shields.io/badge/license-MPL--2.0-blue" alt="License" />
+</p>
+
 BB-Plus is a maintained fork of [kheina-com/Blue-Blocker](https://github.com/kheina-com/Blue-Blocker).
 The upstream project has not been updated since June 2025 and its maintainer is not accepting
 pull requests. X has changed both its client and its API since then. This fork restores blocking
@@ -92,6 +106,12 @@ accounts that BB-Plus has not blocked yet.
     fired from the retry handler, and a Firefox consent check that was always truthy.
 -   Added unit tests (Node's built-in test runner, no extra dependencies) and a CI
     workflow that typechecks, tests, and builds the extension.
+
+## Install from a release
+
+When a release is published, download the Chrome or Firefox ZIP from the
+[Releases page](https://github.com/nuochan/BB-Plus/releases), unpack it, and load it
+with the steps below. Safari is built from source on macOS.
 
 ## Install from source
 
