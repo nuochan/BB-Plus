@@ -22,6 +22,7 @@ function compileConfig(config: Config): CompiledConfig {
 		skipVerified: config.skipVerified,
 		skipAffiliated: config.skipAffiliated,
 		skip1Mplus: config.skip1Mplus,
+		skipGovernment: config.skipGovernment,
 		unblocked: config.unblocked,
 		popupTimer: config.popupTimer,
 		skipFollowerCount: config.skipFollowerCount,

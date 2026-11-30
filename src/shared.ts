@@ -20,6 +20,7 @@ import {
 	ReasonDisallowedWordsOrEmojis,
 	ReasonUsingBlueFeatures,
 	ReasonUsingGrok,
+	ReasonGovernmentVerified,
 	SoupcanExtensionId,
 } from './constants';
 
@@ -45,6 +46,7 @@ import {
 	getVerifiedType,
 	getAffiliateLabelType,
 	exceedsFollowerThreshold,
+	isBlockableVerifiedType,
 } from './utilities';
 
 import { isCurrentIntegrationConsent } from './models/integration_consent';
@@ -579,6 +581,8 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 		try {
 			const verifiedType = getVerifiedType(user);
 			const hasBlockableVerifiedTypes = blockableVerifiedTypes.has(verifiedType);
+			const hasBlockableGovernment =
+				verifiedType === 'Government' && !config.skipGovernment;
 			const hasBlockableAffiliateLabels = blockableAffiliateLabels.has(
 				getAffiliateLabelType(user),
 			);
@@ -615,14 +619,17 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 			}
 
 			// since we can be fairly certain all user objects will be the same, break this into a separate function
-			if (verifiedType && !blockableVerifiedTypes.has(verifiedType)) {
+			if (verifiedType && !isBlockableVerifiedType(verifiedType, config.skipGovernment)) {
 				return false;
 			}
 
 			// step 1: is user verified
 			if (
 				!config.skipBlueCheckmark &&
-				(isBlueVerified(user) || hasBlockableVerifiedTypes || hasBlockableAffiliateLabels)
+				(isBlueVerified(user) ||
+					hasBlockableVerifiedTypes ||
+					hasBlockableAffiliateLabels ||
+					hasBlockableGovernment)
 			) {
 				if (
 					// group for skip-verified option
@@ -662,6 +669,8 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 				} else {
 					const reason = hasBlockableVerifiedTypes
 						? ReasonBusinessVerified
+						: hasBlockableGovernment
+						? ReasonGovernmentVerified
 						: ReasonBlueVerified;
 					queueBlockUser(user, String(user.rest_id), reason);
 					return true;
