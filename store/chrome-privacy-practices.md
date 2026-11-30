@@ -34,6 +34,11 @@ Suggested explanation:
 > X's own endpoints under the user's session, to a public GitHub gist for the
 > legacy-verified list, and to MXGA endpoints when the user presses a fetch button.
 
+Optional third-party integrations are off until the user accepts a dedicated,
+versioned warning on the integrations page. Accepting allows the configured
+extension to receive account data or send block requests; revoking consent disables
+every integration. The other extension's privacy policy applies.
+
 If the form treats local-only processing as outside its definition of collection,
 select only the categories the extension actually handles and keep the explanation
 above. Do not claim “no data” while the extension reads website content; reviewers

@@ -7,6 +7,10 @@ import {
 	IntegrationStateSendAndReceive,
 	IntegrationStateSendOnly,
 } from '../../constants';
+import {
+	isCurrentIntegrationConsent,
+	makeIntegrationConsent,
+} from '../../models/integration_consent';
 import '../style.css';
 import './style.css';
 
@@ -16,11 +20,18 @@ interface Integration {
 	state: number;
 }
 
-const [ExtensionStateNone, ExtensionStateDisabled, ExtensionStateEnabled] = [0, 1, 2];
+const ConsentKey = 'integrationConsent';
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+	const warning = document.getElementById('integrations-warning') as HTMLElement;
+	const ui = document.getElementById('integrations-ui') as HTMLElement;
+	const consentCheck = document.getElementById('consent-check') as HTMLInputElement;
+	const consentAccept = document.getElementById('consent-accept') as HTMLButtonElement;
+	const consentCancel = document.getElementById('consent-cancel') as HTMLButtonElement;
+	const revokeButton = document.getElementById('revoke-button') as HTMLButtonElement;
 	const integrationsDiv = document.getElementById('integrations') as HTMLElement;
 	const i: { [n: string]: Integration } = {};
+	let initialized = false;
 
 	function add(integration: Integration): void {
 		const refid = RefId().toString();
@@ -102,51 +113,113 @@ document.addEventListener('DOMContentLoaded', () => {
 		integrationsDiv.appendChild(div);
 	}
 
-	integrationsDiv.innerText = '';
+	function showWarning(): void {
+		warning.hidden = false;
+		ui.hidden = true;
+	}
 
-	api.storage.local
-		.get({ integrations: {} })
-		.then(items => items.integrations as { [id: string]: { name: string; state: number } })
-		.then(integrations => {
-			console.debug(logstr, 'loaded integrations:', integrations);
-			const addButton = document.getElementById('add-button') as HTMLButtonElement;
-			const saveButton = document.getElementById('save-button') as HTMLButtonElement;
-			const saveStatus = document.getElementById('save-status') as HTMLButtonElement;
+	function showUi(): void {
+		warning.hidden = true;
+		ui.hidden = false;
+	}
 
-			addButton.addEventListener('click', e =>
-				add({ id: '', name: '', state: IntegrationStateDisabled }),
-			);
-			let saveTimeout: number | null = null;
-			saveButton.addEventListener('click', e => {
-				console.debug(logstr, 'saving integrations:', i);
-				if (saveTimeout !== null) {
-					clearTimeout(saveTimeout);
-				}
+	function initIntegrations(): void {
+		if (initialized) {
+			return;
+		}
+		initialized = true;
 
-				const integrations: { [id: string]: { name: string; state: number } } = {};
-				for (const integration of Object.values(i)) {
-					integrations[integration.id] = {
+		integrationsDiv.innerText = '';
+
+		api.storage.local
+			.get({ integrations: {} })
+			.then(items => items.integrations as { [id: string]: { name: string; state: number } })
+			.then(integrations => {
+				console.debug(logstr, 'loaded integrations:', integrations);
+				const addButton = document.getElementById('add-button') as HTMLButtonElement;
+				const saveButton = document.getElementById('save-button') as HTMLButtonElement;
+				const saveStatus = document.getElementById('save-status') as HTMLButtonElement;
+
+				addButton.addEventListener('click', e =>
+					add({ id: '', name: '', state: IntegrationStateDisabled }),
+				);
+				let saveTimeout: number | null = null;
+				saveButton.addEventListener('click', e => {
+					console.debug(logstr, 'saving integrations:', i);
+					if (saveTimeout !== null) {
+						clearTimeout(saveTimeout);
+					}
+
+					const integrations: { [id: string]: { name: string; state: number } } = {};
+					for (const integration of Object.values(i)) {
+						integrations[integration.id] = {
+							name: integration.name,
+							state: integration.state,
+						};
+					}
+					api.storage.local.set({ integrations }).then(() => {
+						console.debug(logstr, 'saved integrations:', integrations);
+						saveStatus.innerText = 'saved!';
+						saveTimeout = setTimeout(() => (saveStatus.innerText = ''), 1000);
+					});
+				});
+
+				for (const [extensionId, integration] of Object.entries(integrations)) {
+					add({
+						id: extensionId,
 						name: integration.name,
 						state: integration.state,
-					};
+					});
 				}
-				api.storage.local.set({ integrations }).then(() => {
-					console.debug(logstr, 'saved integrations:', integrations);
-					saveStatus.innerText = 'saved!';
-					saveTimeout = setTimeout(() => (saveStatus.innerText = ''), 1000);
-				});
+
+				if (Object.entries(i).length === 0) {
+					add({ id: '', name: '', state: IntegrationStateDisabled });
+				}
 			});
+	}
 
-			for (const [extensionId, integration] of Object.entries(integrations)) {
-				add({
-					id: extensionId,
-					name: integration.name,
-					state: integration.state,
-				});
-			}
+	consentCheck.addEventListener('change', () => {
+		consentAccept.disabled = !consentCheck.checked;
+	});
 
-			if (Object.entries(i).length === 0) {
-				add({ id: '', name: '', state: IntegrationStateDisabled });
+	consentAccept.addEventListener('click', async () => {
+		if (!consentCheck.checked) {
+			return;
+		}
+		await api.storage.local.set({ [ConsentKey]: makeIntegrationConsent() });
+		showUi();
+		initIntegrations();
+	});
+
+	consentCancel.addEventListener('click', () => {
+		window.close();
+		setTimeout(() => {
+			if (!window.closed) {
+				history.back();
 			}
+		}, 150);
+	});
+
+	revokeButton.addEventListener('click', async () => {
+		const stored = (await api.storage.local.get({ integrations: {} })).integrations as {
+			[id: string]: { name: string; state: number };
+		};
+		const disabled: { [id: string]: { name: string; state: number } } = {};
+		for (const [id, integration] of Object.entries(stored)) {
+			disabled[id] = { name: integration.name, state: IntegrationStateDisabled };
+		}
+		await api.storage.local.set({
+			integrations: disabled,
+			[ConsentKey]: null,
 		});
+		window.location.reload();
+	});
+
+	const consent = (await api.storage.local.get({ [ConsentKey]: null }))[ConsentKey];
+	if (isCurrentIntegrationConsent(consent)) {
+		showUi();
+		initIntegrations();
+	} else {
+		showWarning();
+	}
 });

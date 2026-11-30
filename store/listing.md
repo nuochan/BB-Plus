@@ -47,6 +47,8 @@ timeline. It is a maintained fork of the unmaintained Blue Blocker project.
 -   Optional rules for promoted posts, disallowed usernames, accounts using blue-only
     features, and accounts that mention `@grok`.
 -   Silent mode hides all popups.
+-   Optional third-party integrations, behind a blocking, versioned warning; they are
+    off by default and revocable.
 
 **Open source**
 

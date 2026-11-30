@@ -21,7 +21,6 @@ import {
 	ReasonUsingBlueFeatures,
 	ReasonUsingGrok,
 	SoupcanExtensionId,
-	IntegrationStateSendAndReceive,
 } from './constants';
 
 import {
@@ -47,6 +46,8 @@ import {
 	getAffiliateLabelType,
 	exceedsFollowerThreshold,
 } from './utilities';
+
+import { isCurrentIntegrationConsent } from './models/integration_consent';
 
 // TODO: tbh this file shouldn't even exist anymore and should be
 // split between content/startup.ts and utilities.ts
@@ -713,22 +714,38 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 
 	let updateIntegrations = false;
 	api.storage.local
-		.get({ integrations: {} })
-		.then(items => items.integrations as { [id: string]: { name: string; state: number } })
-		.then(async integrations => {
+		.get({ integrations: {}, integrationConsent: null })
+		.then(
+			items =>
+				items as {
+					integrations: { [id: string]: { name: string; state: number } };
+					integrationConsent: unknown;
+				},
+		)
+		.then(async items => {
+			const integrations = items.integrations;
 			if (config.soupcanIntegration) {
-				// migrate soupcan to the new system
+				// Migrate Soupcan into the new system as DISABLED: consent to the
+				// old checkbox does not satisfy the current warning screen.
 				updateIntegrations = true;
 
 				integrations[SoupcanExtensionId] = {
 					name: 'Soupcan',
-					state: IntegrationStateSendAndReceive,
+					state: IntegrationStateDisabled,
 				};
 
 				// Set the variable so we don't loop with this batch
 				config.soupcanIntegration = false;
 				// Save the setting
 				api.storage.sync.set({ soupcanIntegration: false });
+			}
+
+			if (!isCurrentIntegrationConsent(items.integrationConsent)) {
+				if (updateIntegrations) {
+					api.storage.local.set({ integrations });
+				}
+				console.debug(logstr, 'integrations are gated until the warning is accepted');
+				return;
 			}
 
 			for (const [extensionId, integration] of Object.entries(integrations)) {

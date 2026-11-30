@@ -33,8 +33,11 @@ This policy describes what the BB-Plus browser extension handles when you use it
 - **Make X Great Again.** When you press a fetch button on the MXGA import page, the
   extension requests the public list from `x.zuoluo.tv`. The request contains no
   account data. Importing a file does not make any network request.
-- **Optional integrations.** If you enable an integration such as Soupcan, the
-  extension sends account data to that extension. Its own privacy policy applies.
+- **Optional third-party integrations.** BB-Plus can send account data to another
+  browser extension that you configure, and it can accept mute or block requests
+  from that extension. The integrations page shows a blocking warning until you
+  accept the current version; revoking consent disables every integration. The
+  other extension is not controlled by BB-Plus, and its own privacy policy applies.
 
 BB-Plus has no analytics, advertising, telemetry, or developer-operated server. It
 does not sell data.

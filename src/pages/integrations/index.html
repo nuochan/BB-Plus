@@ -10,26 +10,63 @@
 	<!-- ♀ -->
 	<body>
 		<main>
-			<h1>Manage Third-Party Integrations</h1>
-			<p class="subtitle">allow other extensions to connect to BB-Plus</p>
-			<div id="integrations">
-				<div>
-					<select>
-						<option value="0">disabled</option>
-						<option value="1">receive only</option>
-						<option value="2">send only</option>
-						<option value="3">send and receive</option>
-					</select>
-					<input class="button" placeholder="external extension id" autocomplete="off" />
-					<input class="button" placeholder="extension name" autocomplete="off" />
-					<button>Remove</button>
+			<section id="integrations-warning" hidden>
+				<h1>Third-party integrations</h1>
+				<p>
+					BB-Plus can send account data to another browser extension that you
+					configure, and it can accept mute or block requests from that
+					extension. That extension is not controlled by BB-Plus.
+				</p>
+				<ul>
+					<li>
+						The shared data can include X user IDs, handles, display names,
+						verification flags, relationship flags, and profile fields.
+					</li>
+					<li>The other extension's own privacy policy applies.</li>
+					<li>
+						Only enable extensions you trust. You can revoke this consent at
+						any time, which disables every integration.
+					</li>
+				</ul>
+				<label class="consent-check">
+					<input type="checkbox" id="consent-check" />
+					<span>I understand, and I accept this data sharing.</span>
+				</label>
+				<div class="buttons">
+					<button id="consent-accept" disabled>Continue</button>
+					<button id="consent-cancel">Cancel</button>
 				</div>
-			</div>
-			<div class="buttons">
-				<span id="save-status"></span>
-				<button id="save-button">Save</button>
-				<button id="add-button">Add New</button>
-			</div>
+			</section>
+
+			<section id="integrations-ui" hidden>
+				<h1>Manage Third-Party Integrations</h1>
+				<p class="subtitle">allow other extensions to connect to BB-Plus</p>
+				<div id="integrations">
+					<div>
+						<select>
+							<option value="0">disabled</option>
+							<option value="1">receive only</option>
+							<option value="2">send only</option>
+							<option value="3">send and receive</option>
+						</select>
+						<input
+							class="button"
+							placeholder="external extension id"
+							autocomplete="off" />
+						<input
+							class="button"
+							placeholder="extension name"
+							autocomplete="off" />
+						<button>Remove</button>
+					</div>
+				</div>
+				<div class="buttons">
+					<span id="save-status"></span>
+					<button id="save-button">Save</button>
+					<button id="add-button">Add New</button>
+					<button id="revoke-button">Revoke consent and disable all</button>
+				</div>
+			</section>
 		</main>
 	</body>
 </html>

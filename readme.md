@@ -202,6 +202,8 @@ Safari follows once the Mac build is verified.
 
 -   Muting or blocking requires a logged-in X session. The extension reuses the page's
     own credentials and CSRF token; it never asks for a password.
+-   Third-party integrations are off by default and require accepting a versioned
+    warning; revoking consent disables all of them.
 -   X changes its private API frequently. The shape-based fallback is designed to keep
     working through renames, but a change to the user object itself may still need a
     code update. Please open an issue with the console output if either action stops.

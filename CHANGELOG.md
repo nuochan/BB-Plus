@@ -35,6 +35,7 @@ Summary
 -   chore: add Node-native unit tests for schema accessors, shape traversal and URL matching
 -   chore: replace the upstream CI with a typecheck/test/build job and remove upstream store-publishing automation
 -   chore: start BB-Plus versioning at 0.1.0 and require Node >= 22.18 for the test runner
+-   feat: gate third-party integrations behind a blocking, versioned warning; migrated Soupcan settings start disabled (includes a revoke control)
 -   chore: rebrand the extension as BB-Plus with a new icon set and store-ready manifest metadata
 -   chore: give the Firefox package a unique gecko ID and the AMO data-collection declaration
 -   docs: add a hosted privacy policy and a complete store submission pack
