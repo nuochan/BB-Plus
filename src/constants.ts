@@ -17,7 +17,7 @@ export const DefaultOptions: Config = {
 	skipAffiliated: true,
 	skip1Mplus: true,
 	popupTimer: 30,
-	skipFollowerCount: 1e6,
+	skipFollowerCount: 500,
 	soupcanIntegration: false,
 	blockPromoted: false,
 	blockDisallowedWords: false,
