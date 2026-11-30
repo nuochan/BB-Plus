@@ -8,6 +8,7 @@ import {
 	getScreenName,
 	getUserName,
 	getVerifiedType,
+	isBlockableVerifiedType,
 	isBlocking,
 	isBlueVerified,
 	isFollowedBy,
@@ -127,6 +128,15 @@ test('public_metrics is the last-resort follower source', () => {
 
 	assert.equal(getFollowersCount(user), 2_000_000);
 	assert.equal(exceedsFollowerThreshold(user, 1_000_000), true);
+});
+
+test('government verification is blockable only when the skip option is off', () => {
+	assert.equal(isBlockableVerifiedType('Government', true), false);
+	assert.equal(isBlockableVerifiedType('Government', false), true);
+	assert.equal(isBlockableVerifiedType('Business', true), true);
+	assert.equal(isBlockableVerifiedType('Business', false), true);
+	assert.equal(isBlockableVerifiedType('', false), false);
+	assert.equal(isBlockableVerifiedType('Other', false), false);
 });
 
 test('affiliate labels come from the top-level label object', () => {

@@ -42,8 +42,8 @@ popup; muting is the safer starting point because it is easier to reverse and do
 not make the account mutually invisible.
 
 By default, accounts you follow, accounts that follow you, legacy-verified accounts,
-affiliated organisations, and accounts above the follower threshold are spared.
-Every option is configurable from the extension popup.
+government-verified accounts, affiliated organisations, and accounts above the
+follower threshold are spared. Every option is configurable from the extension popup.
 
 All state stays in the browser: IndexedDB for the queue and block history, extension
 storage for preferences. There is no telemetry and no third-party server, apart from

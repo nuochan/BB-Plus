@@ -65,6 +65,22 @@ export function exceedsFollowerThreshold(
 	return typeof threshold === 'number' && count !== undefined && count > threshold;
 }
 
+// The decision layer treats Business as blockable (subject to the affiliated
+// toggle) and treats Government as blockable only when the user has turned the
+// government-skip option off.
+export function isBlockableVerifiedType(
+	verifiedType: string,
+	skipGovernment: boolean,
+): boolean {
+	if (verifiedType === 'Business') {
+		return true;
+	}
+	if (verifiedType === 'Government') {
+		return !skipGovernment;
+	}
+	return false;
+}
+
 export function getUserName(user: BlueBlockerUser) {
 	const username = user?.core?.name || user?.legacy?.name;
 	if (!username) {

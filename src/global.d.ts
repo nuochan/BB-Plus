@@ -12,6 +12,7 @@ interface Config {
 	skipVerified: boolean;
 	skipAffiliated: boolean;
 	skip1Mplus: boolean;
+	skipGovernment: boolean;
 	unblocked: { [k: string]: string? };
 	popupTimer: number;
 	skipFollowerCount: number;
@@ -36,6 +37,7 @@ interface CompiledConfig {
 	skipVerified: boolean;
 	skipAffiliated: boolean;
 	skip1Mplus: boolean;
+	skipGovernment: boolean;
 	unblocked: { [k: string]: string? };
 	popupTimer: number;
 	skipFollowerCount: number;

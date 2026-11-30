@@ -16,6 +16,7 @@ export const DefaultOptions: Config = {
 	skipVerified: true,
 	skipAffiliated: true,
 	skip1Mplus: true,
+	skipGovernment: true,
 	popupTimer: 30,
 	skipFollowerCount: 500,
 	soupcanIntegration: false,
@@ -68,6 +69,7 @@ export const ReasonPromoted: number = 4;
 export const ReasonDisallowedWordsOrEmojis: number = 5;
 export const ReasonUsingBlueFeatures: number = 6;
 export const ReasonUsingGrok: number = 7;
+export const ReasonGovernmentVerified: number = 8;
 export const ReasonMap = {
 	[ReasonBlueVerified]: 'Twitter Blue verified',
 	[ReasonNftAvatar]: 'NFT avatar',
@@ -77,6 +79,7 @@ export const ReasonMap = {
 	[ReasonDisallowedWordsOrEmojis]: 'disallowed words or emojis',
 	[ReasonUsingBlueFeatures]: 'using Twitter Blue features',
 	[ReasonUsingGrok]: 'using Grok',
+	[ReasonGovernmentVerified]: 'Government verified',
 };
 
 export const emojiRegExp = RegExp(/^[\p{Emoji_Presentation}\u200d]+$/u, 'u');

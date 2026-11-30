@@ -296,6 +296,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	const skipFollowingQrts = document.getElementById('skip-following-qrts') as HTMLInputElement;
 	const skipVerified = document.getElementById('skip-verified') as HTMLInputElement;
 	const skipAffiliated = document.getElementById('skip-affiliated') as HTMLInputElement;
+	const skipGovernment = document.getElementById('skip-government') as HTMLInputElement;
 	const skip1Mplus = document.getElementById('skip-1mplus') as HTMLInputElement;
 	const blockPromoted = document.getElementById('block-promoted-tweets') as HTMLInputElement;
 	const blockForUse = document.getElementById('block-for-use') as HTMLInputElement;
@@ -324,6 +325,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		checkHandler(skipFollowingQrts, config, 'skipFollowingQrts');
 		checkHandler(skipVerified, config, 'skipVerified');
 		checkHandler(skipAffiliated, config, 'skipAffiliated');
+		checkHandler(skipGovernment, config, 'skipGovernment');
 		checkHandler(skip1Mplus, config, 'skip1Mplus', {
 			optionName: 'skip-follower-count-option',
 		});
