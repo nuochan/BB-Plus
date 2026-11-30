@@ -38,7 +38,14 @@ const UserObjectPath: string[] = [
 	'user_results',
 	'result',
 ];
-const IgnoreTweetTypes = new Set(['TimelineTimelineCursor', 'TimelineUser']);
+const IgnoreTweetTypes = new Set([
+	'TimelineTimelineCursor',
+	'TimelineUser',
+	// Community cards and the inline tweet composer are not tweets; treating
+	// them as tweets produced parse errors and error toasts (upstream PR #412).
+	'TimelineCommunity',
+	'TimelineTweetComposer',
+]);
 const PromotedStrings = new Set(['suggest_promoted', 'Promoted', 'promoted']);
 
 function handleUserObject(obj: any, config: CompiledConfig, from_blue: boolean) {
@@ -115,6 +122,12 @@ export function ParseTimelineTweet(tweet: any, config: CompiledConfig) {
 		return;
 	}
 
+	// Deleted or hidden tweets carry no user object; stop before any lookup
+	// that would throw or log a misleading parse failure.
+	if (itemContent?.tweet_results?.result?.__typename === 'TweetTombstone') {
+		return;
+	}
+
 	let promoted: boolean = false;
 	if (itemContent?.promotedMetadata !== undefined) {
 		promoted = true;
@@ -146,7 +159,10 @@ export function ParseTimelineTweet(tweet: any, config: CompiledConfig) {
 		if (config.skipFollowingQrts && following && isQuoteOrRetweet) {
 			const skippedUser =
 				tweetResult?.legacy?.retweeted_status_result?.result?.core?.user_results?.result ||
-				tweetResult?.quoted_status_result?.result?.core?.user_results?.result;
+				tweetResult?.legacy?.retweeted_status_result?.result?.tweet?.core?.user_results
+					?.result ||
+				tweetResult?.quoted_status_result?.result?.core?.user_results?.result ||
+				tweetResult?.quoted_status_result?.result?.tweet?.core?.user_results?.result;
 			if (skippedUser) {
 				const username = getUserName(skippedUser);
 				const screenName = getScreenName(skippedUser);

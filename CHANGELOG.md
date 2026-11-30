@@ -19,6 +19,9 @@ Summary
 -   fix: bind the block-cache clear timers (the unbound methods threw on every interval) and remove a duplicated block request fired from the retry handler
 -   fix: honour the Firefox consent state on startup; `canLoad` was tested as an object and was therefore always truthy
 -   fix: reject an empty or non-numeric follower threshold instead of storing `NaN` and silently disabling the option
+-   fix: ignore community cards and the inline tweet composer, and stop on tweet tombstones instead of reporting parse errors (from upstream PR #412)
+-   fix: read quote-tweet authors through the `tweet.core` wrapper, so the skip-following-quotes check works on wrapped results
+-   fix: settle the queue-consumer promise after a recoverable queue read error; it could previously stay pending until a page reload
 -   perf: install the page hooks at `document_start` and create the toast container once `<body>` exists
 -   chore: add Node-native unit tests for schema accessors, shape traversal and URL matching
 -   chore: replace the upstream CI with a typecheck/test/build job and remove upstream store-publishing automation

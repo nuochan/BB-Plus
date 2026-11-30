@@ -363,47 +363,35 @@ function queueBlockUser(
 		});
 }
 
-function checkBlockQueue(): Promise<void> {
-	return new Promise<void>((resolve, reject) => {
-		QueuePop()
-			.then(item => {
-				if (!item) {
-					return reject();
-				}
-				blockUser(item);
-				resolve();
+// Resolves once a queue item has been handled, or after a recoverable queue
+// error so the consumer can retry on its next tick. Rejects only when the queue
+// is empty, which stops the consumer until something new is queued.
+async function checkBlockQueue(): Promise<void> {
+	let item: BlockUser | null;
+
+	try {
+		item = await QueuePop();
+	} catch (error) {
+		console.error(logstr, 'unexpected error occurred while processing block queue', error);
+		api.storage.local
+			.set({
+				[EventKey]: {
+					type: ErrorEvent,
+					message: 'unexpected error occurred while processing block queue',
+					detail: { error, event: null },
+				},
 			})
-			.catch(error => {
-				console.error(
-					logstr,
-					'unexpected error occurred while processing block queue',
-					error,
-				);
-				api.storage.local
-					.set({
-						[EventKey]: {
-							type: ErrorEvent,
-							message: 'unexpected error occurred while processing block queue',
-							detail: { error, event: null },
-						},
-					})
-					.catch(error => {
-						console.error(
-							logstr,
-							'unexpected error occurred while processing block queue',
-							error,
-						);
-						api.storage.local.set({
-							[EventKey]: {
-								type: ErrorEvent,
-								message: 'unexpected error occurred while processing block queue',
-								detail: { error, event: null },
-							},
-						});
-						resolve();
-					});
-			});
-	});
+			.catch(e => console.error(logstr, 'could not report the queue error', e));
+		// Settle: the previous promise could stay pending forever when the
+		// error report itself succeeded, wedging the consumer until reload.
+		return;
+	}
+
+	if (!item) {
+		throw new Error('block queue is empty');
+	}
+
+	blockUser(item);
 }
 
 const consumer = new QueueConsumer(api.storage.local, checkBlockQueue, async () => {
