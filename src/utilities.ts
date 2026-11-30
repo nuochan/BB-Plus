@@ -264,6 +264,7 @@ export {
 	getScreenName,
 	getUserName,
 	getVerifiedType,
+	isBlockableVerifiedType,
 	isBlocking,
 	isBlueVerified,
 	isFollowedBy,
