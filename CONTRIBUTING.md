@@ -72,6 +72,9 @@ npm run build
 
 - Commit subjects are imperative and explain what changed; the body explains why.
 - Every commit must be signed. CI and repository rules enforce this on `main`.
+- `main` is PR-only. Direct pushes are rejected by the ruleset; open a pull request
+  from a topic branch. The required checks are `build-and-test`, `package`,
+  `njsscan code scanning`, `dependency-review`, and `CodeQL`.
 - Every pull request includes an AI statement. You remain responsible for the
   change, including code you did not write yourself.
 - Keep the pull request description accurate: summary, type, testing, and risk.
