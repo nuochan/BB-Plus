@@ -53,13 +53,41 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
-      - name: Package browser zips
+      - name: Package Chrome, Edge and Firefox
         run: |
           make chrome
+          make edge
           make firefox
+      - name: Verify browser packages
+        run: |
+          python3 ci/browser/check-packages.py
+
       - name: Upload zips
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-zips
           path: "*.zip"
+          if-no-files-found: error
+
+  safari-macos:
+    name: Safari macOS package and build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build web extension
+        run: npm run build
+      - name: Generate and build macOS Safari container
+        run: bash ci/browser/build-safari.sh
+      - name: Archive unsigned Safari app for testing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: safari-macos-unsigned
+          path: safari-macos-ci.zip
           if-no-files-found: error
