@@ -57,14 +57,16 @@ For Edge on Windows, load the unpacked Edge ZIP via edge://extensions in
 developer mode. The separate Selenium Edge job uses the actual Microsoft Edge browser.
 For Firefox, load the converted MV2 package as a temporary add-on.
 
-## Safari roadmap (not a current release gate)
+## Safari experimental download and App Store roadmap
 
-Retain the experimental unsigned macOS CI build. Before official Safari support,
-verify installation, consent, settings, queue/history/safelist and reversible live
-mute/block behavior using Safari on macOS. Arrange Apple Developer Program
-membership and signing/distribution preparation before App Store submission.
-The unsigned CI app archive is not a signed marketplace distributable. Safari
-is excluded from the v0.1.5 marketplace release.
+The release workflow builds and attaches a versioned unsigned macOS app ZIP for
+beta testing. Verify installation, consent, settings, queue/history/safelist and
+reversible live mute/block behavior on Safari when a test Mac is available.
+Label the archive experimental until runtime validation succeeds. Apple's unsigned
+extension testing option must be enabled again after Safari restarts. The unsigned
+app is not notarized and macOS may refuse to launch it. It is not a marketplace
+package. Only App Store publication is deferred, pending Apple Developer Program
+membership and signing/distribution preparation.
 
 ## Publish
 
@@ -73,7 +75,8 @@ is excluded from the v0.1.5 marketplace release.
 2. Upload the same ZIP to Edge Add-ons; the listing text is shared.
 3. Upload the Firefox ZIP to AMO; complete the data-collection declaration and attach
    the source-code note if requested.
-4. Create the GitHub release and tag; the release workflow attaches the three ZIPs.
+4. Create the GitHub release and tag; the release workflow attaches the three marketplace
+   ZIPs and the versioned experimental unsigned macOS Safari ZIP.
 5. Update the README release badge and any install links.
 
 ## After publishing

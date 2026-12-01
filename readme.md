@@ -123,8 +123,8 @@ accounts that BB-Plus has not blocked yet.
 
 When a release is published, download the Chrome or Firefox ZIP from the
 [Releases page](https://github.com/nuochan/BB-Plus/releases), unpack it, and load it
-with the steps below. Edge uses the same build as Chrome. Safari is experimental
-and is not a supported release target at this time.
+with the steps below. Edge uses the same build as Chrome. The releases also include
+an experimental unsigned macOS Safari app ZIP for beta testing.
 
 ## Install from source
 
@@ -160,7 +160,7 @@ select `build/manifest.json`.
 The Firefox add-on is temporary: it is removed when the browser closes. Reload it with
 the same steps after a restart.
 
-### Safari (experimental; roadmap)
+### Safari (experimental download and source build)
 
 Safari uses the same Manifest V3 build. Requirements: macOS with Xcode 15 or later and
 Safari 17 or later.
@@ -171,9 +171,15 @@ Safari 17 or later.
 4. In Safari, open **Settings > Extensions**, enable **BB-Plus**, and while
    testing allow unsigned extensions from the **Develop** menu if Safari asks.
 
-The unsigned macOS build is checked by CI, but Safari runtime compatibility has not
-been verified by the BB-Plus maintainers. These instructions are for experimental
-development only. Please report failures with the console output.
+Alternatively, download `blue-blocker-safari-macos-unsigned-<version>.zip` from
+GitHub Releases, extract the app and try launching it on macOS. In Safari 17 or
+later, enable web developer features in Settings > Advanced, then use Settings >
+Developer > Allow unsigned extensions for beta testing. Safari resets that option
+when it quits. See [Apple's testing instructions](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension).
+The app is unsigned and not notarized; macOS may refuse to launch it. The build
+is checked by CI, but actual Safari runtime and installation from the archive have
+not been verified by the maintainers. Do not treat it as a production-ready
+installation. Please report failures with the console output.
 
 ## Development
 
@@ -209,10 +215,9 @@ marketplace targets.
 ## Roadmap
 
 - Improve database and queue reliability, import/export correctness, and parser resilience.
-- Safari support: retain experimental macOS build compatibility and validate installation,
-  consent, and reversible mute/block behavior on actual Safari. Official App Store
-  distribution is deferred pending runtime verification, demand, and Apple Developer
-  Program enrollment. No Safari marketplace release is planned for v0.1.5.
+- Safari App Store publication: defer Apple Developer Program enrollment, signing,
+  and store submission. Experimental unsigned macOS builds remain available through
+  GitHub Releases; actual Safari runtime validation is still needed.
 
 ## Notes and limitations
 
