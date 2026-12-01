@@ -6,9 +6,7 @@ const accept = document.getElementById('accept');
 const refuse = document.getElementById('refuse');
 
 accept?.addEventListener('click', async () => {
-    api.runtime.sendMessage({
-        action: ConsentGranted
-    })
+    await api.runtime.sendMessage({ action: ConsentGranted });
     window.close();
 });
 
