@@ -157,7 +157,14 @@ function isBelowMinVer(newVersion: string, minVersion: string) {
 	return newPatch < minPatch;
 }
 
-api.runtime.onInstalled.addListener( ({reason, previousVersion}) => {
+api.runtime.onInstalled.addListener(async ({reason, previousVersion}) => {
+	// The Chromium static content script is gated by this persisted flag.
+	const { canLoad } = await api.storage.local.get({ canLoad: false });
+	if (reason === 'install' || !canLoad) {
+		await api.storage.local.set({ canLoad: false });
+		await api.tabs.create({ url: api.runtime.getURL('src/pages/consent/index.html') });
+		return;
+	}
 	try {
 		/** @ts-ignore I hate that I have to use FF specific APIs to detect FF :)))*/
 		api.runtime?.getBrowserInfo().then(info => {
