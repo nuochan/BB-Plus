@@ -35,10 +35,13 @@ Inspect the three ZIPs:
 
 ## Browser runtime acceptance before publishing
 
-CI tests the unpacked MV3 extension in Playwright Chromium, verifies Chrome,
-Edge and Firefox ZIP structure, and builds an unsigned macOS Safari app with
-Xcode. These checks do not establish branded Edge, Firefox or Safari runtime
-compatibility.
+CI runs the unpacked MV3 extension in Playwright Chromium and branded Edge
+on Windows, installs the packaged Firefox MV2 add-on temporarily in Firefox
+on Linux, verifies Chrome/Edge/Firefox ZIP structure, and builds an unsigned
+macOS Safari app with Xcode. The Edge and Firefox tests exercise extension
+pages, sync storage, background messaging, a synthetic IndexedDB queue round
+trip, and integration consent persistence and revocation. Safari runtime,
+live X behavior, and full startup consent enforcement remain separate checks.
 
 For each supported desktop browser, install the exact candidate package in a
 clean test profile and record the OS, browser version, commit, and result in the
@@ -51,7 +54,7 @@ release PR or checklist. Verify:
   using a dedicated test account if a live check is necessary.
 
 For Edge on Windows, load the unpacked Edge ZIP via edge://extensions in
-developer mode. Playwright's Chromium extension test is not a branded Edge test.
+developer mode. The separate Selenium Edge job uses the actual Microsoft Edge browser.
 For macOS Safari, use the Xcode project or temporary extension installation if
 supported; enable the extension and grant the relevant website permissions.
 Use Apple's Safari developer tools to inspect background errors. The unsigned CI
