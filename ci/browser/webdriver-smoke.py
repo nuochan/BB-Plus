@@ -40,7 +40,7 @@ def open_page(driver, url, firefox=False):
         # to extension URLs. Use browser UI context to open the local page.
         with driver.context(driver.CONTEXT_CHROME):
             driver.execute_script("""
-                gBrowser.selectedBrowser.loadURI(arguments[0], {
+                gBrowser.selectedBrowser.loadURI(Services.io.newURI(arguments[0]), {
                     triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()
                 });
             """, url)
