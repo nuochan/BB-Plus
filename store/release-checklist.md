@@ -43,7 +43,7 @@ pages, sync storage, background messaging, a synthetic IndexedDB queue round
 trip, and integration consent persistence and revocation. Safari runtime,
 live X behavior, and full startup consent enforcement remain separate checks.
 
-For each supported desktop browser, install the exact candidate package in a
+For each current release target (Chrome, Edge and Firefox), install the exact candidate package in a
 clean test profile and record the OS, browser version, commit, and result in the
 release PR or checklist. Verify:
 
@@ -55,12 +55,16 @@ release PR or checklist. Verify:
 
 For Edge on Windows, load the unpacked Edge ZIP via edge://extensions in
 developer mode. The separate Selenium Edge job uses the actual Microsoft Edge browser.
-For macOS Safari, use the Xcode project or temporary extension installation if
-supported; enable the extension and grant the relevant website permissions.
-Use Apple's Safari developer tools to inspect background errors. The unsigned CI
-app archive is for build verification, not a signed distributable. Do not
-advertise Safari as verified until an actual Safari installation passes.
 For Firefox, load the converted MV2 package as a temporary add-on.
+
+## Safari roadmap (not a current release gate)
+
+Retain the experimental unsigned macOS CI build. Before official Safari support,
+verify installation, consent, settings, queue/history/safelist and reversible live
+mute/block behavior using Safari on macOS. Arrange Apple Developer Program
+membership and signing/distribution preparation before App Store submission.
+The unsigned CI app archive is not a signed marketplace distributable. Safari
+is excluded from the v0.1.5 marketplace release.
 
 ## Publish
 

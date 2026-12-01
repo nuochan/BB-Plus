@@ -1,7 +1,7 @@
 # Store submission pack
 
 Everything needed to submit BB-Plus to the Chrome Web Store, Firefox Add-ons, and
-Microsoft Edge Add-ons. Safari is deferred until the macOS build is verified.
+Microsoft Edge Add-ons. Safari is a roadmap item, not a current marketplace target.
 
 ## Files
 
@@ -19,9 +19,11 @@ Microsoft Edge Add-ons. Safari is deferred until the macOS build is verified.
 
 1. Publish the privacy page (`https://nuochan.github.io/BB-Plus/privacy.html`) and
    confirm it loads.
-2. Run the release checklist and produce the Chrome and Firefox ZIPs.
+2. Run the release checklist and produce the Chrome, Edge and Firefox ZIPs.
 3. Submit Chrome first; its review is the longest. Then Edge (same ZIP), then Firefox.
-4. Safari is a separate App Store submission and requires a verified Mac build.
+4. Safari App Store distribution is deferred: verify actual Safari runtime behavior
+   and arrange Apple Developer Program enrollment and distribution before submission.
+   The unsigned macOS CI build is experimental and is not a store package.
 
 ## Identity
 

@@ -123,7 +123,8 @@ accounts that BB-Plus has not blocked yet.
 
 When a release is published, download the Chrome or Firefox ZIP from the
 [Releases page](https://github.com/nuochan/BB-Plus/releases), unpack it, and load it
-with the steps below. Safari is built from source on macOS.
+with the steps below. Edge uses the same build as Chrome. Safari is experimental
+and is not a supported release target at this time.
 
 ## Install from source
 
@@ -159,7 +160,7 @@ select `build/manifest.json`.
 The Firefox add-on is temporary: it is removed when the browser closes. Reload it with
 the same steps after a restart.
 
-### Safari
+### Safari (experimental; roadmap)
 
 Safari uses the same Manifest V3 build. Requirements: macOS with Xcode 15 or later and
 Safari 17 or later.
@@ -170,8 +171,9 @@ Safari 17 or later.
 4. In Safari, open **Settings > Extensions**, enable **BB-Plus**, and while
    testing allow unsigned extensions from the **Develop** menu if Safari asks.
 
-Safari support is new and has not yet been verified on a Mac by the BB-Plus maintainers.
-Please report failures with the console output.
+The unsigned macOS build is checked by CI, but Safari runtime compatibility has not
+been verified by the BB-Plus maintainers. These instructions are for experimental
+development only. Please report failures with the console output.
 
 ## Development
 
@@ -201,8 +203,16 @@ Project layout:
 BB-Plus is not yet listed in a store. The submission pack in
 [`store/README.md`](store/README.md) contains the listing copy, permission
 justifications, Chrome privacy-practice answers, Firefox AMO declaration, screenshot
-checklist, and release checklist. Chrome and Edge are the first targets, then Firefox;
-Safari follows once the Mac build is verified.
+checklist, and release checklist. Chrome, Edge and Firefox are the current
+marketplace targets.
+
+## Roadmap
+
+- Improve database and queue reliability, import/export correctness, and parser resilience.
+- Safari support: retain experimental macOS build compatibility and validate installation,
+  consent, and reversible mute/block behavior on actual Safari. Official App Store
+  distribution is deferred pending runtime verification, demand, and Apple Developer
+  Program enrollment. No Safari marketplace release is planned for v0.1.5.
 
 ## Notes and limitations
 
