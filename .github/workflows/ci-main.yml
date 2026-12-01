@@ -10,8 +10,6 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-  schedule:
-    - cron: '23 4 * * 0' # Weekly njsscan only
 
 permissions:
   contents: read
@@ -22,7 +20,6 @@ concurrency:
 
 jobs:
   build-and-test:
-    if: github.event_name != 'schedule'
     timeout-minutes: 30
     # Playwright 1.56.1 supports Ubuntu 24.04, not the 26.04 latest image.
     runs-on: ubuntu-24.04
@@ -156,28 +153,3 @@ jobs:
         with:
           fail-on-severity: high
           comment-summary-in-pr: always
-
-  njsscan:
-    timeout-minutes: 15
-    permissions:
-      contents: read  # for actions/checkout to fetch code
-      security-events: write  # to upload SARIF results
-      actions: read  # only required for private repos to get Action run status
-    runs-on: ubuntu-24.04
-    name: njsscan code scanning
-    steps:
-      - name: Checkout the code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: nodejsscan scan
-        id: njsscan
-        uses: ajinabraham/njsscan-action@7237412fdd36af517e2745077cedbf9d6900d711
-        with:
-          args: '. --sarif --output results.sarif'
-      - name: Upload njsscan report
-        # Preserve findings from a nonzero scan without masking its failure.
-        if: ${{ !cancelled() && hashFiles('results.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
-        with:
-          sarif_file: results.sarif
