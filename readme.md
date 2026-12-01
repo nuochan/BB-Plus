@@ -1,5 +1,5 @@
 <p align="center">
-	<img src="assets/marquee.png" alt="BB-Plus" width="480">
+	<img src="public/icon/icon-128.png" alt="BB-Plus extension icon" width="128" height="128">
 	<br>
 	Mutes or blocks paid blue-check accounts on X.
 </p>
