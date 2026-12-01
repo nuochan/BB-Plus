@@ -13,7 +13,7 @@ trap 'rm -rf "$output"' EXIT
 xcrun "$tool" "$PWD/build" \
   --project-location "$output" \
   --app-name BBPlus \
-  --bundle-identifier xyz.nuochen.bbplus \
+  --bundle-identifier xyz.nuochen.BBPlus \
   --macos-only --swift --copy-resources --no-open --no-prompt
 
 project="$(find "$output" -name '*.xcodeproj' -print -quit)"
