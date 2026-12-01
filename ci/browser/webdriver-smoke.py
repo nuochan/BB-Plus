@@ -12,6 +12,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from selenium import webdriver
+from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.edge.service import Service as EdgeService
 from selenium.webdriver.firefox.service import Service as FirefoxService
@@ -35,20 +36,47 @@ def driver_path(env, name):
 
 
 def open_page(driver, url, firefox=False):
-    if firefox:
-        # Recent Firefox restricts direct WebDriver content-context navigation
-        # to extension URLs. Use browser UI context to open the local page.
-        with driver.context(driver.CONTEXT_CHROME):
-            driver.execute_script("""
-                gBrowser.selectedBrowser.loadURI(Services.io.newURI(arguments[0]), {
-                    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()
-                });
-            """, url)
-    else:
-        driver.get(url)
-    WebDriverWait(driver, 30).until(
-        lambda d: d.execute_script("return location.href === arguments[0] && document.readyState === 'complete'", url)
-    )
+    wait = WebDriverWait(driver, 30)
+    try:
+        if firefox:
+            # Use a new trusted browser tab, then explicitly attach WebDriver
+            # to that tab. The add-on can open its own disclosure tab on
+            # installation, so the selected browser is not necessarily the
+            # browsing context controlled by WebDriver.
+            assert url.startswith("moz-extension://")
+            previous = set(driver.window_handles)
+            with driver.context(driver.CONTEXT_CHROME):
+                driver.execute_script("""
+                    gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0]);
+                """, url)
+
+            def find_extension_tab(d):
+                for handle in set(d.window_handles) - previous:
+                    try:
+                        d.switch_to.window(handle)
+                        if d.execute_script("return location.href") == url:
+                            return handle
+                    except WebDriverException:
+                        continue
+                return False
+
+            handle = wait.until(find_extension_tab)
+            driver.switch_to.window(handle)
+        else:
+            driver.get(url)
+        wait.until(lambda d: d.execute_script(
+            "return location.href === arguments[0] && document.readyState === 'complete'", url
+        ))
+    except TimeoutException:
+        # Preserve a useful failure instead of a context-free timeout.
+        print(f"Navigation timed out: {url}", flush=True)
+        for handle in driver.window_handles:
+            try:
+                driver.switch_to.window(handle)
+                print(f"  tab {handle}: {driver.current_url}; title={driver.title!r}", flush=True)
+            except WebDriverException as error:
+                print(f"  tab {handle}: {error}", flush=True)
+        raise
 
 
 def async_call(driver, source, *args):
