@@ -94,9 +94,12 @@ export function SetHeaders(headers: { [k: string]: string }) {
 	api.storage.local.get({ headers: {} }).then(items => {
 		// so basically we want to only update items that have values
 		for (const [header, value] of Object.entries(headers)) {
-			items.headers[header.toLowerCase()] = value;
+			const normalized = header.toLowerCase();
+			if (Headers.includes(normalized) && typeof value === 'string' && value.length <= 8192) {
+				items.headers[normalized] = value;
+			}
 		}
-		api.storage.local.set(items);
+		api.storage.local.set({ headers: items.headers });
 	});
 }
 
@@ -430,11 +433,15 @@ async function checkBlockQueue(): Promise<void> {
 }
 
 const consumer = new QueueConsumer(api.storage.local, checkBlockQueue);
-consumer.start();
+api.storage.local.get({ canLoad: false }).then(({ canLoad }) => {
+	if (canLoad) consumer.start();
+}).catch(error => console.error(logstr, 'could not check consent before starting queue', error));
 
 const CsrfTokenRegex = /ct0=\s*(\w+)(?:;|$)/;
 
 async function blockUser(user: BlockUser, attempt = 1): Promise<void> {
+	const { canLoad } = await api.storage.local.get({ canLoad: false });
+	if (!canLoad) return;
 	const match = window.location.href.match(twitterWindowRegex);
 
 	if (!match) {
