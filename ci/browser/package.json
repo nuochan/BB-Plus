@@ -1,0 +1,9 @@
+{
+  "name": "bb-plus-browser-smoke",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "playwright-core": "1.56.1"
+  }
+}
