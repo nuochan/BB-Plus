@@ -17,6 +17,8 @@ import {
 	ReasonExternal,
 	IntegrationStateDisabled,
 	IntegrationStateReceiveOnly,
+	IntegrationStateSendOnly,
+	IntegrationStateSendAndReceive,
 	ReasonDisallowedWordsOrEmojis,
 	ReasonUsingBlueFeatures,
 	ReasonUsingGrok,
@@ -90,17 +92,19 @@ api.storage.local.onChanged.addListener(items => {
 	}
 });
 
-export function SetHeaders(headers: { [k: string]: string }) {
-	api.storage.local.get({ headers: {} }).then(items => {
-		// so basically we want to only update items that have values
-		for (const [header, value] of Object.entries(headers)) {
-			const normalized = header.toLowerCase();
-			if (Headers.includes(normalized) && typeof value === 'string' && value.length <= 8192) {
-				items.headers[normalized] = value;
-			}
+// Keep the CSRF fallback and filter both existing and incoming headers.
+export async function SetHeaders(headers: { [k: string]: string }) {
+	const items = await api.storage.local.get({ headers: {}, canLoad: false });
+	if (items.canLoad !== true) return;
+	const filtered: Record<string, string> = {};
+	for (const [header, value] of [...Object.entries(items.headers ?? {}), ...Object.entries(headers ?? {})]) {
+		const normalized = header.toLowerCase();
+		if ((Headers.includes(normalized) || normalized === 'x-csrf-token') &&
+			typeof value === 'string' && value.length <= 8192) {
+			filtered[normalized] = value;
 		}
-		api.storage.local.set({ headers: items.headers });
-	});
+	}
+	await api.storage.local.set({ headers: filtered });
 }
 
 // Passing the method itself loses its `this` binding; every call then throws
@@ -111,12 +115,13 @@ setInterval(() => UnblockCache.clear(), 10 * 60e3);
 
 const twitterWindowRegex = /^https?:\/\/(?:\w+\.)?(?:twitter|x)\.com(?=$|\/)/;
 
-function unblockUser(
+async function unblockUser(
 	user: { name: string; screen_name: string },
 	user_id: string,
 	reason: number,
 	attempt: number = 1,
 ) {
+	if ((await api.storage.local.get({ canLoad: false })).canLoad !== true) return;
 	UnblockCache.add(user_id);
 	api.storage.sync.get({ unblocked: {} }).then(items => {
 		items.unblocked[String(user_id)] = user.screen_name;
@@ -244,7 +249,7 @@ function unblockUser(
 					})
 					.catch(error => {
 						if (attempt < 3) {
-							unblockUser(user, user_id, reason, attempt + 1);
+							unblockUser(user, user_id, reason, attempt + 1).catch(() => console.error(logstr, 'unblock retry failed'));
 						} else {
 							console.error(
 								logstr,
@@ -292,7 +297,7 @@ api.storage.local.onChanged.addListener(items => {
 					const b = document.createElement('button');
 					b.innerText = 'undo';
 					b.onclick = () => {
-						unblockUser(user, user_id, reason);
+						unblockUser(user, user_id, reason).catch(() => console.error(logstr, 'unblock failed'));
 						const parent = b.parentNode as ParentNode;
 						parent.removeChild(b);
 					};
@@ -405,6 +410,9 @@ function queueBlockUser(
 // error so the consumer can retry on its next tick. Rejects only when the queue
 // is empty, which stops the consumer until something new is queued.
 async function checkBlockQueue(): Promise<void> {
+	if ((await api.storage.local.get({ canLoad: false })).canLoad !== true) {
+		throw new Error('startup consent required');
+	}
 	let item: BlockUser | null;
 
 	try {
@@ -441,7 +449,11 @@ const CsrfTokenRegex = /ct0=\s*(\w+)(?:;|$)/;
 
 async function blockUser(user: BlockUser, attempt = 1): Promise<void> {
 	const { canLoad } = await api.storage.local.get({ canLoad: false });
-	if (!canLoad) return;
+	if (canLoad !== true) {
+		await QueuePush(user);
+		consumer.stop();
+		return;
+	}
 	const match = window.location.href.match(twitterWindowRegex);
 
 	if (!match) {
@@ -515,7 +527,7 @@ async function blockUser(user: BlockUser, attempt = 1): Promise<void> {
 		// user has been logged out, we need to stop queue and re-add
 		consumer.stop();
 		QueuePush(user).catch(e => console.error(logstr, 'failed to re-queue', e));
-		api.storage.local.set({ [EventKey]: { type: UserLogoutEvent } });
+		await api.storage.local.set({ headers: {}, [EventKey]: { type: UserLogoutEvent } });
 		console.log(logstr, 'user is logged out, queue consumer has been halted.');
 	} else if (response.status === 404) {
 		AddUserBlockHistory(user, HistoryStateGone).catch(e => console.error(logstr, e));
@@ -767,8 +779,8 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 			for (const [extensionId, integration] of Object.entries(integrations)) {
 				if (
 					!extensionId ||
-					integration.state === IntegrationStateDisabled ||
-					integration.state === IntegrationStateReceiveOnly
+					(integration.state !== IntegrationStateSendOnly &&
+					integration.state !== IntegrationStateSendAndReceive)
 				) {
 					continue;
 				}
@@ -776,12 +788,12 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 				const refid = RefId();
 				try {
 					const message = { action: 'check_twitter_user', data: user, refid };
-					console.debug(logstr, refid, 'send:', message, integration);
+					console.debug(logstr, refid, 'sending integration request');
 					const response = (await api.runtime.sendMessage(
 						extensionId,
 						message,
 					)) as MessageResponse;
-					console.debug(logstr, refid, 'recv:', response);
+					console.debug(logstr, refid, 'integration response status', response?.status);
 
 					if (response?.status !== SuccessStatus) {
 						console.error(

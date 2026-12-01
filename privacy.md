@@ -23,8 +23,8 @@ This policy describes what BB-Plus handles when you use it.
   BB-Plus maintainers.
 - **Settings and local state.** User settings are stored in browser extension
   synchronized storage and may be synchronized by the browser across devices
-  using the browser's sync service. The queue, block history, safelist,
-  imported Make X Great Again account IDs, and captured request headers are stored
+  using the browser's sync service. The manually maintained safelist is also synchronized.
+  The queue, block history, imported Make X Great Again account IDs, and captured request headers are stored
   in extension local storage and IndexedDB, rather than BB-Plus-operated servers.
 
 ## Network requests

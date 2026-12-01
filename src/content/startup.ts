@@ -9,7 +9,7 @@ import inject from '/src/injected/inject?script&module';
 // content script in Chromium, where Firefox's dynamic registration API is absent.
 async function initializeAfterConsent() {
 	const { canLoad } = await api.storage.local.get({ canLoad: false });
-	if (!canLoad) {
+	if (canLoad !== true) {
 		return;
 		}
 
@@ -48,7 +48,7 @@ async function initializeAfterConsent() {
 
 		toasts = document.createElement('div');
 		toasts.id = 'injected-blue-block-toasts';
-		 document.body.appendChild(toasts);
+		document.body.appendChild(toasts);
 
 		api.storage.sync.get(DefaultOptions).then(_config => {
 			const config = _config as Config;

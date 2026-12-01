@@ -77,12 +77,12 @@ async function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 	// response-processing path so X data and request headers are not read/stored
 	// or acted upon until the consent flag is set.
 	const { canLoad } = await api.storage.local.get({ canLoad: false });
-	if (!canLoad) {
+	if (canLoad !== true) {
 		return;
 	}
 
 	if (e.detail.status < 300) {
-		SetHeaders(e.detail.request.headers);
+		await SetHeaders(e.detail.request.headers);
 	} else {
 		// we got an error response, we don't really care to parse it.
 		return;
@@ -166,11 +166,13 @@ async function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 if(api?.runtime?.getBrowserInfo) {
 	/** @ts-ignore Again, literally only FF */
 	exportFunction(event => {
-		eventHandler(event);
+		eventHandler(event).catch(() => console.error(logstr, 'response processing failed'));
 	}, window, {defineAs: 'blueBlockerRequest'});
 }
 else {
-	document.addEventListener('blue-blocker-event', eventHandler);
+	document.addEventListener('blue-blocker-event', event => {
+		eventHandler(event as CustomEvent<BlueBlockerEvent>).catch(() => console.error(logstr, 'response processing failed'));
+	});
 }
 
 // Add support for OldTwitter requests.
@@ -179,10 +181,10 @@ window.addEventListener('message', async function (ev) {
 	if (!ev.data.url || !ev.data.body || !ev.data.headers)
 		return console.error(logstr, 'OldTwitter sent an invalid payload.');
 
-	// The same consent check is applied in eventHandler before processing.
+	if ((await api.storage.local.get({ canLoad: false })).canLoad !== true) return;
 	const body_str = JSON.stringify(ev.data.body);
 
-	eventHandler(
+	await eventHandler(
 		new CustomEvent('blue-blocker-event', {
 			detail: {
 				parsedUrl: /(.+)/.exec(ev.data.url)!,

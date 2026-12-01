@@ -13,9 +13,7 @@ import {
 	PopFromQueueAction,
 	IntegrationStateSendAndReceive,
 	IntegrationStateDisabled,
-	IntegrationStateSendOnly,
-	EventKey,
-	MessageEvent,
+	IntegrationStateReceiveOnly,
 	ConsentGranted,
 	OpenConsentPage,
 } from '../constants';
@@ -76,115 +74,48 @@ api.storage.sync.onChanged.addListener(async items => {
 
 ConnectDb();
 
-let ContentScript: {unregister: Function};
-// @ts-ignore
-import consent from '../content/consent?script'
-async function registerConsentScript() {
-	const path = new URL(api.runtime.getURL(consent)).pathname;
-	const consentScript = {
-		matches: ['*://*.twitter.com/*', '*://twitter.com/*', '*://*.x.com/*', '*://x.com/*'],
-		js: [{file: path}],
-		runAt: 'document_start',
-	}
-	// this is a method in MV2, so it's kosher here
-	// @ts-ignore
-	api.contentScripts.register(consentScript).then(
-		(newScript: any) => {
-			ContentScript = newScript;
-		}
-	);
-}
+// Firefox MV2 requires dynamic registration; Chromium uses the manifest.
+let registeredScript: { unregister(): Promise<void> } | undefined;
+// @ts-ignore CRXJS script entry
+import consent from '../content/consent?script';
+// @ts-ignore CRXJS script entry
+import content from '../content/index?script';
 
-// @ts-ignore
-import content from '../content/index?script'
-async function registerContentScript() {
-	const path = new URL(api.runtime.getURL(content)).pathname;
-	const contentScript = {
-		matches: ['*://*.twitter.com/*', '*://twitter.com/*', '*://*.x.com/*', '*://x.com/*'],
-		js: [{file: path}],
-		runAt: 'document_start',
-	};
-	// @ts-ignore see above
-	api.contentScripts.register(contentScript).then(
-		(newScript: any) => {
-			ContentScript = newScript;
-			api.storage.local.set({canLoad: true});
+const consentPageUrl = api.runtime.getURL('src/pages/consent/index.html');
+let registration = Promise.resolve();
+function refreshContentScript(): Promise<void> {
+	if (!api.contentScripts?.register) return Promise.resolve();
+	registration = registration.catch(() => undefined).then(async () => {
+		const { canLoad } = await api.storage.local.get({ canLoad: false });
+		if (registeredScript) {
+			await registeredScript.unregister();
+			registeredScript = undefined;
 		}
-	)
+		registeredScript = await api.contentScripts!.register({
+			matches: ['*://*.twitter.com/*', '*://twitter.com/*', '*://*.x.com/*', '*://x.com/*'],
+			js: [{ file: new URL(api.runtime.getURL(canLoad === true ? content : consent)).pathname }],
+			runAt: 'document_start',
+		});
+	});
+	return registration;
 }
 
 api.runtime.onStartup.addListener(() => {
-	try{
-		// @ts-ignore
-		api.runtime?.getBrowserInfo().then(info => {
-			if(/Firefox/.test(info.name)) {
-				api.storage.local.get({"canLoad": false}).then( val => {
-					// The previous check tested the wrapper object, which is always
-					// truthy, so every start skipped the consent screen.
-					if (!val.canLoad) {
-						registerConsentScript();
-					}
-					else {
-						registerContentScript();
-					}
-				});
-			}
-			else {
-				// In a FF based browser, that isn't FF
-				registerContentScript();
-			}
-		})
-	}
-	catch {
-		console.debug(logstr, "not running on Firefox!");
-	}
-})
+	void refreshContentScript().catch(() => console.error(logstr, 'content script registration failed'));
+});
 
-const minConsentVersion = '0.4.14';
-
-function isBelowMinVer(newVersion: string, minVersion: string) {
-	const [newMajor, newMinor, newPatch] = String(newVersion).split('.').map(Number);
-	const [minMajor, minMinor, minPatch] = String(minVersion).split('.').map(Number);
-
-	if (newMajor !== minMajor) {
-		return newMajor < minMajor;
-	}
-
-	if (newMinor !== minMinor) {
-		return newMinor < minMinor;
-	}
-
-	return newPatch < minPatch;
-}
-
-api.runtime.onInstalled.addListener(async ({reason, previousVersion}) => {
-	// The Chromium static content script is gated by this persisted flag.
-	const { canLoad } = await api.storage.local.get({ canLoad: false });
-	if (reason === 'install' || !canLoad) {
-		await api.storage.local.set({ canLoad: false });
-		await api.tabs.create({ url: api.runtime.getURL('src/pages/consent/index.html') });
-		return;
-	}
+api.runtime.onInstalled.addListener(async ({ reason }) => {
 	try {
-		/** @ts-ignore I hate that I have to use FF specific APIs to detect FF :)))*/
-		api.runtime?.getBrowserInfo().then(info => {
-			if (info.name == 'Firefox') {
-				if(reason == 'install' || (reason == 'update' && isBelowMinVer(previousVersion as string, minConsentVersion))) {
-					registerConsentScript();
-					const url = api.runtime.getURL('src/pages/consent/index.html');
-					api.tabs.create({url})
-				}
-			}
-			else {
-				// In a FF based browser, that isn't FF
-				registerConsentScript();
-			}
-		})
+		const { canLoad } = await api.storage.local.get({ canLoad: false });
+		if (reason === 'install' || canLoad !== true) {
+			await api.storage.local.set({ canLoad: false, headers: {} });
+			await api.tabs.create({ url: consentPageUrl });
+		}
+		await refreshContentScript();
+	} catch {
+		console.error(logstr, 'extension initialization failed');
 	}
-	catch {
-		console.debug(logstr, "not running on Firefox!");
-	}
-})
+});
 
 api.runtime.onMessage.addListener((m, s, r) => {
 	let response: MessageResponse;
@@ -231,10 +162,15 @@ api.runtime.onMessage.addListener((m, s, r) => {
 					break;
 
 				case ConsentGranted:
+					if (sender.id !== api.runtime.id || sender.url !== consentPageUrl) {
+						throw new Error('consent must be granted from the disclosure page');
+					}
 					await api.storage.local.set({ canLoad: true });
-					ContentScript?.unregister();
-					if (api.contentScripts?.register) {
-						await registerContentScript();
+					try {
+						await refreshContentScript();
+					} catch (error) {
+						await api.storage.local.set({ canLoad: false });
+						throw error;
 					}
 					response = {status: SuccessStatus} as SuccessResponse;
 					break;
@@ -270,7 +206,7 @@ api.runtime.onMessage.addListener((m, s, r) => {
 });
 
 function isValidUserId(value: unknown): value is string {
-	return typeof value === 'string' && /^\\d{1,25}$/.test(value);
+	return typeof value === 'string' && /^\d{1,25}$/.test(value);
 }
 
 function isSafeText(value: unknown, maxLength: number): value is string {
@@ -297,7 +233,7 @@ function parseExternalBlockUser(value: unknown): BlockUser {
 		user_id: data.user_id,
 		user: { name: profile.name, screen_name: profile.screen_name },
 		reason: ReasonExternal,
-		external_reason: data.external_reason as string | undefined,
+		external_reason: typeof data.external_reason === 'string' ? data.external_reason : undefined,
 	};
 }
 
@@ -310,12 +246,13 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 	(async (message, sender) => {
 		const refid = RefId();
 		console.debug(logstr, refid, 'external message received', sender.id);
-		const storedIntegrationState = await api.storage.local.get({ integrations: {}, integrationConsent: null });
+		try {
+		const storedIntegrationState = await api.storage.local.get({ integrations: {}, integrationConsent: null, canLoad: false });
 		const integrations = storedIntegrationState.integrations as {
 			[id: string]: Integration;
 		};
 		const senderId = sender.id ?? '';
-		if (!senderId || !isCurrentIntegrationConsent(storedIntegrationState.integrationConsent)) {
+		if (!senderId || storedIntegrationState.canLoad !== true || !isCurrentIntegrationConsent(storedIntegrationState.integrationConsent)) {
 			response = { status: ErrorStatus, message: 'integration consent required' } as ErrorResponse;
 			return;
 		}
@@ -339,8 +276,7 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 				console.debug(
 					logstr,
 					refid,
-					`registered a new extention: ${reg_request.name} ${senderId}. ext resp:`,
-					response,
+					'registered a disabled integration',
 				);
 				return;
 			}
@@ -348,8 +284,8 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 			return;
 		}
 		if (
-			integrations[senderId].state === IntegrationStateDisabled ||
-			integrations[senderId].state === IntegrationStateSendOnly
+			integrations[senderId]?.state !== IntegrationStateReceiveOnly &&
+			integrations[senderId]?.state !== IntegrationStateSendAndReceive
 		) {
 			response = {
 				status: ErrorStatus,
@@ -358,11 +294,6 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 			return;
 		}
 
-		// messages are ALWAYS expected to be:
-		// 	1. objects
-		// 	2. contain a string value stored under message.action. should be one defined above
-		// other message contents change based on the defined action
-		try {
 			switch (message?.action) {
 				case blockActionV1:
 					const blockV1Message = message as {
