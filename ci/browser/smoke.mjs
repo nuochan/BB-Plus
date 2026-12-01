@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { chromium } from 'playwright-core';
+
+const extension = resolve('build');
+const manifest = JSON.parse(await readFile(join(extension, 'manifest.json'), 'utf8'));
+assert.equal(manifest.manifest_version, 3);
+const profile = await mkdtemp(join(tmpdir(), 'bb-plus-ci-'));
+let context;
+try {
+  context = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium',
+    headless: true,
+    args: [
+      '--disable-extensions-except=' + extension,
+      '--load-extension=' + extension,
+    ],
+  });
+  context.setDefaultTimeout(15000);
+
+  // Never require a real X account or live X responses.
+  await context.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
+      if (url.hostname === 'x.com') {
+        await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body>Fixture</body></html>' });
+      } else {
+        await route.abort();
+      }
+    } else {
+      await route.continue();
+    }
+  });
+
+  const worker = context.serviceWorkers().find(w => w.url().startsWith('chrome-extension://'))
+    ?? await context.waitForEvent('serviceworker', {
+      predicate: w => w.url().startsWith('chrome-extension://'),
+      timeout: 30000,
+    });
+  const id = new URL(worker.url()).host;
+  assert.equal(await worker.evaluate(() => chrome.runtime.id), id);
+  // Disable automatic blocking during the smoke test.
+  await worker.evaluate(() => chrome.storage.sync.set({ suspendedBlockCollection: true, skipVerified: false }));
+
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+
+  await page.goto('chrome-extension://' + id + '/' + manifest.action.default_popup);
+  await page.locator('body').waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => chrome.runtime.id), id);
+  assert.ok((await page.locator('body').innerText()).trim().length > 0, 'popup must render');
+
+  await page.goto('chrome-extension://' + id + '/src/pages/consent/index.html');
+  await page.locator('body').waitFor({ state: 'visible' });
+  assert.ok(await page.locator('#accept').count(), 'consent accept control must exist');
+  assert.ok(await page.locator('#refuse').count(), 'consent refuse control must exist');
+
+  await page.goto('chrome-extension://' + id + '/src/pages/integrations/index.html');
+  await page.locator('#integrations-warning').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#integrations-ui').isVisible(), false, 'integration settings require consent');
+  await page.locator('#consent-check').check();
+  await page.locator('#consent-accept').click();
+  await page.locator('#integrations-ui').waitFor({ state: 'visible' });
+  await page.locator('#revoke-button').click();
+  await page.locator('#integrations-warning').waitFor({ state: 'visible' });
+
+  assert.deepEqual(errors, [], 'extension pages must not throw uncaught errors');
+  console.log('Chromium smoke passed: service worker, popup, consent page, integration warning/accept/revoke');
+} finally {
+  await context?.close();
+  await rm(profile, { recursive: true, force: true });
+}
