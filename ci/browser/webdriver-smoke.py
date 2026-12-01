@@ -21,7 +21,6 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build"
-FIREFOX_UUID = "c2a049d7-09d9-4e58-8d54-237e55b6c51a"
 
 
 def driver_path(env, name):
@@ -41,7 +40,7 @@ def open_page(driver, url, firefox=False):
         # to extension URLs. Use browser UI context to open the local page.
         with driver.context(driver.CONTEXT_CHROME):
             driver.execute_script("""
-                gBrowser.selectedBrowser.loadURI(Services.io.newURI(arguments[0]), {
+                gBrowser.selectedBrowser.loadURI(arguments[0], {
                     triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()
                 });
             """, url)
@@ -139,7 +138,6 @@ def firefox():
     addon_id = manifest["browser_specific_settings"]["gecko"]["id"]
     options = webdriver.FirefoxOptions()
     options.add_argument("-headless")
-    options.set_preference("extensions.webextensions.uuids", json.dumps({addon_id: FIREFOX_UUID}))
     path = driver_path("GECKOWEBDRIVER", "geckodriver")
     service = FirefoxService(executable_path=path, service_args=["--allow-system-access"]) if path else FirefoxService(service_args=["--allow-system-access"])
     with tempfile.TemporaryDirectory() as tmp:
@@ -150,7 +148,16 @@ def firefox():
             driver.set_script_timeout(45)
             print("Firefox:", driver.capabilities.get("browserVersion"))
             assert driver.install_addon(str(xpi), temporary=True) == addon_id
-            smoke(driver, "moz-extension://" + FIREFOX_UUID, manifest, addon_id, firefox=True)
+            # Use the actual UUID assigned by Firefox rather than assuming the
+            # profile preference survived add-on installation.
+            with driver.context(driver.CONTEXT_CHROME):
+                origin = driver.execute_script("""
+                    const policy = WebExtensionPolicy.getByID(arguments[0]);
+                    return policy ? 'moz-extension://' + policy.mozExtensionHostname : null;
+                """, addon_id)
+            assert origin and origin.startswith("moz-extension://"), origin
+            print("Firefox extension origin:", origin)
+            smoke(driver, origin, manifest, addon_id, firefox=True)
 
 
 if __name__ == "__main__":
