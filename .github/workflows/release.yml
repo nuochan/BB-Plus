@@ -23,11 +23,13 @@ jobs:
         run: npm run build
       - name: Package browser zips
         run: |
-          make chrome
+          make edge
           make firefox
+          python3 ci/browser/check-packages.py
       - name: Attach zips to the release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           files: |
             blue-blocker-chrome-*.zip
+            blue-blocker-edge-*.zip
             blue-blocker-firefox-*.zip
