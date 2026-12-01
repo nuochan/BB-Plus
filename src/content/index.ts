@@ -37,14 +37,14 @@ function compileConfig(config: Config): CompiledConfig {
 				? null
 				: new RegExp(
 						config.disallowedWords
-							.map(word =>
-								word.match(emojiRegExp)
-									? word
-									: `(?:^|\\s)${escapeRegExp(word)}(?:$|\\s)`,
-							)
-							.join('|'),
-						'i',
-					),
+						.map(word =>
+							word.match(emojiRegExp)
+							? word
+						: `(?:^|\\s)${escapeRegExp(word)}(?:$|\\s)`,
+					)
+					.join('|'),
+					'i',
+				),
 	} as CompiledConfig;
 }
 
@@ -66,15 +66,23 @@ function handleInstructions(
 			'path-based parse failed for',
 			e.detail.parsedUrl[1],
 			'- using shape-based parsing',
-			err,
+			 err,
 		);
 		HandleGenericResponse(e, body, config);
 	}
 }
 
-function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
+async function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
+	// A static content-script entry may be installed before consent. Guard each
+	// response-processing path so X data and request headers are not read/stored
+	// or acted upon until the consent flag is set.
+	const { canLoad } = await api.storage.local.get({ canLoad: false });
+	if (canLoad !== true) {
+		return;
+	}
+
 	if (e.detail.status < 300) {
-		SetHeaders(e.detail.request.headers);
+		await SetHeaders(e.detail.request.headers);
 	} else {
 		// we got an error response, we don't really care to parse it.
 		return;
@@ -92,8 +100,7 @@ function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 					logstr,
 					'skipped',
 					e.detail.parsedUrl[1],
-					'response because it contained an error key:',
-					{ event: e, body_str },
+					'response because it contained an error key',
 				);
 				return;
 			}
@@ -130,24 +137,20 @@ function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 					if (TimelineLikeOperation.test(operation)) {
 						console.debug(
 							logstr,
-							'unrecognized timeline operation, using shape-based parsing:',
-							operation,
-						);
-						return HandleGenericResponse(e, parsed_body, compileConfig(config));
+						'unrecognized timeline operation, using shape-based parsing:',
+						operation,
+					);
+					return HandleGenericResponse(e, parsed_body, compileConfig(config));
 					}
 					console.debug(
 						logstr,
 						'ignoring an endpoint with no parseable users:',
-						operation,
+					operation,
 					);
 				}
 			}
 		} catch (error) {
-			console.error(logstr, 'unexpected error occurred while parsing request body', {
-				error,
-				body_str,
-				event: e,
-			});
+			console.error(logstr, 'unexpected error occurred while parsing request body', error);
 			api.storage.local.set({
 				[EventKey]: {
 					type: ErrorEvent,
@@ -161,33 +164,35 @@ function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 // This is a good test for Firefox since it's non-standard :)
 /** @ts-ignore */
 if(api?.runtime?.getBrowserInfo) {
-	/** @ts-ignore Again, non-standard, literally only FF*/
+	/** @ts-ignore Again, literally only FF */
 	exportFunction(event => {
-		eventHandler(event)
-	}, window, {defineAs: 'blueBlockerRequest'})
+		eventHandler(event).catch(() => console.error(logstr, 'response processing failed'));
+	}, window, {defineAs: 'blueBlockerRequest'});
 }
 else {
-	document.addEventListener('blue-blocker-event', eventHandler);
+	document.addEventListener('blue-blocker-event', event => {
+		eventHandler(event as CustomEvent<BlueBlockerEvent>).catch(() => console.error(logstr, 'response processing failed'));
+	});
 }
 
 // Add support for OldTwitter requests.
 window.addEventListener('message', async function (ev) {
-	if (ev.data.type !== 'OLDTWITTER_REQUEST_LOAD') return;
+	if (ev.data?.type !== 'OLDTWITTER_REQUEST_LOAD') return;
 	if (!ev.data.url || !ev.data.body || !ev.data.headers)
-		return console.error(logstr, 'OldTwitter sent an invalid payload.', ev.data);
+		return console.error(logstr, 'OldTwitter sent an invalid payload.');
 
+	if ((await api.storage.local.get({ canLoad: false })).canLoad !== true) return;
 	const body_str = JSON.stringify(ev.data.body);
 
-	eventHandler(
+	await eventHandler(
 		new CustomEvent('blue-blocker-event', {
 			detail: {
-				parsedUrl: /(.+)/.exec(ev.data.url)!, // Have to turn the endpoint string into a regex result...
+				parsedUrl: /(.+)/.exec(ev.data.url)!,
 				url: ev.data.url,
 				body: body_str as XMLHttpRequest['response'],
 				request: {
 					headers: ev.data.headers,
 				},
-				// OldTwitter only emits messages on success.
 				status: 200,
 			},
 		}),

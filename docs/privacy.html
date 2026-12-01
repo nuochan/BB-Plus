@@ -58,7 +58,7 @@
 	<body>
 		<main>
 			<h1>BB-Plus Privacy Policy</h1>
-			<p class="muted">Last updated: 30 November 2026.</p>
+			<p class="muted">Last updated: 1 December 2026.</p>
 
 			<p>
 				BB-Plus is an unofficial, open-source fork of
@@ -80,16 +80,17 @@
 					settings. It is not sent to the BB-Plus maintainers.
 				</li>
 				<li>
-					<strong>Your X session credentials.</strong> The extension reads the
-					session cookies, CSRF token, and request headers that X itself uses,
-					and stores them in the extension's local storage. They are used only
-					to send mute or block requests to X under your own session. They are
-					never sent to the BB-Plus maintainers.
+					<strong>Your X session information.</strong> BB-Plus stores selected
+					request headers locally, including authentication-related values, and
+					reads the CSRF token from the X page cookie when sending requests.
+					This information is used for mute or block requests under your session,
+					is not synchronized by BB-Plus, and is not sent to maintainers.
 				</li>
 				<li>
-					<strong>Local state.</strong> Settings, the mute/block queue, block
-					history, the safelist, and imported Make X Great Again account IDs are
-					stored locally in the browser's extension storage and IndexedDB.
+					<strong>Settings and local state.</strong> Settings and the manually
+					maintained safelist use browser sync and may be copied to other devices.
+					The queue, block history, imported Make X Great Again account IDs,
+					and captured request headers use local extension storage or IndexedDB.
 				</li>
 			</ul>
 
@@ -128,8 +129,9 @@
 
 			<h2>Storage and deletion</h2>
 			<p>
-				All state is stored in your browser. Uninstalling the extension removes its
-				storage. The history, queue, safelist, and imported-list pages also
+				Data is stored in browser-managed extension storage and IndexedDB.
+				Synchronized settings and safelist entries may be copied to other devices.
+				Uninstalling the extension removes its local storage. The history, queue, safelist, and imported-list pages also
 				provide controls for clearing or removing entries.
 			</p>
 

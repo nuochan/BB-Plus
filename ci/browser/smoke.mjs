@@ -58,6 +58,21 @@ try {
   assert.deepEqual(response, { status: 'SUCCESS', result: null }, 'background messaging must work');
   assert.ok((await page.locator('body').innerText()).trim().length > 0, 'popup must render');
 
+  assert.equal(await page.evaluate(async () => (await chrome.storage.local.get({ canLoad: false })).canLoad), false);
+  const origin = 'chrome-extension://' + id;
+  const xPage = await context.newPage();
+  await xPage.goto('https://x.com/');
+  await xPage.waitForLoadState('load');
+  assert.equal(await xPage.locator('#injected-blue-block-xhr').count(), 0, 'no interception before startup consent');
+
+  const consentPage = await context.newPage();
+  await consentPage.goto(origin + '/src/pages/consent/index.html');
+  await consentPage.locator('#accept').click();
+  await page.waitForFunction(async () => (await chrome.storage.local.get({ canLoad: false })).canLoad === true);
+  await xPage.reload();
+  await xPage.locator('#injected-blue-block-xhr').waitFor({ state: 'attached' });
+  await xPage.close();
+
   await page.goto('chrome-extension://' + id + '/src/pages/consent/index.html');
   await page.locator('body').waitFor({ state: 'visible' });
   assert.ok(await page.locator('#accept').count(), 'consent accept control must exist');

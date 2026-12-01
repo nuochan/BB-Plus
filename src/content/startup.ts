@@ -1,60 +1,74 @@
 import { api, DefaultOptions } from '../constants';
 
-// https://github.com/crxjs/chrome-extension-tools/issues/576#issuecomment-1312838225
+// https://github.com/crxjs/vite-plugin/issues/576
 // @ts-ignore
 import inject from '/src/injected/inject?script&module';
 
-// The content script now runs at document_start, so <head> and <body> may not
-// exist yet. Use the document element as the injection host, then wait for the
-// body before creating the toast container.
-const documentRoot = document.head || document.documentElement;
-const script = document.createElement('script');
-script.src = api.runtime.getURL(inject);
-script.id = 'injected-blue-block-xhr';
-script.type = 'text/javascript';
-documentRoot.prepend(script);
-
-let l = document.createElement('link');
-l.href = api.runtime.getURL('src/injected/style.css'); // MUST BE ABSOLUTE PATH
-l.rel = 'stylesheet';
-documentRoot.appendChild(l);
-
-let toasts: HTMLDivElement | null = null;
-
-function applyToastsLocation(location: string) {
-	if (!toasts) {
+// Do not install page-world interception or process X data until the user has
+// accepted BB-Plus's startup consent. This also gates the statically registered
+// content script in Chromium, where Firefox's dynamic registration API is absent.
+async function initializeAfterConsent() {
+	const { canLoad } = await api.storage.local.get({ canLoad: false });
+	if (canLoad !== true) {
 		return;
-	}
-	toasts.classList.value = '';
-	toasts.classList.add(location);
-}
+		}
 
-function ensureToasts() {
-	if (toasts && document.body?.contains(toasts)) {
-		return;
-	}
-	if (!document.body) {
-		return;
+	// The content script now runs at document_start, so <head> and <body> may not
+	// exist yet. Use the document element as the injection host, then wait for the
+	// body before creating the toast container.
+	const documentRoot = document.head || document.documentElement;
+	const script = document.createElement('script');
+	script.src = api.runtime.getURL(inject);
+	script.id = 'injected-blue-block-xhr';
+	script.type = 'text/javascript';
+	documentRoot.prepend(script);
+
+	const link = document.createElement('link');
+	link.href = api.runtime.getURL('src/injected/style.css');
+	link.rel = 'stylesheet';
+	documentRoot.appendChild(link);
+
+	let toasts: HTMLDivElement | null = null;
+
+	function applyToastsLocation(location: string) {
+		if (!toasts) {
+			return;
+		}
+		toasts.classList.value = '';
+		toasts.classList.add(location);
 	}
 
-	toasts = document.createElement('div');
-	toasts.id = 'injected-blue-block-toasts';
-	document.body.appendChild(toasts);
+	function ensureToasts() {
+		if (toasts && document.body?.contains(toasts)) {
+			return;
+		}
+		if (!document.body) {
+			return;
+		}
 
-	api.storage.sync.get(DefaultOptions).then(_config => {
-		const config = _config as Config;
-		applyToastsLocation(config.toastsLocation);
+		toasts = document.createElement('div');
+		toasts.id = 'injected-blue-block-toasts';
+		document.body.appendChild(toasts);
+
+		api.storage.sync.get(DefaultOptions).then(_config => {
+			const config = _config as Config;
+			applyToastsLocation(config.toastsLocation);
+		});
+	}
+
+	if (document.body) {
+		ensureToasts();
+	} else {
+		document.addEventListener('DOMContentLoaded', ensureToasts, { once: true });
+	}
+
+	api.storage.sync.onChanged.addListener(items => {
+		if (items.hasOwnProperty('toastsLocation')) {
+			applyToastsLocation(items.toastsLocation.newValue as string);
+		}
 	});
 }
 
-if (document.body) {
-	ensureToasts();
-} else {
-	document.addEventListener('DOMContentLoaded', ensureToasts, { once: true });
-}
-
-api.storage.sync.onChanged.addListener(items => {
-	if (items.hasOwnProperty('toastsLocation')) {
-		applyToastsLocation(items.toastsLocation.newValue as string);
-	}
+initializeAfterConsent().catch(error => {
+	console.error('[BB-Plus] failed to initialize after consent check', error);
 });
