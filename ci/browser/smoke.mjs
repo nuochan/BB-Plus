@@ -34,15 +34,17 @@ try {
     }
   });
 
-  const worker = context.serviceWorkers().find(w => w.url().startsWith('chrome-extension://'))
+  const isExtensionWorker = w => {
+    const url = new URL(w.url());
+    return url.protocol === 'chrome-extension:' &&
+      url.pathname === '/' + manifest.background.service_worker.replace(/^\//, '');
+  };
+  const worker = context.serviceWorkers().find(isExtensionWorker)
     ?? await context.waitForEvent('serviceworker', {
-      predicate: w => w.url().startsWith('chrome-extension://'),
+      predicate: isExtensionWorker,
       timeout: 30000,
     });
   const id = new URL(worker.url()).host;
-  assert.equal(await worker.evaluate(() => chrome.runtime.id), id);
-  // Disable automatic blocking during the smoke test.
-  await worker.evaluate(() => chrome.storage.sync.set({ suspendedBlockCollection: true, skipVerified: false }));
 
   const page = await context.newPage();
   const errors = [];
@@ -51,6 +53,9 @@ try {
   await page.goto('chrome-extension://' + id + '/' + manifest.action.default_popup);
   await page.locator('body').waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => chrome.runtime.id), id);
+  await page.evaluate(() => chrome.storage.sync.set({ suspendedBlockCollection: true, skipVerified: false }));
+  const response = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'pop_user_from_queue' }));
+  assert.deepEqual(response, { status: 'SUCCESS', result: null }, 'background messaging must work');
   assert.ok((await page.locator('body').innerText()).trim().length > 0, 'popup must render');
 
   await page.goto('chrome-extension://' + id + '/src/pages/consent/index.html');
