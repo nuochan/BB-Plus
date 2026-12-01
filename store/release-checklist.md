@@ -20,17 +20,47 @@
 ## Packages
 
 ```shell
-make chrome
+make edge  # produces both Chrome and Edge ZIPs
 make firefox
+python3 ci/browser/check-packages.py
 ```
 
-Inspect both ZIPs:
+Inspect the three ZIPs:
 
 -   `manifest.json` has the right version and name.
 -   Firefox has `browser_specific_settings.gecko.id` and
    `data_collection_permissions`.
 -   No source maps, test files, `.git`, or `node_modules` are included.
 -   The package installs and the service worker starts without an error.
+
+## Browser runtime acceptance before publishing
+
+CI runs the unpacked MV3 extension in Playwright Chromium and branded Edge
+on Windows, installs the packaged Firefox MV2 add-on temporarily in Firefox
+on Linux, verifies Chrome/Edge/Firefox ZIP structure, and builds an unsigned
+macOS Safari app with Xcode. The Edge and Firefox tests exercise extension
+pages, sync storage, background messaging, a synthetic IndexedDB queue round
+trip, and integration consent persistence and revocation. Safari runtime,
+live X behavior, and full startup consent enforcement remain separate checks.
+
+For each supported desktop browser, install the exact candidate package in a
+clean test profile and record the OS, browser version, commit, and result in the
+release PR or checklist. Verify:
+
+- Installation and background initialization without uncaught errors.
+- Startup consent before page interception; accept, refresh and confirm normal operation.
+- Popup, settings persistence, integration consent acceptance/revocation.
+- Queue/history/safelist initialization and one reversible mute/block operation
+  using a dedicated test account if a live check is necessary.
+
+For Edge on Windows, load the unpacked Edge ZIP via edge://extensions in
+developer mode. The separate Selenium Edge job uses the actual Microsoft Edge browser.
+For macOS Safari, use the Xcode project or temporary extension installation if
+supported; enable the extension and grant the relevant website permissions.
+Use Apple's Safari developer tools to inspect background errors. The unsigned CI
+app archive is for build verification, not a signed distributable. Do not
+advertise Safari as verified until an actual Safari installation passes.
+For Firefox, load the converted MV2 package as a temporary add-on.
 
 ## Publish
 
@@ -39,7 +69,7 @@ Inspect both ZIPs:
 2. Upload the same ZIP to Edge Add-ons; the listing text is shared.
 3. Upload the Firefox ZIP to AMO; complete the data-collection declaration and attach
    the source-code note if requested.
-4. Create the GitHub release and tag; the release workflow attaches both ZIPs.
+4. Create the GitHub release and tag; the release workflow attaches the three ZIPs.
 5. Update the README release badge and any install links.
 
 ## After publishing
