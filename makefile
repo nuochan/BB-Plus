@@ -54,6 +54,10 @@ chrome:
 	cd build; zip "blue-blocker-chrome-${VERSION}.zip" -r *
 	mv "build/blue-blocker-chrome-${VERSION}.zip" "blue-blocker-chrome-${VERSION}.zip"
 
+.PHONY: edge
+edge: chrome
+	cp "blue-blocker-chrome-${VERSION}.zip" "blue-blocker-edge-${VERSION}.zip"
+
 .PHONY: safari
 safari:
 	cp LICENSE build/LICENSE
