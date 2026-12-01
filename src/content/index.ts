@@ -5,7 +5,7 @@ import { HandleInstructionsResponse } from '../parsers/instructions';
 import { HandleGenericResponse } from '../parsers/generic';
 import { HandleForYou } from '../parsers/timeline';
 import { HandleTypeahead } from '../parsers/search';
-import { HandleUnblock } from '../parsers/unblock;
+import { HandleUnblock } from '../parsers/unblock';
 import './startup.ts';
 import { HandleRecommendations, HandleUserByScreenName } from '../parsers/user';
 
