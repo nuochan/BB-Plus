@@ -1,3 +1,4 @@
+import { isCurrentIntegrationConsent } from '../models/integration_consent';
 import {
 	api,
 	logstr,
@@ -182,7 +183,7 @@ api.runtime.onMessage.addListener((m, s, r) => {
 	let response: MessageResponse;
 	(async (message: RuntimeMessage, sender) => {
 		const refid = RefId();
-		console.debug(logstr, refid, 'recv:', message, sender);
+		console.debug(logstr, refid, 'internal action received', message?.action);
 		// messages are ALWAYS expected to be:
 		// 	1. objects
 		// 	2. contain a string value stored under message.action. should be one defined above
@@ -223,8 +224,11 @@ api.runtime.onMessage.addListener((m, s, r) => {
 					break;
 
 				case ConsentGranted:
+					await api.storage.local.set({ canLoad: true });
 					ContentScript?.unregister();
-					registerContentScript();
+					if (api.contentScripts?.register) {
+						await registerContentScript();
+					}
 					response = {status: SuccessStatus} as SuccessResponse;
 					break;
 
@@ -235,13 +239,7 @@ api.runtime.onMessage.addListener((m, s, r) => {
 					break;
 
 				default:
-					console.error(
-						logstr,
-						refid,
-						"got a message that couldn't be handled from sender:",
-						sender,
-						message,
-					);
+					console.error(logstr, refid, 'unknown action received');
 					response = { status: ErrorStatus, message: 'unknown action' } as ErrorResponse;
 			}
 		} catch (_e) {
@@ -259,10 +257,42 @@ api.runtime.onMessage.addListener((m, s, r) => {
 				message: e.message ?? 'unknown error',
 			} as ErrorResponse;
 		}
-		console.debug(logstr, refid, 'respond:', response);
+		console.debug(logstr, refid, 'internal response status:', response.status);
 	})(m, s).finally(() => r(response));
 	return true;
 });
+
+function isValidUserId(value: unknown): value is string {
+	return typeof value === 'string' && /^\\d{1,25}$/.test(value);
+}
+
+function isSafeText(value: unknown, maxLength: number): value is string {
+	return typeof value === 'string' && value.length <= maxLength;
+}
+
+function parseExternalBlockUser(value: unknown): BlockUser {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) {
+		throw new Error('invalid external block request');
+	}
+	const data = value as Record<string, unknown>;
+	const user = data.user;
+	if (!user || typeof user !== 'object' || Array.isArray(user)) {
+		throw new Error('invalid external user');
+	}
+	const profile = user as Record<string, unknown>;
+	if (!isValidUserId(data.user_id) ||
+		!isSafeText(profile.name, 200) ||
+		!isSafeText(profile.screen_name, 50) ||
+		!isSafeText(data.external_reason ?? '', 1000)) {
+		throw new Error('invalid external block request');
+	}
+	return {
+		user_id: data.user_id,
+		user: { name: profile.name, screen_name: profile.screen_name },
+		reason: ReasonExternal,
+		external_reason: data.external_reason as string | undefined,
+	};
+}
 
 ////////////////////////////////////////////////// EXTERNAL MESSAGE HANDLING //////////////////////////////////////////////////
 
@@ -272,32 +302,29 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 	let response: MessageResponse;
 	(async (message, sender) => {
 		const refid = RefId();
-		console.debug(logstr, refid, 'ext recv:', message, sender);
-		const integrations = (await api.storage.local.get({ integrations: {} })).integrations as {
+		console.debug(logstr, refid, 'external message received', sender.id);
+		const storedIntegrationState = await api.storage.local.get({ integrations: {}, integrationConsent: null });
+		const integrations = storedIntegrationState.integrations as {
 			[id: string]: Integration;
 		};
 		const senderId = sender.id ?? '';
-		if (!integrations.hasOwnProperty(senderId)) {
+		if (!senderId || !isCurrentIntegrationConsent(storedIntegrationState.integrationConsent)) {
+			response = { status: ErrorStatus, message: 'integration consent required' } as ErrorResponse;
+			return;
+		}
+		if (!Object.prototype.hasOwnProperty.call(integrations, senderId)) {
 			if (message?.action === registerAction) {
 				//External extension wants to register
 				const reg_request = message as RegisterRequest;
+				if (typeof reg_request.name !== 'string' || !reg_request.name.trim() || reg_request.name.length > 100) {
+					response = { status: ErrorStatus, message: 'invalid integration name' } as ErrorResponse;
+					return;
+				}
 				integrations[senderId] = {
 					name: reg_request.name,
 					state: IntegrationStateDisabled,
 				};
-				// TODO: eliminate html here, cannot generate elements directly as it's not the same document. must be json-serializable
-				// api.storage.local.set({
-				// 	integrations,
-				// 	[EventKey]: {
-				// 		type: MessageEvent,
-				// 		message: `<p>The extension <b>${
-				// 			reg_request.name
-				// 		}</b> would like to integrate with BlueBlocker.<br>Visit the <a href="${api.runtime.getURL(
-				// 			'/src/pages/integrations/index.html',
-				// 		)}" target="_blank">integrations page</a> to complete set up.</p>`,
-				// 		options: { html: true },
-				// 	},
-				// });
+				await api.storage.local.set({ integrations });
 				response = {
 					status: SuccessStatus,
 					result: 'integration registered',
@@ -337,6 +364,9 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 						screen_name: string;
 						reason: string;
 					};
+					if (!isValidUserId(blockV1Message.user_id) || !isSafeText(blockV1Message.name, 200) || !isSafeText(blockV1Message.screen_name, 50) || !isSafeText(blockV1Message.reason, 1000)) {
+						throw new Error('invalid external block request');
+					}
 					const userV1: BlockUser = {
 						user_id: blockV1Message.user_id,
 						user: {
@@ -354,7 +384,7 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 					break;
 
 				case blockAction:
-					const blockMessage = message.data as BlockUser;
+					const blockMessage = parseExternalBlockUser(message?.data);
 					await AddUserToQueue(blockMessage).catch(() => AddUserToQueue(blockMessage));
 					response = {
 						status: SuccessStatus,
@@ -363,13 +393,7 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 					break;
 
 				default:
-					console.error(
-						logstr,
-						refid,
-						"got a message that couldn't be handled from sender:",
-						sender,
-						message,
-					);
+					console.error(logstr, refid, 'unknown external action received');
 					response = { status: ErrorStatus, message: 'unknown action' } as ErrorResponse;
 			}
 		} catch (_e) {
@@ -387,7 +411,7 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 				message: e.message ?? 'unknown error',
 			} as ErrorResponse;
 		}
-		console.debug(logstr, refid, 'ext respond:', response);
+		console.debug(logstr, refid, 'external response status:', response.status);
 	})(m, s).finally(() => r(response));
 	return true;
 });
