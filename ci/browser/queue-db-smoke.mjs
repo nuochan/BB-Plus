@@ -7,6 +7,20 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
     configFile: false,
     logLevel: 'silent',
     publicDir: false,
+    plugins: [{
+      name: 'queue-test-extension-api',
+      enforce: 'pre',
+      resolveId(source, importer) {
+        if (source === './api' && importer?.endsWith('/constants.ts')) {
+          return '\0queue-test-extension-api';
+        }
+      },
+      load(id) {
+        if (id === '\0queue-test-extension-api') {
+          return 'export const resolveExtensionApi = () => globalThis.queueTestExtensionApi;';
+        }
+      },
+    }],
     build: { write: false, lib: { entry: resolve(entry), formats: ['es'] } },
   });
   const code = bundle[0].output.find(part => part.type === 'chunk').code;
@@ -32,23 +46,19 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       ];
       let failCleanup = false;
       let cleanupAttempts = 0;
-      Object.defineProperty(globalThis, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: { getManifest: () => ({}) },
-          storage: {
-            sync: {},
-            local: {
-              get: async () => ({ BlockQueue: legacyQueue }),
-              set: async ({ BlockQueue }) => {
-                cleanupAttempts++;
-                if (failCleanup) throw new Error('fixture storage write failed');
-                legacyQueue = BlockQueue;
-              },
+      globalThis.queueTestExtensionApi = {
+        runtime: {},
+        storage: {
+          local: {
+            get: async () => ({ BlockQueue: legacyQueue }),
+            set: async ({ BlockQueue }) => {
+              cleanupAttempts++;
+              if (failCleanup) throw new Error('fixture storage write failed');
+              legacyQueue = BlockQueue;
             },
           },
         },
-      });
+      };
       let instance = 0;
       const importDb = () => import('/queue-' + ++instance + '.js');
       const openDb = version => new Promise((resolve, reject) => {
