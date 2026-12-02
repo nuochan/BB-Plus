@@ -107,8 +107,9 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
 
     # Verify the installed background worker/page and its IndexedDB messaging
     # path with a synthetic account. No X pages are open, so nothing is sent to X.
-    response = async_call(driver, "return await api.runtime.sendMessage({action: 'pop_user_from_queue'});")
-    assert response == {"status": "SUCCESS", "result": None}, response
+    claim = "return await api.runtime.sendMessage({action: 'claim_user_from_queue'});"
+    empty = {"status": "SUCCESS", "result": {"status": "empty"}}
+    assert async_call(driver, claim) == empty
     fixture = {
         "user_id": "999999999999999999",
         "user": {"name": "CI fixture", "screen_name": "ci_fixture"},
@@ -116,9 +117,18 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     }
     response = async_call(driver, "return await api.runtime.sendMessage({action: 'add_user_to_queue', data: args[0]});", fixture)
     assert response["status"] == "SUCCESS", response
-    response = async_call(driver, "return await api.runtime.sendMessage({action: 'pop_user_from_queue'});")
-    assert response == {"status": "SUCCESS", "result": fixture}, response
-    assert async_call(driver, "return await api.runtime.sendMessage({action: 'pop_user_from_queue'});") == {"status": "SUCCESS", "result": None}
+    response = async_call(driver, claim)
+    assert response["status"] == "SUCCESS", response
+    result = response["result"]
+    assert result["status"] == "claimed" and result["user"] == fixture, response
+    finished = async_call(driver, """
+        return await api.runtime.sendMessage({
+            action: 'finish_queued_action',
+            data: {token: args[0], outcome: {kind: 'discard'}},
+        });
+    """, result["token"])
+    assert finished == {"status": "SUCCESS", "result": True}, finished
+    assert async_call(driver, claim) == empty
 
     open_page(driver, origin + "/src/pages/consent/index.html", firefox)
     assert wait.until(EC.visibility_of_element_located((By.ID, "accept")))

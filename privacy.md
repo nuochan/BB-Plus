@@ -56,6 +56,7 @@ service; local storage and IndexedDB data are not synchronized by BB-Plus.
 Uninstalling the extension removes its local storage. The History page displays
 recorded actions. The queue, safelist, and imported-list pages provide controls
 for clearing or removing entries.
+The queue retains actions with an uncertain outcome locally for review.
 
 ## Third parties
 

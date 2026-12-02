@@ -232,10 +232,11 @@ whitelistButton.addEventListener('click', async () => {
 	const merged = mergeIds(existing, ids);
 	const added = merged.filter(id => !before.has(id)).length;
 	await api.storage.local.set({ mxgaWhitelist: merged });
-	await RemoveUsersFromQueue(ids);
+	const removed = await RemoveUsersFromQueue(ids);
 
 	setStatus(
-		`local MXGA safelist now holds ${merged.length} accounts; ${added} were new. Matching queued entries were removed.`,
+		`local MXGA safelist now holds ${merged.length} accounts. ${added} were new. ` +
+			(removed ? 'Matching queued entries were removed.' : 'A matching request already in progress may finish.'),
 	);
 	await refreshWhitelistCount();
 });
@@ -263,6 +264,7 @@ exportButton.addEventListener('click', async () => {
 		if (exportQueue.checked) {
 			const queued = await WholeQueue();
 			for (const item of queued) {
+				if (item.delivery) continue;
 				records.push({
 					user_id: item.user_id,
 					user: item.user,

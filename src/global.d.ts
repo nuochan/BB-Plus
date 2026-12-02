@@ -176,6 +176,21 @@ interface BlockUser {
 	external_reason?: string;
 }
 
+type QueueClaim =
+	| { status: 'empty' }
+	| { status: 'waiting'; retryAt: number }
+	| { status: 'claimed'; token: string; user: BlockUser };
+
+type QueueOutcome =
+	| { kind: 'release'; retryAt?: number }
+	| { kind: 'discard' }
+	| { kind: 'hold' }
+	| { kind: 'record'; state: number };
+
+interface QueuedAccount extends BlockUser {
+	delivery?: 'sending' | 'needs-review';
+}
+
 interface BlockedUser {
 	user_id: string;
 	user: { name: string; screen_name: string };

@@ -6,9 +6,11 @@ import {
 	MessageEvent,
 	ErrorEvent,
 	HistoryStateBlocked,
+	HistoryStateGone,
 	HistoryStateUnblocked,
 } from '../constants';
 import { commafy, QueueId } from '../utilities';
+import { DefaultPacing } from '../models/pacing';
 
 const expectedVerifiedUsersCount = 407520;
 let legacyDb: IDBDatabase;
@@ -217,10 +219,11 @@ const dbVersion = 2;
 
 interface QueueUser {
 	queue: number;
-	user_id: string;
+	user_id: string | number;
 	user: { name: string; screen_name: string };
 	reason: number;
 	external_reason?: string;
+	deliveryToken?: string;
 }
 
 type LegacyQueueUser = Omit<BlockUser, 'user_id'> & {
@@ -444,7 +447,11 @@ export async function RemoveUserFromHistory(user_id: string): Promise<void> {
 
 export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
 	const db = await ConnectDb();
-	const user = QueueRecord(blockUser);
+	const id = blockUser.user_id;
+	if (typeof id !== 'string' && !(typeof id === 'number' && Number.isSafeInteger(id))) {
+		throw new Error('Invalid queue account ID');
+	}
+	const user = QueueRecord({ ...blockUser, user_id: String(id) });
 
 	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throw
 	return new Promise<void>((resolve, reject) => {
@@ -452,9 +459,16 @@ export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
 		transaction.onabort = transaction.onerror = reject;
 
 		const store = transaction.objectStore(queueDbStore);
-		store.add(user);
+		const keys = queueKeys(String(user.user_id));
+		if (keys.length === 2) {
+			const prior = store.getKey(keys[1]);
+			prior.onsuccess = () => {
+				if (prior.result === undefined) store.add(user);
+			};
+		} else {
+			store.add(user);
+		}
 		transaction.oncomplete = () => resolve();
-		transaction.commit();
 	}).catch(e => {
 		if (e?.target?.error?.name !== 'ConstraintError') {
 			// attempt to reconnect to the db
@@ -465,58 +479,299 @@ export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
 	});
 }
 
-export function RemoveUsersFromQueue(userIds: string[]): Promise<void> {
-	if (userIds.length === 0) {
-		return Promise.resolve();
-	}
+const QueueControlKey = ['bb-plus', 'delivery'];
+const ReadyQueueRange = IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE);
+const ClaimLeaseMs = 30_000;
+const DispatchLeaseMs = 60_000;
+const DispatchWindowMs = 5_000;
 
-	return ConnectDb().then(
-		qdb =>
-			new Promise<void>((resolve, reject) => {
-				const transaction = qdb.transaction([queueDbStore], 'readwrite');
-				transaction.onabort = transaction.onerror = reject;
-				transaction.oncomplete = () => resolve();
-
-				const store = transaction.objectStore(queueDbStore);
-				for (const userId of userIds) {
-					store.delete(userId);
-				}
-				transaction.commit();
-			}),
-	);
+interface QueueReservation {
+	key: string | number;
+	token: string;
+	expiresAt: number;
 }
 
-export async function PopUserFromQueue(): Promise<BlockUser | null> {
-	const database = await ConnectDb();
-	const result = await new Promise<QueueUser | undefined>((resolve, reject) => {
-		const transaction = database.transaction([queueDbStore], 'readwrite');
-		let user: QueueUser | undefined;
-		transaction.oncomplete = () => resolve(user);
-		transaction.onabort = () => reject(transaction.error ?? new Error('Queue transaction aborted'));
-		const store = transaction.objectStore(queueDbStore);
-		const index = store.index('queue');
-		const request = index.get(IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE));
+interface QueueControl {
+	user_id: string[];
+	active?: QueueReservation;
+	notBefore?: number;
+}
+
+function queueAccount(row: QueueUser): BlockUser {
+	const { user, reason, external_reason } = row;
+	return {
+		user_id: String(row.user_id),
+		user: { name: user.name, screen_name: user.screen_name },
+		reason,
+		...(external_reason ? { external_reason } : {}),
+	};
+}
+
+function updateQueue<T>(
+	update: (store: IDBObjectStore, control: QueueControl, done: (result: T) => void, tx: IDBTransaction) => void,
+	includeHistory = false,
+): Promise<T> {
+	return ConnectDb().then(database => new Promise<T>((resolve, reject) => {
+		const stores = includeHistory ? [queueDbStore, historyDbStore] : [queueDbStore];
+		const tx = database.transaction(stores, 'readwrite', { durability: 'strict' });
+		let result: T;
+		tx.oncomplete = () => resolve(result);
+		tx.onabort = () => reject(tx.error ?? new Error('Queue transaction aborted'));
+		const store = tx.objectStore(queueDbStore);
+
+		// A control record uses an array key and has no queue index key.
+		const request = store.get(QueueControlKey);
+		request.onsuccess = () => update(
+			store,
+			(request.result as QueueControl | undefined) ?? { user_id: QueueControlKey },
+			value => { result = value; },
+			tx,
+		);
+	}));
+}
+
+export function ClaimUserFromQueue(): Promise<QueueClaim> {
+	return updateQueue((store, control, done) => {
+		const now = Date.now();
+		const active = control.active;
+		if (active && active.expiresAt > now) {
+			done({ status: 'waiting', retryAt: active.expiresAt });
+			return;
+		}
+		if (active) {
+			// A row marked for dispatch has a negative order key. Recovering
+			// its lease never makes the row eligible for automatic delivery.
+			delete control.active;
+			store.put(control);
+		}
+		const notBefore = control.notBefore ?? 0;
+		if (notBefore > now) {
+			done({ status: 'waiting', retryAt: notBefore });
+			return;
+		}
+
+		const request = store.index('queue').openCursor(ReadyQueueRange);
 		request.onsuccess = () => {
-			user = request.result as QueueUser | undefined;
-			if (user) {
-				store.delete(user.user_id);
+			const cursor = request.result;
+			if (!cursor) {
+				done({ status: 'empty' });
+				return;
 			}
+			const row = cursor.value as QueueUser;
+			const reserve = () => {
+				const token = crypto.randomUUID();
+				control.active = { key: row.user_id, token, expiresAt: now + ClaimLeaseMs };
+				store.put(control);
+				done({ status: 'claimed', token, user: queueAccount(row) });
+			};
+			const otherKey = queueKeys(String(row.user_id)).find(key => key !== row.user_id);
+			if (otherKey === undefined) {
+				reserve();
+				return;
+			}
+			const alternate = store.get(otherKey);
+			alternate.onsuccess = () => {
+				const duplicate = alternate.result as QueueUser | undefined;
+				if (duplicate && duplicate.queue < 0) {
+					// A historical duplicate must not bypass a held action.
+					cursor.delete();
+					cursor.continue();
+					return;
+				}
+				if (duplicate) store.delete(otherKey);
+				reserve();
+			};
 		};
 	});
+}
 
-	if (!result) {
-		return null;
+export function BeginQueuedAction(token: string): Promise<number | null> {
+	return updateQueue((store, control, done) => {
+		const now = Date.now();
+		const active = control.active;
+		if (!active || active.token !== token || active.expiresAt <= now || (control.notBefore ?? 0) > now) {
+			done(null);
+			return;
+		}
+		const request = store.get(active.key);
+		request.onsuccess = () => {
+			const row = request.result as QueueUser | undefined;
+			if (!row) {
+				delete control.active;
+				store.put(control);
+				done(null);
+				return;
+			}
+			if (row.queue <= 0) {
+				done(null);
+				return;
+			}
+
+			// Commit the fact that this request may reach X before sending it.
+			row.queue = -row.queue;
+			row.deliveryToken = token;
+			store.put(row);
+			const sendBy = now + DispatchWindowMs;
+			active.expiresAt = now + DispatchLeaseMs;
+			control.notBefore = sendBy + DefaultPacing.perBlockMinMs;
+			store.put(control);
+			done(sendBy);
+		};
+	});
+}
+
+function recordQueuedOutcome(tx: IDBTransaction, store: IDBObjectStore, row: QueueUser, state: number) {
+	tx.objectStore(historyDbStore).put({
+		...queueAccount(row),
+		state,
+		time: new Date(),
+	} satisfies BlockedUser);
+	store.delete(row.user_id);
+}
+
+function releaseQueuedRow(store: IDBObjectStore, row: QueueUser) {
+	row.queue = -row.queue;
+	delete row.deliveryToken;
+	store.put(row);
+}
+
+export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
+	if (outcome.kind === 'record' && outcome.state !== HistoryStateBlocked && outcome.state !== HistoryStateGone) {
+		return Promise.resolve(false);
+	}
+	return updateQueue((store, control, done, tx) => {
+		const active = control.active;
+		const retryAt = outcome.kind === 'release' && Number.isFinite(outcome.retryAt) ? outcome.retryAt : undefined;
+		if (!active || active.token !== token) {
+			if ((outcome.kind !== 'record' && outcome.kind !== 'release') || typeof userId !== 'string') {
+				done(false);
+				return;
+			}
+			// Late confirmed outcomes can settle their own held row.
+			// An explicit retry clears the old token.
+			const lookup = (keys: Array<string | number>) => {
+				const [key, ...remaining] = keys;
+				const request = store.get(key);
+				request.onsuccess = () => {
+					const row = request.result as QueueUser | undefined;
+					if (row && row.queue < 0 && row.deliveryToken === token) {
+						if (outcome.kind === 'record') {
+							recordQueuedOutcome(tx, store, row, outcome.state);
+						} else {
+							releaseQueuedRow(store, row);
+							if (retryAt !== undefined) {
+								control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
+								store.put(control);
+							}
+						}
+						done(true);
+					} else if (remaining.length) {
+						lookup(remaining);
+					} else {
+						done(false);
+					}
+				};
+			};
+			lookup(queueKeys(userId));
+			return;
+		}
+		const request = store.get(active.key);
+		request.onsuccess = () => {
+			const row = request.result as QueueUser | undefined;
+			const sent = row && row.queue < 0;
+			if (!row || (sent ? outcome.kind === 'discard' : outcome.kind === 'record' || outcome.kind === 'hold')) {
+				done(false);
+				return;
+			}
+
+			switch (outcome.kind) {
+				case 'record':
+					recordQueuedOutcome(tx, store, row, outcome.state);
+					break;
+				case 'discard':
+					store.delete(active.key);
+					break;
+				case 'release':
+					if (sent) releaseQueuedRow(store, row);
+					if (retryAt !== undefined) {
+						control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
+					}
+					break;
+				case 'hold':
+					break;
+				default:
+					done(false);
+					return;
+			}
+
+			delete control.active;
+			store.put(control);
+			done(true);
+		};
+	}, outcome.kind === 'record');
+}
+
+// Older versions wrote numeric account keys. Accept either representation.
+function queueKeys(userId: string): Array<string | number> {
+	const numeric = Number(userId);
+	return Number.isFinite(numeric) && String(numeric) === userId ? [userId, numeric] : [userId];
+}
+
+export function RemoveUsersFromQueue(userIds: string[]): Promise<boolean> {
+	if (userIds.length === 0) {
+		return Promise.resolve(true);
 	}
 
-	const user: BlockUser = {
-		user_id: String(result.user_id),
-		user: { name: result.user.name, screen_name: result.user.screen_name },
-		reason: result.reason,
-	};
-	if (result.external_reason) {
-		user.external_reason = result.external_reason;
-	}
-	return user;
+	return updateQueue((store, control, done) => {
+		const active = control.active;
+		const keys = userIds.flatMap(queueKeys);
+		if (!active || active.expiresAt <= Date.now() || !keys.includes(active.key)) {
+			for (const key of keys) store.delete(key);
+			done(true);
+			return;
+		}
+
+		const request = store.get(active.key);
+		request.onsuccess = () => {
+			const row = request.result as QueueUser | undefined;
+			const sending = row !== undefined && row.queue < 0;
+			for (const key of keys) {
+				if (!sending || key !== active.key) store.delete(key);
+			}
+			done(!sending);
+		};
+	});
+}
+
+export function RetryHeldQueueUser(userId: string): Promise<boolean> {
+	return updateQueue((store, control, done) => {
+		const keys = queueKeys(userId);
+		const active = control.active;
+		if (active && keys.includes(active.key) && active.expiresAt > Date.now()) {
+			done(false);
+			return;
+		}
+
+		const restore = (key: string | number, remaining: Array<string | number>) => {
+			const request = store.get(key);
+			request.onsuccess = () => {
+				const row = request.result as QueueUser | undefined;
+				if (row && row.queue < 0) {
+					releaseQueuedRow(store, row);
+					if (active && key === active.key) {
+						delete control.active;
+						store.put(control);
+					}
+					done(true);
+				} else if (remaining.length) {
+					restore(remaining[0], remaining.slice(1));
+				} else {
+					done(false);
+				}
+			};
+		};
+		restore(keys[0], keys.slice(1));
+	});
 }
 
 export function WholeHistory(): Promise<BlockedUser[]> {
@@ -532,23 +787,28 @@ export function WholeHistory(): Promise<BlockedUser[]> {
 	);
 }
 
-export function WholeQueue(): Promise<BlockUser[]> {
+export function WholeQueue(): Promise<QueuedAccount[]> {
 	return ConnectDb()
 		.then(qdb => {
-			return new Promise<BlockUser[]>((resolve, reject) => {
+			return new Promise<QueuedAccount[]>((resolve, reject) => {
 				const transaction = qdb.transaction([queueDbStore], 'readonly');
 				transaction.onabort = transaction.onerror = reject;
 				const store = transaction.objectStore(queueDbStore);
+				const control = store.get(QueueControlKey);
 				const index = store.index('queue');
-				const req = index.getAll(
-					IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE),
-					10000,
-				);
+				const req = index.getAll(undefined, 10000);
 
 				req.onerror = reject;
 				req.onsuccess = () => {
-					const users = req.result as BlockUser[];
-					resolve(users);
+					const active = (control.result as QueueControl | undefined)?.active;
+					resolve((req.result as QueueUser[]).map(row => {
+						const account: QueuedAccount = queueAccount(row);
+						if (row.queue < 0) {
+							account.delivery = active?.key === row.user_id && active.expiresAt > Date.now()
+								? 'sending' : 'needs-review';
+						}
+						return account;
+					}));
 				};
 			});
 		})
@@ -562,7 +822,7 @@ export function QueueLength(): Promise<number> {
 				const transaction = qdb.transaction([queueDbStore], 'readonly');
 				transaction.onabort = transaction.onerror = reject;
 				const store = transaction.objectStore(queueDbStore);
-				const req = store.count();
+				const req = store.index('queue').count();
 
 				req.onerror = reject;
 				req.onsuccess = () => {

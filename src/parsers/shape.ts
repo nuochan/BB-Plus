@@ -14,56 +14,62 @@ export function isObject(value: unknown): value is Record<string, any> {
 export function isEntryArray(value: unknown): value is any[] {
 	return (
 		Array.isArray(value) &&
-		value.length > 0 &&
-		value.every(item => isObject(item) && (isObject(item.content) || isObject(item.item)))
+		value.some(item =>
+			isObject(item) && (isObject(item.content) || isObject(item.item) || isObject(item.itemContent))
+		)
 	);
 }
 
-export function findEntryArrays(node: unknown, found: any[][] = [], depth = 0): any[][] {
+type InspectNode = (node: Record<string, any>) => boolean;
+
+function* walk(
+	node: unknown,
+	inspect: InspectNode,
+	depth = 0,
+): Generator<unknown> {
 	if (depth > MaxDepth) {
-		return found;
+		return;
 	}
 	if (Array.isArray(node)) {
-		if (isEntryArray(node)) {
-			found.push(node);
-		}
+		yield node;
 		for (const item of node) {
-			findEntryArrays(item, found, depth + 1);
+			yield* walk(item, inspect, depth + 1);
 		}
-		return found;
+		return;
 	}
-	if (!isObject(node)) {
-		return found;
+	if (!isObject(node) || !inspect(node)) {
+		return;
 	}
+	yield node;
 	for (const value of Object.values(node)) {
-		findEntryArrays(value, found, depth + 1);
+		yield* walk(value, inspect, depth + 1);
+	}
+}
+
+export function findEntryArrays(node: unknown, inspect: InspectNode = () => true): any[][] {
+	const found: any[][] = [];
+	for (const value of walk(node, inspect)) {
+		if (isEntryArray(value)) {
+			found.push(value);
+		}
 	}
 	return found;
 }
 
 export function collectUserResults(
 	node: unknown,
-	found: Map<string, BlueBlockerUser> = new Map(),
-	depth = 0,
+	inspect: InspectNode = () => true,
+	accept: (user: BlueBlockerUser) => boolean = () => true,
 ): Map<string, BlueBlockerUser> {
-	if (depth > MaxDepth) {
-		return found;
-	}
-	if (Array.isArray(node)) {
-		for (const item of node) {
-			collectUserResults(item, found, depth + 1);
+	const found = new Map<string, BlueBlockerUser>();
+	for (const value of walk(node, inspect)) {
+		if (!isObject(value)) {
+			continue;
 		}
-		return found;
-	}
-	if (!isObject(node)) {
-		return found;
-	}
-	const result = node.user_results?.result;
-	if (result?.__typename === 'User' && typeof result.rest_id === 'string') {
-		found.set(result.rest_id, result as BlueBlockerUser);
-	}
-	for (const value of Object.values(node)) {
-		collectUserResults(value, found, depth + 1);
+		const result = value.user_results?.result;
+		if (result?.__typename === 'User' && typeof result.rest_id === 'string' && accept(result)) {
+			found.set(result.rest_id, result);
+		}
 	}
 	return found;
 }

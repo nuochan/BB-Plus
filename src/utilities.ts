@@ -5,7 +5,9 @@ import {
 	IsVerifiedAction,
 	RemoveFromHistoryAction,
 	SuccessStatus,
-	PopFromQueueAction,
+	ClaimFromQueueAction,
+	BeginQueueAction,
+	FinishQueueAction,
 	AddToQueueAction,
 	HistoryStateBlocked,
 } from './constants';
@@ -214,18 +216,29 @@ export function EscapeHtml(unsafe: string): string {
 	return safe;
 }
 
-export async function QueuePop(): Promise<BlockUser | null> {
-	interface PopFromQueueResponse {
-		status: SuccessStatus;
-		result: BlockUser | null;
-	}
-
-	const response = await sendMessage<PopFromQueueResponse>(
+export async function QueueClaimNext(): Promise<QueueClaim> {
+	const response = await sendMessage<SuccessResponse & { result: QueueClaim }>(
 		{
-			action: PopFromQueueAction,
+			action: ClaimFromQueueAction,
 			data: null,
 		},
-		'unable to pop user from queue',
+		'unable to claim user from queue',
+	);
+	return response.result;
+}
+
+export async function QueueBegin(token: string): Promise<number | null> {
+	const response = await sendMessage<SuccessResponse & { result: number | null }>(
+		{ action: BeginQueueAction, data: { token } },
+		'unable to mark the queued action as dispatched',
+	);
+	return response.result;
+}
+
+export async function QueueFinish(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
+	const response = await sendMessage<SuccessResponse & { result: boolean }>(
+		{ action: FinishQueueAction, data: { token, outcome, userId } },
+		'unable to record the queued action outcome',
 	);
 	return response.result;
 }

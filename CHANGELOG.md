@@ -9,6 +9,11 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.3.0 [2026.12.02]
+
+-   fix: extract TimelineUser accounts and fall back when a timeline yields no usable users
+-   fix: retain queued actions until History is recorded, hold uncertain outcomes for review, and share cooldown across tabs
+
 # v0.2.5 [2026.12.02]
 
 -   chore: verify live MXGA list previews, synthetic blacklist and safelist imports, and MXGA backup export

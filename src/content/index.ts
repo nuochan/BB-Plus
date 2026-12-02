@@ -55,18 +55,15 @@ const TimelineLikeOperation = /(Timeline|Tweets|Tweet|Follow|Search|UserBy|Recom
 
 function handleInstructions(
 	e: CustomEvent<BlueBlockerEvent>,
-	body: any,
+	body: unknown,
 	config: CompiledConfig,
 ) {
-	try {
-		HandleInstructionsResponse(e, body, config);
-	} catch (err) {
+	if (HandleInstructionsResponse(e, body, config) === 0) {
 		console.debug(
 			logstr,
-			'path-based parse failed for',
+			'path-based parsing found no usable users for',
 			e.detail.parsedUrl[1],
 			'- using shape-based parsing',
-			 err,
 		);
 		HandleGenericResponse(e, body, config);
 	}

@@ -12,7 +12,9 @@ import {
 	EventKey,
 	MessageEvent,
 	ReasonPromoted,
+	HistoryStateBlocked,
 	HistoryStateGone,
+	QueueRetryEvent,
 	SuccessStatus,
 	ReasonExternal,
 	IntegrationStateDisabled,
@@ -28,13 +30,14 @@ import {
 
 import {
 	commafy,
-	AddUserBlockHistory,
 	EscapeHtml,
 	FormatLegacyName,
 	IsUserLegacyVerified,
 	MakeToast,
 	RemoveUserBlockHistory,
-	QueuePop,
+	QueueClaimNext,
+	QueueBegin,
+	QueueFinish,
 	QueuePush,
 	RefId,
 	getUserName,
@@ -275,6 +278,11 @@ api.storage.local.onChanged.addListener(items => {
 		return;
 	}
 	const e = items[EventKey].newValue;
+	if (!e) return;
+	if (e.type === QueueRetryEvent) {
+		consumer.start();
+		return;
+	}
 	console.debug(logstr, 'received multi-tab event:', e);
 
 	api.storage.sync.get(DefaultOptions).then(options => {
@@ -406,38 +414,40 @@ function queueBlockUser(
 		});
 }
 
-// Resolves once a queue item has been handled, or after a recoverable queue
-// error so the consumer can retry on its next tick. Rejects only when the queue
-// is empty, which stops the consumer until something new is queued.
-async function checkBlockQueue(): Promise<void> {
+async function checkBlockQueue(): Promise<boolean> {
 	if ((await api.storage.local.get({ canLoad: false })).canLoad !== true) {
 		throw new Error('startup consent required');
 	}
-	let item: BlockUser | null;
+
+	let claim: QueueClaim;
+	try {
+		claim = await QueueClaimNext();
+	} catch (error) {
+		console.error(logstr, 'could not claim a queued action. The consumer will retry.', error);
+		return false;
+	}
+	if (claim.status === 'empty') {
+		consumer.stop();
+		return false;
+	}
+	if (claim.status === 'waiting') {
+		consumer.deferUntil(claim.retryAt);
+		return false;
+	}
 
 	try {
-		item = await QueuePop();
+		return await blockUser(claim.user, claim.token);
 	} catch (error) {
-		console.error(logstr, 'unexpected error occurred while processing block queue', error);
-		api.storage.local
-			.set({
-				[EventKey]: {
-					type: ErrorEvent,
-					message: 'unexpected error occurred while processing block queue',
-					detail: { error, event: null },
-				},
-			})
-			.catch(e => console.error(logstr, 'could not report the queue error', e));
-		// Settle: the previous promise could stay pending forever when the
-		// error report itself succeeded, wedging the consumer until reload.
-		return;
+		console.error(logstr, 'unexpected error while processing the queue', error);
+		await api.storage.local.set({
+			[EventKey]: {
+				type: ErrorEvent,
+				message: 'could not process the queued action. Review the Queue page before retrying.',
+			},
+		}).catch(e => console.error(logstr, 'could not report the queue error', e));
+		consumer.stop();
+		return false;
 	}
-
-	if (!item) {
-		throw new Error('block queue is empty');
-	}
-
-	await blockUser(item);
 }
 
 const consumer = new QueueConsumer(api.storage.local, checkBlockQueue);
@@ -446,125 +456,122 @@ api.storage.local.get({ canLoad: false }).then(({ canLoad }) => {
 }).catch(error => console.error(logstr, 'could not check consent before starting queue', error));
 
 const CsrfTokenRegex = /ct0=\s*(\w+)(?:;|$)/;
+const RequestTimeoutMs = 30_000;
 
-async function blockUser(user: BlockUser, attempt = 1): Promise<void> {
-	const { canLoad } = await api.storage.local.get({ canLoad: false });
-	if (canLoad !== true) {
-		await QueuePush(user);
-		consumer.stop();
-		return;
-	}
+async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	const match = window.location.href.match(twitterWindowRegex);
-
 	if (!match) {
+		await QueueFinish(token, { kind: 'release' });
 		throw new Error('unexpected or incorrectly formatted url');
 	}
 
-	const root: string = match[0];
-	let url: string = '';
-
-	if (root.includes('tweetdeck')) {
-		url = 'https://api.twitter.com/1.1/';
-	} else {
-		url = `${root}/i/api/1.1/`;
+	const [settings, local] = await Promise.all([
+		api.storage.sync.get(DefaultOptions),
+		api.storage.local.get({ canLoad: false, headers: {}, mxgaWhitelist: [] }),
+	]);
+	const config = settings as Config;
+	if (local.canLoad !== true) {
+		await QueueFinish(token, { kind: 'release' });
+		consumer.stop();
+		return false;
 	}
 
-	const config = (await api.storage.sync.get(DefaultOptions)) as Config;
+	if (Object.prototype.hasOwnProperty.call(config.unblocked, user.user_id) ||
+		local.mxgaWhitelist.includes(user.user_id)) {
+		await QueueFinish(token, { kind: 'discard' });
+		return false;
+	}
+
+	const root = match[0];
+	const base = root.includes('tweetdeck') ? 'https://api.twitter.com/1.1/' : `${root}/i/api/1.1/`;
+	const url = base + (config.mute ? 'mutes/users/create.json' : 'blocks/create.json');
 	const verb = config.mute ? 'mute' : 'block';
-	url += config.mute ? 'mutes/users/create.json' : 'blocks/create.json';
-
-	const storedHeaders = (await api.storage.local.get({ headers: null })).headers as {
-		[k: string]: string;
-	} | null;
-	const req_headers = storedHeaders ?? {};
-
-	const body = `user_id=${user.user_id}`;
-	const headers: { [k: string]: string } = {
-		'content-length': body.length.toString(),
-		'content-type': 'application/x-www-form-urlencoded',
-	};
-
+	const storedHeaders = local.headers as Record<string, string> | null;
+	const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
 	for (const header of Headers) {
-		if (req_headers[header]) {
-			headers[header] = req_headers[header];
+		if (storedHeaders?.[header]) headers[header] = storedHeaders[header];
+	}
+	const csrf = CsrfTokenRegex.exec(document.cookie)?.[1] ?? storedHeaders?.['x-csrf-token'];
+	if (csrf) headers['x-csrf-token'] = csrf;
+
+	const sendBy = await QueueBegin(token);
+	if (sendBy === null || Date.now() >= sendBy) {
+		await QueueFinish(token, { kind: 'release' });
+		return false;
+	}
+
+	const finish = async (outcome: QueueOutcome) => {
+		if (!await QueueFinish(token, outcome, user.user_id)) {
+			throw new Error('the queued action reservation has expired');
 		}
-	}
-
-	// attempt to manually set the csrf token to the current active cookie
-	const csrf = CsrfTokenRegex.exec(document.cookie);
-	if (csrf) {
-		headers['x-csrf-token'] = csrf[1];
-	} else {
-		// default to the request's csrf token
-		headers['x-csrf-token'] = req_headers['x-csrf-token'];
-	}
-
+	};
+	const abort = new AbortController();
+	const timeout = setTimeout(() => abort.abort(), RequestTimeoutMs);
 	let response: Response;
 	try {
 		response = await fetch(url, {
-			body,
+			body: new URLSearchParams({ user_id: user.user_id }),
 			headers,
 			method: 'POST',
 			credentials: 'include',
+			redirect: 'error',
+			signal: abort.signal,
 		});
-	} catch (error) {
-		if (attempt < 3) {
-			return blockUser(user, attempt + 1);
+		if (response.ok) {
+			const result: unknown = await response.json();
+			if (!result || typeof result !== 'object' || Array.isArray(result) ||
+				'error' in result || 'errors' in result) {
+				throw new Error('X returned an unconfirmed action result');
+			}
+			const { id_str, rest_id, id } = result as Record<string, unknown>;
+			const resultId = id_str ?? rest_id ?? (typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : id);
+			if (resultId !== user.user_id) {
+				throw new Error('X did not confirm the queued account ID');
+			}
 		}
-		QueuePush(user).catch(e => console.error(logstr, 'failed to re-queue', e));
-		console.error(
-			logstr,
-			`failed to ${verb} ${FormatLegacyName(user.user)}:`,
-			user,
-			error,
-		);
-		return;
+	} catch (error) {
+		await finish({ kind: 'hold' });
+		throw error;
+	} finally {
+		clearTimeout(timeout);
 	}
-
-	console.debug(logstr, `${verb} response:`, response);
 
 	if (response.status === 403 || response.status === 401) {
-		// user has been logged out, we need to stop queue and re-add
-		consumer.stop();
-		QueuePush(user).catch(e => console.error(logstr, 'failed to re-queue', e));
 		await api.storage.local.set({ headers: {}, [EventKey]: { type: UserLogoutEvent } });
-		console.log(logstr, 'user is logged out, queue consumer has been halted.');
-	} else if (response.status === 404) {
-		AddUserBlockHistory(user, HistoryStateGone).catch(e => console.error(logstr, e));
-		console.log(
-			logstr,
-			`could not ${verb} ${FormatLegacyName(user.user)}, user no longer exists`,
-		);
-	} else if (response.status === 429) {
-		// Rate limited: re-queue and back off on our own schedule instead of
-		// retrying as soon as the next queue event arrives.
-		QueuePush(user).catch(e => console.error(logstr, 'failed to re-queue', e));
-		consumer.cooldown();
-		console.warn(
-			logstr,
-			`rate limited by x.com, re-queued ${FormatLegacyName(user.user)}.`,
-		);
-	} else if (response.status >= 300) {
+		await finish({ kind: 'release' });
 		consumer.stop();
-		QueuePush(user).catch(e => console.error(logstr, 'failed to re-queue', e));
-		console.error(
-			logstr,
-			`failed to ${verb} ${FormatLegacyName(user.user)}, consumer stopped just in case.`,
-			response,
-		);
-	} else {
-		blockCounter.increment();
-		AddUserBlockHistory(user).catch(e => console.error(logstr, e));
-		console.log(
-			logstr,
-			`${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(user.user)} due to ${
-				ReasonMap?.[user.reason] ?? user?.external_reason
-			}.`,
-		);
-		api.storage.local.set({
-			[EventKey]: { type: UserBlockedEvent, ...user },
-		});
+		console.log(logstr, 'user is logged out, queue consumer has been halted.');
+		return false;
 	}
+	if (response.status === 404) {
+		await finish({ kind: 'record', state: HistoryStateGone });
+		console.log(logstr, `could not ${verb} ${FormatLegacyName(user.user)}, user no longer exists`);
+		return false;
+	}
+	if (response.status === 429) {
+		const retryAt = consumer.cooldownUntil();
+		await finish({ kind: 'release', retryAt });
+		consumer.deferUntil(retryAt);
+		console.warn(logstr, `rate limited by x.com, retained ${FormatLegacyName(user.user)} in the queue.`);
+		return false;
+	}
+	if (!response.ok) {
+		await finish({ kind: 'hold' });
+		throw new Error(`The ${verb} returned HTTP ${response.status}. Its outcome requires review.`);
+	}
+
+	await finish({ kind: 'record', state: HistoryStateBlocked });
+	blockCounter.increment();
+	console.log(
+		logstr,
+		`${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(user.user)} due to ${
+			ReasonMap?.[user.reason] ?? user?.external_reason
+		}.`,
+	);
+	await api.storage.local.set({
+		[EventKey]: { type: UserBlockedEvent, ...user },
+	}).catch(error => console.error(logstr, 'could not notify tabs of the completed action', error));
+	return true;
 }
 
 const blockableAffiliateLabels: Set<string> = new Set([]);

@@ -37,6 +37,11 @@ accounts with a paid blue checkmark (and options such as business verification,
 promoted tweets, or disallowed words), and adds them to a local queue. A background
 consumer mutes or blocks those accounts at a bounded, randomised pace.
 
+The queue retains an account until the result is recorded. If a request's
+outcome is uncertain, the Queue page keeps the account available for review.
+Check the account on X before retrying or removing it. A rate-limit delay
+applies across all X tabs in the browser profile.
+
 The default action is a **mute**, not a block. Blocking is one toggle away in the
 popup; muting is the safer starting point because it is easier to reverse and does
 not make the account mutually invisible.

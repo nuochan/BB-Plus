@@ -13,7 +13,7 @@ const HEARTBEAT_MS = 30_000;
 // wait between blocks is drawn by BlockPacing.
 export class QueueConsumer {
 	storage: typeof chrome.storage.local | typeof browser.storage.local;
-	func: () => Promise<any>;
+	func: () => Promise<boolean>;
 	canRun: () => boolean;
 	private _timeout: number | null;
 	private _funcTimeout: number | null;
@@ -30,7 +30,7 @@ export class QueueConsumer {
 	*/
 	constructor(
 		storage: typeof chrome.storage.local | typeof browser.storage.local,
-		func: () => Promise<any>,
+		func: () => Promise<boolean>,
 		canRun: () => boolean = () => true,
 		pacing: BlockPacing = new BlockPacing(),
 	) {
@@ -149,8 +149,8 @@ export class QueueConsumer {
 				return;
 			}
 			this.func()
-				.then(() => {
-					if (this.pacing.recordBlock() === 'session-cap') {
+				.then(succeeded => {
+					if (succeeded && this.pacing.recordBlock() === 'session-cap') {
 						console.log(logstr, 'session block cap reached, pausing consumer');
 						this.pause(this.pacing.capPauseDelay(), 'session cap reached');
 						return;
@@ -172,10 +172,12 @@ export class QueueConsumer {
 		}, ms);
 	}
 
-	// x.com pushed back (rate limit): stop, then come back on our own after a
-	// randomised long back-off rather than retrying on the next queue event.
-	cooldown() {
-		this.pause(this.pacing.cooldownDelay(), 'rate limited by x.com, cooling down');
+	cooldownUntil(): number {
+		return Date.now() + this.pacing.cooldownDelay();
+	}
+
+	deferUntil(retryAt: number) {
+		this.pause(Math.max(0, retryAt - Date.now()), 'waiting for queue availability');
 	}
 
 	start() {

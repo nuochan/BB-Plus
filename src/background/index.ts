@@ -10,7 +10,9 @@ import {
 	SuccessStatus,
 	DefaultOptions,
 	AddToQueueAction,
-	PopFromQueueAction,
+	ClaimFromQueueAction,
+	BeginQueueAction,
+	FinishQueueAction,
 	IntegrationStateSendAndReceive,
 	IntegrationStateDisabled,
 	IntegrationStateReceiveOnly,
@@ -23,7 +25,9 @@ import {
 	AddUserToQueue,
 	CheckDbIsUserLegacyVerified,
 	ConnectDb,
-	PopUserFromQueue,
+	ClaimUserFromQueue,
+	BeginQueuedAction,
+	FinishQueuedAction,
 	PopulateVerifiedDb,
 	RemoveUserFromHistory,
 } from './db';
@@ -155,11 +159,22 @@ api.runtime.onMessage.addListener((m, s, r) => {
 					response = { status: SuccessStatus, result: null } as SuccessResponse;
 					break;
 
-				case PopFromQueueAction:
-					// no payload with this request
-					const user = await PopUserFromQueue();
-					response = { status: SuccessStatus, result: user } as SuccessResponse;
+				case ClaimFromQueueAction:
+					response = { status: SuccessStatus, result: await ClaimUserFromQueue() };
 					break;
+
+				case BeginQueueAction: {
+					const { canLoad } = await api.storage.local.get({ canLoad: false });
+					const started = canLoad === true ? await BeginQueuedAction(message.data.token) : null;
+					response = { status: SuccessStatus, result: started };
+					break;
+				}
+
+				case FinishQueueAction: {
+					const { token, outcome, userId } = message.data as { token: string; outcome: QueueOutcome; userId?: string };
+					response = { status: SuccessStatus, result: await FinishQueuedAction(token, outcome, userId) };
+					break;
+				}
 
 				case ConsentGranted:
 					if (sender.id !== api.runtime.id || sender.url !== consentPageUrl) {

@@ -116,7 +116,9 @@ export const [
 	AddToHistoryAction,
 	RemoveFromHistoryAction,
 	AddToQueueAction,
-	PopFromQueueAction,
+	ClaimFromQueueAction,
+	BeginQueueAction,
+	FinishQueueAction,
 	ConsentGranted,
 	OpenConsentPage,
 ] = [
@@ -124,7 +126,9 @@ export const [
 	'add_user_to_history',
 	'remove_user_from_history',
 	'add_user_to_queue',
-	'pop_user_from_queue',
+	'claim_user_from_queue',
+	'begin_queued_action',
+	'finish_queued_action',
 	"consent_granted",
 	"pop_consent",
 ];
@@ -135,6 +139,7 @@ export const ErrorStatus: ErrorStatus = 'ERROR';
 export const EventKey = 'MultiTabEvent';
 export const ErrorEvent = 'ErrorEvent';
 export const MessageEvent = 'MessageEvent';
+export const QueueRetryEvent = 'QueueRetryEvent';
 
 export const IntegrationStateDisabled = 0;
 export const IntegrationStateReceiveOnly = 1;
