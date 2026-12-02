@@ -36,8 +36,8 @@ timeline. It is a maintained fork of the unmaintained Blue Blocker project.
 -   All decisions and history stay in your browser. There is no analytics, no
     advertising, and no developer server.
 -   Actions are rate-limited with randomised gaps, bursts, rests, and a session cap.
--   History, queue, safelist, and imported lists can be reviewed or cleared from the
-    extension.
+-   Review recorded actions on the History page. Manage entries on the queue,
+    safelist, and imported-list pages.
 
 **Optional extras**
 

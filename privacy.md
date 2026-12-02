@@ -53,8 +53,9 @@ It does not sell data.
 BB-Plus stores data in browser-managed extension storage and IndexedDB. Browser
 synchronized settings may be copied to other devices through the browser's sync
 service; local storage and IndexedDB data are not synchronized by BB-Plus.
-Uninstalling the extension removes its storage. The history, queue, safelist,
-and imported-list pages also provide controls for clearing or removing entries.
+Uninstalling the extension removes its local storage. The History page displays
+recorded actions. The queue, safelist, and imported-list pages provide controls
+for clearing or removing entries.
 
 ## Third parties
 

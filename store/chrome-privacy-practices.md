@@ -58,5 +58,5 @@ can see the content script.
 ## Reviewer notes
 
 -   Login is required to exercise the mute/block path.
--   The default action is mute, and it can be reversed from the history page.
+-   Mute is the default action. The History page displays recorded actions.
 -   The MXGA fetch is optional and user-initiated.
