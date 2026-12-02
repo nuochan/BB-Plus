@@ -29,7 +29,7 @@ builds are distributed through GitHub Releases for beta testing.
 ## Identity
 
 The public name is **BB-Plus** (Blue Blocker Plus), with the subtitle “a maintained fork of Blue Blocker”
-in descriptions. The icon is a blue rounded square with “BB+”. Descriptions state
+in descriptions. The icon is a blue verification-style badge crossed by a red prohibition sign on a dark rounded square. Descriptions state
 that the project is unofficial and not affiliated with X Corp. or the Blue Blocker
 maintainers.
 

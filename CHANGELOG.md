@@ -11,6 +11,7 @@ Summary
 
 # v0.1.5 [2026.12.01]
 
+-   update: replace the BB+ lettering icon with a blue verification badge crossed by a red prohibition sign, including grayscale paused and website variants
 -   fix: gate X interception and queue processing on startup consent; restrict consent acceptance to the extension disclosure page
 -   fix: validate incoming integration requests and require current consent and explicit receive permissions; persist new integrations as disabled
 -   fix: restrict locally captured request headers, retain the CSRF fallback, and clear captured headers on block/mute authentication failure
