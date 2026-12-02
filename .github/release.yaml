@@ -1,5 +1,5 @@
 ---
-# Blue-Blocker/.github/release.yaml: Configuration for auto generated changelogs on github releases
+# BB-Plus/.github/release.yaml: Configuration for auto generated changelogs on github releases
 changelog:
   categories:
     - title: ✨ Features

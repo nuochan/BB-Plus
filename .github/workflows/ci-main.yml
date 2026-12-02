@@ -48,7 +48,7 @@ jobs:
       - name: Upload build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: blue-blocker-build
+          name: bb-plus-build
           path: build
           if-no-files-found: error
           retention-days: 7
@@ -64,7 +64,7 @@ jobs:
       - name: Download tested extension build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: blue-blocker-build
+          name: bb-plus-build
           path: build
       - name: Package Chrome, Edge and Firefox
         run: |
@@ -76,8 +76,8 @@ jobs:
       - name: Upload zips
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-zips
-          path: "*.zip"
+          name: bb-plus-release-zips
+          path: "bb-plus-*.zip"
           if-no-files-found: error
 
   browser-runtime:
@@ -101,13 +101,13 @@ jobs:
         if: matrix.browser == 'edge'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: blue-blocker-build
+          name: bb-plus-build
           path: build
       - name: Download verified Firefox package
         if: matrix.browser == 'firefox'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-zips
+          name: bb-plus-release-zips
           path: .
       - name: Install WebDriver test dependencies
         run: python -m pip install -r ci/browser/requirements.txt
@@ -126,15 +126,15 @@ jobs:
       - name: Download tested extension build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: blue-blocker-build
+          name: bb-plus-build
           path: build
       - name: Generate and build macOS Safari container
         run: bash ci/browser/build-safari.sh
       - name: Archive unsigned Safari app for testing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: safari-macos-unsigned
-          path: safari-macos-ci.zip
+          name: bb-plus-safari-macos-unsigned
+          path: bb-plus-safari-macos-unsigned-*.zip
           if-no-files-found: error
 
   dependency-review:

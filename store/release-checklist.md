@@ -25,7 +25,8 @@ make firefox
 python3 ci/browser/check-packages.py
 ```
 
-Inspect the three ZIPs:
+Inspect the three marketplace ZIPs (`bb-plus-chrome-<version>.zip`,
+`bb-plus-edge-<version>.zip`, `bb-plus-firefox-<version>.zip`):
 
 -   `manifest.json` has the right version and name.
 -   Firefox has `browser_specific_settings.gecko.id` and
@@ -43,7 +44,7 @@ pages, sync storage, background messaging, a synthetic IndexedDB queue round
 trip, and integration consent persistence and revocation. Safari runtime,
 live X behavior, and full startup consent enforcement remain separate checks.
 
-For each supported desktop browser, install the exact candidate package in a
+For each current release target (Chrome, Edge and Firefox), install the exact candidate package in a
 clean test profile and record the OS, browser version, commit, and result in the
 release PR or checklist. Verify:
 
@@ -55,12 +56,18 @@ release PR or checklist. Verify:
 
 For Edge on Windows, load the unpacked Edge ZIP via edge://extensions in
 developer mode. The separate Selenium Edge job uses the actual Microsoft Edge browser.
-For macOS Safari, use the Xcode project or temporary extension installation if
-supported; enable the extension and grant the relevant website permissions.
-Use Apple's Safari developer tools to inspect background errors. The unsigned CI
-app archive is for build verification, not a signed distributable. Do not
-advertise Safari as verified until an actual Safari installation passes.
 For Firefox, load the converted MV2 package as a temporary add-on.
+
+## Safari experimental download and App Store roadmap
+
+The release workflow builds and attaches a versioned unsigned macOS app ZIP for
+beta testing. Verify installation, consent, settings, queue/history/safelist and
+reversible live mute/block behavior on Safari when a test Mac is available.
+Label the archive experimental until runtime validation succeeds. Apple's unsigned
+extension testing option must be enabled again after Safari restarts. The unsigned
+app is not notarized and macOS may refuse to launch it. It is not a marketplace
+package. Only App Store publication is deferred, pending Apple Developer Program
+membership and signing/distribution preparation.
 
 ## Publish
 
@@ -69,7 +76,8 @@ For Firefox, load the converted MV2 package as a temporary add-on.
 2. Upload the same ZIP to Edge Add-ons; the listing text is shared.
 3. Upload the Firefox ZIP to AMO; complete the data-collection declaration and attach
    the source-code note if requested.
-4. Create the GitHub release and tag; the release workflow attaches the three ZIPs.
+4. Create the GitHub release and tag; the release workflow attaches the three marketplace
+   ZIPs and the versioned experimental unsigned macOS Safari ZIP.
 5. Update the README release badge and any install links.
 
 ## After publishing

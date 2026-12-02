@@ -9,6 +9,15 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.1.5 [2026.12.01]
+
+-   fix: gate X interception and queue processing on startup consent; restrict consent acceptance to the extension disclosure page
+-   fix: validate incoming integration requests and require current consent and explicit receive permissions; persist new integrations as disabled
+-   fix: restrict locally captured request headers, retain the CSRF fallback, and clear captured headers on block/mute authentication failure
+-   docs: clarify browser sync storage and privacy disclosures; display the current extension icon in the README
+-   chore: add browser smoke tests for Chromium, Edge and Firefox, plus unsigned macOS Safari build verification and package checks
+-   chore: consolidate CI, share one tested build, pin action SHAs, and use workflow-based CodeQL for JavaScript/TypeScript and GitHub Actions
+
 # v0.1.0 [2026.11.30]
 
 -   fix: detect the WebExtension namespace per API, so Chromium 146+ (which exposes a partial `browser` global) no longer loses `chrome.action` and crashes the service worker (#427)

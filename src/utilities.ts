@@ -159,7 +159,7 @@ export function MakeToast(
 
 	const ele = document.getElementById('injected-blue-block-toasts');
 	if (!ele) {
-		throw new Error('blue blocker was unable to create or find toasts div.');
+		throw new Error('BB-Plus was unable to create or find toasts div.');
 	}
 
 	const t = document.createElement('div');

@@ -16,8 +16,8 @@ version:
 
 .PHONY: firefox
 firefox:
-# ifneq (,$(wildcard blue-blocker-firefox-$(VERSION).zip))
-# 	rm "blue-blocker-firefox-${VERSION}.zip"
+# ifneq (,$(wildcard bb-plus-firefox-$(VERSION).zip))
+# 	rm "bb-plus-firefox-${VERSION}.zip"
 # endif
 
 # create temp copy of chrome manifest
@@ -40,23 +40,23 @@ firefox:
 
 	cp LICENSE build/LICENSE
 	cp readme.md build/readme.md
-	cd build; zip "blue-blocker-firefox-${VERSION}.zip" -r *
-	mv "build/blue-blocker-firefox-${VERSION}.zip" "blue-blocker-firefox-${VERSION}.zip"
+	cd build; zip "bb-plus-firefox-${VERSION}.zip" -r *
+	mv "build/bb-plus-firefox-${VERSION}.zip" "bb-plus-firefox-${VERSION}.zip"
 
 .PHONY: chrome
 chrome:
-# ifneq (,$(wildcard blue-blocker-chrome-$(VERSION).zip))
-# 	rm "blue-blocker-chrome-${VERSION}.zip"
+# ifneq (,$(wildcard bb-plus-chrome-$(VERSION).zip))
+# 	rm "bb-plus-chrome-${VERSION}.zip"
 # endif
 
 	cp LICENSE build/LICENSE
 	cp readme.md build/readme.md
-	cd build; zip "blue-blocker-chrome-${VERSION}.zip" -r *
-	mv "build/blue-blocker-chrome-${VERSION}.zip" "blue-blocker-chrome-${VERSION}.zip"
+	cd build; zip "bb-plus-chrome-${VERSION}.zip" -r *
+	mv "build/bb-plus-chrome-${VERSION}.zip" "bb-plus-chrome-${VERSION}.zip"
 
 .PHONY: edge
 edge: chrome
-	cp "blue-blocker-chrome-${VERSION}.zip" "blue-blocker-edge-${VERSION}.zip"
+	cp "bb-plus-chrome-${VERSION}.zip" "bb-plus-edge-${VERSION}.zip"
 
 .PHONY: safari
 safari:

@@ -50,7 +50,7 @@ body:
     id: logs
     attributes:
       label: Screenshots and console logs
-      description: Filter the console for `[Blue Blocker]` and remove handles, IDs, or other personal data you do not want public.
+      description: Filter the console for `[BB-Plus]` and remove handles, IDs, or other personal data you do not want public.
       render: shell
     validations:
       required: false
@@ -59,7 +59,7 @@ body:
     id: unexpected-action
     attributes:
       label: Unexpected mute or block
-      description: If an account was muted or blocked despite not matching your settings, include the enabled options and the `[Blue Blocker]` line that queued it. This is a rule-matching bug, not a moderation appeal.
+      description: If an account was muted or blocked despite not matching your settings, include the enabled options and the `[BB-Plus]` line that queued it. This is a rule-matching bug, not a moderation appeal.
     validations:
       required: false
 
@@ -68,7 +68,7 @@ body:
     attributes:
       label: Environment and settings
       description: Browser and version, BB-Plus version, mute or block mode, and whether an imported MXGA list is in use.
-      placeholder: "Edge 158, BB-Plus 0.1.0, mute mode, no imported MXGA list"
+      placeholder: "Edge 158, BB-Plus 0.1.5, mute mode, no imported MXGA list"
     validations:
       required: false
 
