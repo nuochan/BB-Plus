@@ -435,16 +435,15 @@ document.addEventListener('DOMContentLoaded', () => {
 		blockedUsersCount.textContent = commafy(items.BlockCounter);
 	});
 	api.storage.local.onChanged.addListener(items => {
-		if (items.hasOwnProperty('BlockCounter')) {
+		const counterChanged = items.hasOwnProperty('BlockCounter');
+		if (counterChanged) {
 			blockedUsersCount.textContent = commafy(items.BlockCounter.newValue);
+		}
+		if (counterChanged || items.hasOwnProperty('BlockQueue')) {
 			QueueLength().then(count => {
 				blockedUserQueueLength.textContent = commafy(count);
 			});
 		}
-		if (items.hasOwnProperty('BlockQueue')) {
-			blockedUserQueueLength.textContent = commafy(items.BlockQueue.newValue.length);
-		}
-		// if we want to add other values, add them here
 	});
 
 	QueueLength().then(count => {
