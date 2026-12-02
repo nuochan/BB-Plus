@@ -9,6 +9,14 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.2.0 [2026.12.01]
+
+-   fix: wait for IndexedDB initialization before queue and history operations; allow connection retry after initialization failures (#18)
+-   fix: serialize legacy queue migration, preserve malformed entries, handle historical numeric keys and duplicates, and clear migrated local storage only after the destination transaction succeeds (#18)
+-   fix: update the popup queue count from the database when the legacy queue changes, including after migration (#18)
+-   chore: add Chromium queue/database regression tests for startup, migration transaction failure and retry, and historical queue keys (#18)
+-   docs: align History descriptions in privacy and marketplace materials with the actual interface (#18)
+
 # v0.1.5 [2026.12.01]
 
 -   update: replace the BB+ lettering icon with a blue verification badge crossed by a red prohibition sign, including grayscale paused and website variants

@@ -68,7 +68,7 @@ body:
     attributes:
       label: Environment and settings
       description: Browser and version, BB-Plus version, mute or block mode, and whether an imported MXGA list is in use.
-      placeholder: "Edge 158, BB-Plus 0.1.5, mute mode, no imported MXGA list"
+      placeholder: "Edge 158, BB-Plus 0.2.0, mute mode, no imported MXGA list"
     validations:
       required: false
 
