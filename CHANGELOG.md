@@ -9,6 +9,11 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.2.5 [2026.12.02]
+
+-   chore: verify live MXGA list previews, synthetic blacklist and safelist imports, and MXGA backup export
+-   chore: verify the Grok rule and silent mode in Edge with simulated X responses
+
 # v0.2.0 [2026.12.01]
 
 -   fix: wait for IndexedDB initialization before queue and history operations; allow connection retry after initialization failures (#18)
