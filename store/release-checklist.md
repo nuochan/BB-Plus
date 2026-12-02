@@ -25,7 +25,8 @@ make firefox
 python3 ci/browser/check-packages.py
 ```
 
-Inspect the three ZIPs:
+Inspect the three marketplace ZIPs (`bb-plus-chrome-<version>.zip`,
+`bb-plus-edge-<version>.zip`, `bb-plus-firefox-<version>.zip`):
 
 -   `manifest.json` has the right version and name.
 -   Firefox has `browser_specific_settings.gecko.id` and

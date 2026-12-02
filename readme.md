@@ -171,7 +171,7 @@ Safari 17 or later.
 4. In Safari, open **Settings > Extensions**, enable **BB-Plus**, and while
    testing allow unsigned extensions from the **Develop** menu if Safari asks.
 
-Alternatively, download `blue-blocker-safari-macos-unsigned-<version>.zip` from
+Alternatively, download `bb-plus-safari-macos-unsigned-<version>.zip` from
 GitHub Releases, extract the app and try launching it on macOS. In Safari 17 or
 later, enable web developer features in Settings > Advanced, then use Settings >
 Developer > Allow unsigned extensions for beta testing. Safari resets that option

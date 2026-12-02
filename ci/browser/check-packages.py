@@ -5,7 +5,7 @@ from zipfile import ZipFile
 
 version = json.loads(Path("package.json").read_text())["version"]
 for browser in ("chrome", "edge", "firefox"):
-    path = Path(f"blue-blocker-{browser}-{version}.zip")
+    path = Path(f"bb-plus-{browser}-{version}.zip")
     with ZipFile(path) as archive:
         assert archive.testzip() is None, f"{path}: corrupt archive"
         names = set(archive.namelist())
@@ -30,6 +30,6 @@ for browser in ("chrome", "edge", "firefox"):
         assert not any("node_modules" in Path(n).parts for n in names)
     print(f"{browser}: package structure verified")
 
-chrome = Path(f"blue-blocker-chrome-{version}.zip").read_bytes()
-edge = Path(f"blue-blocker-edge-{version}.zip").read_bytes()
+chrome = Path(f"bb-plus-chrome-{version}.zip").read_bytes()
+edge = Path(f"bb-plus-edge-{version}.zip").read_bytes()
 assert chrome == edge, "Edge and Chrome must use the same MV3 package"

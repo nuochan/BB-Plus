@@ -24,7 +24,7 @@ jobs:
       - name: Upload MV3 build for Safari
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-mv3-build
+          name: bb-plus-release-mv3-build
           path: build
           if-no-files-found: error
           retention-days: 7
@@ -37,9 +37,9 @@ jobs:
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           files: |
-            blue-blocker-chrome-*.zip
-            blue-blocker-edge-*.zip
-            blue-blocker-firefox-*.zip
+            bb-plus-chrome-*.zip
+            bb-plus-edge-*.zip
+            bb-plus-firefox-*.zip
 
   safari-macos:
     name: Experimental unsigned Safari release
@@ -53,15 +53,12 @@ jobs:
       - name: Download MV3 release build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-mv3-build
+          name: bb-plus-release-mv3-build
           path: build
       - name: Build experimental unsigned macOS app
-        run: |
-          bash ci/browser/build-safari.sh
-          version="$(python3 -c 'import json; print(json.load(open("build/manifest.json"))["version"])')"
-          mv safari-macos-ci.zip "blue-blocker-safari-macos-unsigned-${version}.zip"
+        run: bash ci/browser/build-safari.sh
       - name: Attach unsigned Safari beta archive
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
-          files: blue-blocker-safari-macos-unsigned-*.zip
+          files: bb-plus-safari-macos-unsigned-*.zip
           fail_on_unmatched_files: true

@@ -160,7 +160,7 @@ def edge():
 
 def firefox():
     version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
-    archive = ROOT / f"blue-blocker-firefox-{version}.zip"
+    archive = ROOT / f"bb-plus-firefox-{version}.zip"
     with ZipFile(archive) as z:
         manifest = json.loads(z.read("manifest.json"))
     addon_id = manifest["browser_specific_settings"]["gecko"]["id"]

@@ -29,5 +29,6 @@ app="$(find "$output/DerivedData/Build/Products/Release" -maxdepth 1 -name '*.ap
 test -n "$app"
 test -n "$(find "$app/Contents/PlugIns" -name '*.appex' -print -quit)"
 test -n "$(find "$app/Contents/PlugIns" -name manifest.json -print -quit)"
-ditto -c -k --keepParent "$app" safari-macos-ci.zip
+version="$(python3 -c 'import json; print(json.load(open("build/manifest.json"))["version"])')"
+ditto -c -k --keepParent "$app" "bb-plus-safari-macos-unsigned-${version}.zip"
 echo 'Safari macOS unsigned container built; runtime enablement is a separate test.'
