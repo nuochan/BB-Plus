@@ -4,6 +4,9 @@ No screenshots are committed because they must be captured from a signed-in X se
 and redacted. Capture them from a test account, then review every visible handle,
 avatar, and post before uploading.
 
+Use [`public/icon/icon-128.png`](../public/icon/icon-128.png) as the canonical
+marketplace icon. Do not reuse historical upstream artwork.
+
 ## Chrome Web Store
 
 | Asset | Size | Required |

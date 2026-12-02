@@ -349,7 +349,7 @@ api.storage.local.onChanged.addListener(items => {
 				p.appendChild(
 					((): HTMLAnchorElement => {
 						const a = document.createElement('a');
-						a.href = 'https://github.com/kheina-com/Blue-Blocker/issues';
+						a.href = 'https://github.com/nuochan/BB-Plus/issues';
 						a.innerText = 'GitHub';
 						return a;
 					})(),

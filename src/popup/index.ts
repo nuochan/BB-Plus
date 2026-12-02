@@ -173,7 +173,7 @@ function exportSafelist() {
 		const e = document.createElement('a');
 		e.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(content);
 		e.target = '_blank';
-		e.download = 'BBPlusSafelist.csv';
+		e.download = 'bb-plus-safelist.csv';
 		e.click();
 	});
 }
