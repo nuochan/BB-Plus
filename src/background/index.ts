@@ -72,7 +72,7 @@ api.storage.sync.onChanged.addListener(async items => {
 	}
 });
 
-ConnectDb();
+ConnectDb().catch(error => console.error(logstr, 'unable to initialize the database', error));
 
 // Firefox MV2 requires dynamic registration; Chromium uses the manifest.
 let registeredScript: { unregister(): Promise<void> } | undefined;

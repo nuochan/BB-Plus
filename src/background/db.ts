@@ -210,99 +210,183 @@ export function CheckDbIsUserLegacyVerified(user_id: string, handle: string): Pr
 	});
 }
 
-let db: IDBDatabase;
-
 const dbName = 'blue-blocker-db';
 export const historyDbStore = 'blocked_users';
 export const queueDbStore = 'block_queue';
 const dbVersion = 2;
-// used so we don't load the db twice
-let dbLoaded: boolean = false;
 
-export function ConnectDb(): Promise<IDBDatabase> {
-	// why use a promise instead of a normal async? so that we can resolve or reject on db connect
-	return new Promise<IDBDatabase>((resolve, reject) => {
-		// this logic should also be much easier because we don't need to populate anything (thank god)
-		const DBOpenRequest = indexedDB.open(dbName, dbVersion);
-		DBOpenRequest.onerror = DBOpenRequest.onblocked = () => {
-			console.error(logstr, 'failed to connect database:', DBOpenRequest);
-			return reject();
+interface QueueUser {
+	queue: number;
+	user_id: string;
+	user: { name: string; screen_name: string };
+	reason: number;
+	external_reason?: string;
+}
+
+type LegacyQueueUser = Omit<BlockUser, 'user_id'> & {
+	user_id: string | number;
+	user: BlockUser['user'] & { legacy?: QueueUser['user'] };
+};
+
+let dbConnection: Promise<IDBDatabase> | undefined;
+
+function OpenDb(): Promise<IDBDatabase> {
+	return new Promise((resolve, reject) => {
+		const request = indexedDB.open(dbName, dbVersion);
+		let blocked = false;
+		request.onerror = () => reject(request.error ?? new Error('Unable to open the database'));
+		request.onblocked = () => {
+			blocked = true;
+			reject(new Error('Database upgrade is blocked by another connection'));
 		};
 
-		DBOpenRequest.onupgradeneeded = e => {
-			console.debug(logstr, 'upgrading db:', e);
-			db = DBOpenRequest.result;
-
-			if (!db.objectStoreNames.contains(historyDbStore)) {
-				const store = db.createObjectStore(historyDbStore, { keyPath: 'user_id' });
+		request.onupgradeneeded = () => {
+			const database = request.result;
+			if (!database.objectStoreNames.contains(historyDbStore)) {
+				const store = database.createObjectStore(historyDbStore, { keyPath: 'user_id' });
 				store.createIndex('user.name', 'user.name', { unique: false });
 				store.createIndex('user.screen_name', 'user.screen_name', { unique: false });
 				store.createIndex('time', 'time', { unique: false });
-				console.log(logstr, 'created history database.');
 			}
-
-			if (!db.objectStoreNames.contains(queueDbStore)) {
-				const store = db.createObjectStore(queueDbStore, { keyPath: 'user_id' });
+			if (!database.objectStoreNames.contains(queueDbStore)) {
+				const store = database.createObjectStore(queueDbStore, { keyPath: 'user_id' });
 				store.createIndex('user_id', 'user_id', { unique: true });
 				store.createIndex('queue', 'queue', { unique: false });
-				console.log(logstr, 'created queue database.');
 			}
 		};
 
-		DBOpenRequest.onsuccess = async () => {
-			db = DBOpenRequest.result;
-			if (dbLoaded) {
-				return resolve(db);
+		request.onsuccess = () => {
+			if (blocked) {
+				request.result.close();
+				return;
 			}
-			dbLoaded = true;
-
-			const items = await api.storage.local.get({ BlockQueue: [] });
-			if (items?.BlockQueue?.length !== undefined && items?.BlockQueue?.length > 0) {
-				const transaction = db.transaction([queueDbStore], 'readwrite');
-				transaction.onabort = transaction.onerror = reject;
-				const store = transaction.objectStore(queueDbStore);
-
-				items.BlockQueue.forEach((item: BlockUser) => {
-					// required for users enqueued before 0.3.0
-					if (item.user.hasOwnProperty('legacy')) {
-						// @ts-ignore
-						item.user.name = item.user.legacy.name;
-						// @ts-ignore
-						item.user.screen_name = item.user.legacy.screen_name;
-						// @ts-ignore
-						delete item.user.legacy;
-					}
-
-					const user: QueueUser = {
-						user_id: item.user_id,
-						user: {
-							name: item.user.name,
-							screen_name: item.user.screen_name,
-						},
-						reason: item.reason,
-						queue: QueueId(),
-					};
-					// TODO: add error handling here
-					store.add(user);
-				});
-
-				api.storage.local.set({ BlockQueue: null });
-				transaction.commit();
-				console.debug(
-					logstr,
-					'imported',
-					items.BlockQueue.length,
-					'users from local storage queue',
-				);
-			}
-
-			console.log(logstr, 'successfully connected to db');
-			return resolve(db);
+			resolve(request.result);
 		};
 	});
 }
 
-export function AddUserToHistory(user: BlockedUser): Promise<void> {
+function QueueRecord(blockUser: BlockUser, user = blockUser.user): QueueUser {
+	const record: QueueUser = {
+		user_id: blockUser.user_id,
+		user: { name: user.name, screen_name: user.screen_name },
+		reason: blockUser.reason,
+		queue: QueueId(),
+	};
+	if (blockUser.external_reason) {
+		record.external_reason = blockUser.external_reason;
+	}
+	return record;
+}
+
+async function MigrateLegacyQueue(database: IDBDatabase): Promise<void> {
+	const initial = await api.storage.local.get({ BlockQueue: [] });
+	if (!initial.BlockQueue?.length) {
+		return;
+	}
+
+	// The worker and extension pages can open the database at the same time.
+	await navigator.locks.request(dbName + ':legacy-queue', async () => {
+		const { BlockQueue } = await api.storage.local.get({ BlockQueue: [] });
+		if (!BlockQueue?.length) {
+			return;
+		}
+		const records: QueueUser[] = [];
+		const malformed: LegacyQueueUser[] = [];
+		for (const item of BlockQueue as LegacyQueueUser[]) {
+			const user = item?.user?.legacy ?? item?.user;
+			const userId = typeof item?.user_id === 'number' && Number.isSafeInteger(item.user_id)
+				? String(item.user_id)
+				: item?.user_id;
+			if (
+				typeof userId !== 'string' ||
+				!userId ||
+				typeof user?.name !== 'string' ||
+				typeof user?.screen_name !== 'string' ||
+				typeof item.reason !== 'number'
+			) {
+				malformed.push(item);
+				continue;
+			}
+			records.push(QueueRecord({ ...item, user_id: userId }, user));
+		}
+		if (!records.length) {
+			return;
+		}
+
+		await new Promise<void>((resolve, reject) => {
+			const transaction = database.transaction([queueDbStore], 'readwrite');
+			transaction.oncomplete = () => resolve();
+			transaction.onabort = () => reject(transaction.error ?? new DOMException('Legacy queue migration aborted', 'AbortError'));
+			const store = transaction.objectStore(queueDbStore);
+
+			try {
+				for (const record of records) {
+					const insert = () => {
+						const request = store.add(record);
+						request.onerror = event => {
+							// A retry may find a record committed before the old queue was cleared.
+							if (request.error?.name === 'ConstraintError') {
+								event.preventDefault();
+							}
+						};
+					};
+					const numericId = Number(record.user_id);
+
+					// Older builds could store the same account under a numeric key.
+					if (Number.isSafeInteger(numericId) && String(numericId) === record.user_id) {
+						const previous = store.getKey(numericId);
+						previous.onsuccess = () => {
+							if (previous.result === undefined) {
+								insert();
+							}
+						};
+					} else {
+						insert();
+					}
+				}
+			} catch (error) {
+				transaction.abort();
+				reject(error);
+			}
+		});
+
+		await api.storage.local.set({ BlockQueue: malformed.length ? malformed : null });
+	});
+}
+
+export function ConnectDb(): Promise<IDBDatabase> {
+	if (!dbConnection) {
+		const clearConnection = () => {
+			if (dbConnection === connection) {
+				dbConnection = undefined;
+			}
+		};
+
+		const connection = OpenDb().then(async database => {
+			database.onclose = clearConnection;
+			database.onversionchange = () => {
+				database.close();
+				clearConnection();
+			};
+			try {
+				await MigrateLegacyQueue(database);
+				return database;
+			} catch (error) {
+				database.close();
+				throw error;
+			}
+		}).catch(error => {
+			clearConnection();
+			throw error;
+		});
+		dbConnection = connection;
+	}
+
+	return dbConnection;
+}
+
+export async function AddUserToHistory(user: BlockedUser): Promise<void> {
+	const db = await ConnectDb();
 	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throw
 	return new Promise<void>((resolve, reject) => {
 		const transaction = db.transaction([historyDbStore], 'readwrite');
@@ -321,7 +405,8 @@ export function AddUserToHistory(user: BlockedUser): Promise<void> {
 	);
 }
 
-export function RemoveUserFromHistory(user_id: string): Promise<void> {
+export async function RemoveUserFromHistory(user_id: string): Promise<void> {
+	const db = await ConnectDb();
 	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throw
 	return new Promise<void>(async (resolve, reject) => {
 		try {
@@ -357,28 +442,9 @@ export function RemoveUserFromHistory(user_id: string): Promise<void> {
 	);
 }
 
-interface QueueUser {
-	queue: number;
-	user_id: string;
-	user: { name: string; screen_name: string };
-	reason: number;
-	external_reason?: string;
-}
-
-export function AddUserToQueue(blockUser: BlockUser): Promise<void> {
-	const user: QueueUser = {
-		user_id: blockUser.user_id,
-		user: {
-			name: blockUser.user.name,
-			screen_name: blockUser.user.screen_name,
-		},
-		reason: blockUser.reason,
-		queue: QueueId(),
-	};
-
-	if (blockUser.external_reason) {
-		user.external_reason = blockUser.external_reason;
-	}
+export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
+	const db = await ConnectDb();
+	const user = QueueRecord(blockUser);
 
 	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throw
 	return new Promise<void>((resolve, reject) => {
@@ -420,48 +486,37 @@ export function RemoveUsersFromQueue(userIds: string[]): Promise<void> {
 	);
 }
 
-export function PopUserFromQueue(): Promise<BlockUser | null> {
-	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throw
-	return new Promise<BlockUser | null>(async (resolve, reject) => {
-		const transaction = db.transaction([queueDbStore], 'readwrite');
-		transaction.onabort = transaction.onerror = reject;
+export async function PopUserFromQueue(): Promise<BlockUser | null> {
+	const database = await ConnectDb();
+	const result = await new Promise<QueueUser | undefined>((resolve, reject) => {
+		const transaction = database.transaction([queueDbStore], 'readwrite');
+		let user: QueueUser | undefined;
+		transaction.oncomplete = () => resolve(user);
+		transaction.onabort = () => reject(transaction.error ?? new Error('Queue transaction aborted'));
 		const store = transaction.objectStore(queueDbStore);
 		const index = store.index('queue');
-
-		const result = await new Promise<QueueUser | undefined>((res, rej) => {
-			const req = index.get(IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE));
-			req.onerror = rej;
-			req.onsuccess = () => {
-				res(req.result as QueueUser);
-			};
-		});
-
-		if (result === undefined) {
-			return resolve(null);
-		}
-
-		const user: BlockUser = {
-			user_id: result.user_id,
-			user: {
-				name: result.user.name,
-				screen_name: result.user.screen_name,
-			},
-			reason: result.reason,
+		const request = index.get(IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE));
+		request.onsuccess = () => {
+			user = request.result as QueueUser | undefined;
+			if (user) {
+				store.delete(user.user_id);
+			}
 		};
+	});
 
-		if (result.external_reason) {
-			user.external_reason = result.external_reason;
-		}
+	if (!result) {
+		return null;
+	}
 
-		store.delete(user.user_id);
-		transaction.commit();
-		transaction.oncomplete = () => resolve(user);
-	}).catch(e =>
-		// attempt to reconnect to the db
-		ConnectDb().finally(() => {
-			throw e; // re-throw error to retry
-		}),
-	);
+	const user: BlockUser = {
+		user_id: String(result.user_id),
+		user: { name: result.user.name, screen_name: result.user.screen_name },
+		reason: result.reason,
+	};
+	if (result.external_reason) {
+		user.external_reason = result.external_reason;
+	}
+	return user;
 }
 
 export function WholeHistory(): Promise<BlockedUser[]> {
@@ -497,7 +552,7 @@ export function WholeQueue(): Promise<BlockUser[]> {
 				};
 			});
 		})
-		.catch(() => api.storage.local.get({ BlockQueue: [] }).then(items => items?.BlockQueue));
+		.catch(() => api.storage.local.get({ BlockQueue: [] }).then(items => items?.BlockQueue ?? []));
 }
 
 export function QueueLength(): Promise<number> {
@@ -517,6 +572,6 @@ export function QueueLength(): Promise<number> {
 			});
 		})
 		.catch(() =>
-			api.storage.local.get({ BlockQueue: [] }).then(items => items?.BlockQueue?.length),
+			api.storage.local.get({ BlockQueue: [] }).then(items => items?.BlockQueue?.length ?? 0),
 		);
 }
