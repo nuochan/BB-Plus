@@ -111,6 +111,12 @@ try {
             rows.onsuccess = () => { out.rows = rows.result; };
             const control = store.get(['bb-plus', 'delivery']);
             control.onsuccess = () => { out.control = control.result ?? null; };
+            // The claim limits its cursor to ReadyQueueRange (MIN_VALUE..MAX_VALUE);
+            // run the same range from a page to tell a range problem from a worker problem.
+            const ranged = store.index('queue').getAllKeys(IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE));
+            ranged.onsuccess = () => { out.rangeKeys = ranged.result.map(String); };
+            const allKeys = store.index('queue').getAllKeys();
+            allKeys.onsuccess = () => { out.allKeys = allKeys.result.map(String); };
             transaction.oncomplete = () => { database.close(); resolve({ storage, db: out }); };
           } catch (error) {
             database.close();
@@ -120,6 +126,13 @@ try {
       });
     });
     console.log('claim diagnostics:', JSON.stringify({ migrated, diagnostics }));
+    // Does the worker see the row on a second attempt? A claim that succeeds after a
+    // delay points at the worker's database connection rather than at the data.
+    const retried = await page.evaluate(async () => {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      return chrome.runtime.sendMessage({ action: 'claim_user_from_queue' });
+    });
+    console.log('claim retry:', JSON.stringify(retried));
   }
   assert.equal(migrated.result.status, 'claimed', 'the consumer must not claim a row before startup consent');
   assert.equal(migrated.result.user.user_id, '1003', 'the worker must see the row migrated by the queue page');
