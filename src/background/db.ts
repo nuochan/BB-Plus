@@ -6,207 +6,145 @@ import {
 	MessageEvent,
 	ErrorEvent,
 	HistoryStateBlocked,
+	HistoryStateGone,
 	HistoryStateUnblocked,
 } from '../constants';
 import { commafy, QueueId } from '../utilities';
+import { DefaultPacing } from '../models/pacing';
 
 const expectedVerifiedUsersCount = 407520;
-let legacyDb: IDBDatabase;
-// used so we don't load the db twice
-let legacyDbLoaded: boolean = false;
+const legacyDbName = 'legacy-verified-users';
+const legacyDbStore = 'verified_users';
+const legacyDbVersion = 1;
+const legacyCsvHeader = 'Twitter ID, Screen name, Followers';
 
 interface LegacyVerifiedUser {
 	user_id: string;
 	handle: string;
 }
 
-const legacyDbName = 'legacy-verified-users';
-const legacyDbStore = 'verified_users';
-const legacyDbVersion = 1;
+let legacyDbReady: Promise<IDBDatabase> | undefined;
 
-// populates local storage with legacy verified users for the purpose of avoiding legacy verified
-export async function PopulateVerifiedDb() {
-	const opts = await api.storage.sync.get({ skipVerified: true });
-	if (!opts.skipVerified) {
-		console.log(logstr, 'skip verified false, not populating legacyDb', opts);
+function OpenLegacyDb(): Promise<IDBDatabase> {
+	return new Promise((resolve, reject) => {
+		const request = indexedDB.open(legacyDbName, legacyDbVersion);
+		let blocked = false;
+		request.onerror = () => reject(request.error ?? new Error('Unable to open the legacy verified database'));
+		request.onblocked = () => {
+			blocked = true;
+			reject(new Error('The legacy verified database upgrade is blocked'));
+		};
+		request.onupgradeneeded = () => {
+			if (!request.result.objectStoreNames.contains(legacyDbStore)) {
+				request.result.createObjectStore(legacyDbStore, { keyPath: 'user_id' });
+			}
+		};
+		request.onsuccess = () => {
+			if (blocked) {
+				request.result.close();
+				return;
+			}
+			resolve(request.result);
+		};
+	});
+}
+
+function reportLegacyDbStatus(message: string, type = MessageEvent): void {
+	const log = type === ErrorEvent ? console.error : console.log;
+	log(logstr, message);
+	void api.storage.local.set({ [EventKey]: { type, message } }).catch(error => {
+		console.error(logstr, 'could not report the legacy verified database status', error);
+	});
+}
+
+async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
+	const count = await new Promise<number>((resolve, reject) => {
+		const request = database.transaction(legacyDbStore).objectStore(legacyDbStore).count();
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error ?? new Error('Unable to count legacy verified users'));
+	});
+	if (count === expectedVerifiedUsersCount) {
+		console.log(logstr, 'loaded', count, 'legacy verified users');
 		return;
 	}
 
-	const DBOpenRequest = indexedDB.open(legacyDbName, legacyDbVersion);
+	reportLegacyDbStatus('Downloading the legacy verified users database. This may take a few minutes.');
+	const response = await fetch(LegacyVerifiedUrl);
+	if (!response.ok) {
+		throw new Error(`Legacy verified user list returned HTTP ${response.status}`);
+	}
+	const [header, ...rows] = (await response.text()).split(/\r?\n/);
+	if (header !== legacyCsvHeader || rows.length !== expectedVerifiedUsersCount) {
+		throw new Error('The legacy verified user list did not match the pinned snapshot format and row count');
+	}
 
-	DBOpenRequest.onerror = DBOpenRequest.onblocked = () => {
-		console.error(logstr, 'failed to open legacy verified user database:', DBOpenRequest);
-	};
-
-	DBOpenRequest.onupgradeneeded = e => {
-		console.debug(logstr, 'legacy db onupgradeneeded:', e);
-		legacyDb = DBOpenRequest.result;
-		if (legacyDb.objectStoreNames.contains(legacyDbStore)) {
-			return;
-		}
-
-		legacyDb.createObjectStore(legacyDbStore, { keyPath: 'user_id' });
-		console.log(logstr, 'created legacy database.');
-	};
-
-	DBOpenRequest.onsuccess = async () => {
-		console.debug(logstr, 'successfully connected to legacy db');
-		legacyDb = DBOpenRequest.result;
-
-		if (legacyDbLoaded) {
-			// this function only runs if skipVerified is true. this is here so that if there
-			// was a failure elsewhere that we're recovering from, we re-enable the option
-			api.storage.sync.set({ skipVerified: true });
-			return;
-		}
-		console.debug(logstr, 'checking verified user database.');
-
+	await new Promise<void>((resolve, reject) => {
+		const transaction = database.transaction(legacyDbStore, 'readwrite');
+		transaction.oncomplete = () => resolve();
+		transaction.onabort = () => reject(transaction.error ?? new Error('Legacy verified import was interrupted'));
+		const store = transaction.objectStore(legacyDbStore);
+		store.clear();
 		try {
-			await new Promise<void>((resolve, reject) => {
-				const transaction = legacyDb.transaction([legacyDbStore], 'readwrite');
-				const store = transaction.objectStore(legacyDbStore);
-				const req = store.count();
-
-				req.onerror = reject;
-				req.onsuccess = () => {
-					const count = req.result as number;
-					if (count !== expectedVerifiedUsersCount) {
-						reject(
-							`legacy verified users database (${commafy(
-								count,
-							)}) did not contain the expected number of users (${commafy(
-								expectedVerifiedUsersCount,
-							)})`,
-						);
-					} else {
-						console.log(logstr, 'loaded', count, 'legacy verified users');
-						resolve();
-					}
-				};
-			});
-		} catch (_e) {
-			// const e = _e as Error;
-			await new Promise<void>((resolve, reject) => {
-				const transaction = legacyDb.transaction([legacyDbStore], 'readwrite');
-				const store = transaction.objectStore(legacyDbStore);
-				const req = store.clear();
-
-				req.onerror = reject;
-				req.onsuccess = () => {
-					console.debug(logstr, 'cleared existing legacyDb store.');
-					resolve();
-				};
-			});
-
-			(() => {
-				const message =
-					'downloading legacy verified users database, this may take a few minutes.';
-				api.storage.local.set({
-					[EventKey]: {
-						type: MessageEvent,
-						message,
-					},
-				});
-				console.log(logstr, message);
-			})();
-
-			let count: number = 0;
-			const body = await fetch(LegacyVerifiedUrl).then(r => r.text());
-
-			let intact: boolean = false;
-			const transaction = legacyDb.transaction([legacyDbStore], 'readwrite');
-			const store = transaction.objectStore(legacyDbStore);
-
-			for (const line of body.split('\n')) {
-				if (line === 'Twitter ID, Screen name, Followers') {
-					console.debug(logstr, 'response csv good!');
-					intact = true;
-					continue;
-				} else if (!intact) {
-					const message =
-						'legacy verified users database was mangled or otherwise unable to be parsed';
-					console.error(logstr, message);
-					api.storage.local.set({
-						[EventKey]: {
-							type: ErrorEvent,
-							message,
-						},
-					});
-					throw new Error(message);
+			for (const row of rows) {
+				const [user_id, handle] = row.split(',');
+				if (!/^\d+$/.test(user_id) || !handle) {
+					throw new Error('The legacy verified user list contains an invalid account row');
 				}
-
-				await new Promise<void>((resolve, reject) => {
-					const [user_id, handle, _] = line.split(',');
-					const item: LegacyVerifiedUser = { user_id, handle };
-					const req = store.add(item);
-
-					req.onerror = reject;
-					req.onsuccess = () => {
-						count++;
-						if (count % 1000 === 0) {
-							console.debug(logstr, 'stored 1,000 legacy verified users');
-						}
-						resolve();
-					};
-				});
+				store.add({ user_id, handle } satisfies LegacyVerifiedUser);
 			}
-
-			transaction.commit();
-			console.debug(
-				logstr,
-				'committed',
-				count,
-				'users to legacy verified legacyDb:',
-				transaction,
-			);
-
-			const message = `loaded ${commafy(count)} legacy verified users!`;
-			console.log(logstr, message);
-			api.storage.local.set({
-				[EventKey]: {
-					type: MessageEvent,
-					message,
-				},
-			});
-
-			if (count !== expectedVerifiedUsersCount) {
-				throw new Error(
-					`legacy verified users database (${commafy(
-						count,
-					)}) did not contain the expected number of users (${commafy(
-						expectedVerifiedUsersCount,
-					)})`,
-				);
-			}
+		} catch (error) {
+			transaction.abort();
+			reject(error);
 		}
-		api.storage.sync.set({ skipVerified: true });
-		legacyDbLoaded = true;
-	};
-
-	console.debug(logstr, 'opening legacy verified user database:', DBOpenRequest);
+	});
+	reportLegacyDbStatus(`Loaded ${commafy(rows.length)} legacy verified users.`);
 }
 
-export function CheckDbIsUserLegacyVerified(user_id: string, handle: string): Promise<boolean> {
-	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throws
-	return new Promise<boolean>((resolve, reject) => {
-		const transaction = legacyDb.transaction([legacyDbStore], 'readonly');
-		transaction.onabort = transaction.onerror = reject;
-		const store = transaction.objectStore(legacyDbStore);
-		const req = store.get(user_id);
-
-		req.onerror = reject;
-		req.onsuccess = () => {
-			const user = req.result as LegacyVerifiedUser;
-			resolve(user_id === user?.user_id && handle === user?.handle);
+function ConnectLegacyDb(): Promise<IDBDatabase> {
+	if (!legacyDbReady) {
+		const clearConnection = () => {
+			if (legacyDbReady === connection) {
+				legacyDbReady = undefined;
+			}
 		};
-	}).catch(e => {
-		// if the db has already been loaded, we can safely reconnect
-		if (legacyDbLoaded) {
-			return PopulateVerifiedDb().finally(() => {
-				throw e; // re-throw error
-			});
-		}
-		throw e; // re-throw error
+		const connection = OpenLegacyDb().then(async database => {
+			database.onclose = clearConnection;
+			database.onversionchange = () => {
+				database.close();
+				clearConnection();
+			};
+			try {
+				await EnsureLegacySnapshot(database);
+				return database;
+			} catch (error) {
+				database.close();
+				throw error;
+			}
+		}).catch(error => {
+			clearConnection();
+			reportLegacyDbStatus('The legacy verified user list is unavailable. Legacy verification checks are paused.', ErrorEvent);
+			throw error;
+		});
+		legacyDbReady = connection;
+	}
+	return legacyDbReady;
+}
+
+export async function PopulateVerifiedDb(): Promise<void> {
+	if ((await api.storage.sync.get({ skipVerified: true })).skipVerified) {
+		await ConnectLegacyDb();
+	}
+}
+
+export async function CheckDbIsUserLegacyVerified(user_id: string, handle: string): Promise<boolean> {
+	const database = await ConnectLegacyDb();
+	return new Promise<boolean>((resolve, reject) => {
+		const request = database.transaction(legacyDbStore).objectStore(legacyDbStore).get(user_id);
+		request.onerror = () => reject(request.error ?? new Error('Legacy verification lookup failed'));
+		request.onsuccess = () => {
+			const user = request.result as LegacyVerifiedUser | undefined;
+			resolve(user_id === user?.user_id && handle === user.handle);
+		};
 	});
 }
 
@@ -217,10 +155,11 @@ const dbVersion = 2;
 
 interface QueueUser {
 	queue: number;
-	user_id: string;
+	user_id: string | number;
 	user: { name: string; screen_name: string };
 	reason: number;
 	external_reason?: string;
+	deliveryToken?: string;
 }
 
 type LegacyQueueUser = Omit<BlockUser, 'user_id'> & {
@@ -444,7 +383,11 @@ export async function RemoveUserFromHistory(user_id: string): Promise<void> {
 
 export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
 	const db = await ConnectDb();
-	const user = QueueRecord(blockUser);
+	const id = blockUser.user_id;
+	if (typeof id !== 'string' && !(typeof id === 'number' && Number.isSafeInteger(id))) {
+		throw new Error('Invalid queue account ID');
+	}
+	const user = QueueRecord({ ...blockUser, user_id: String(id) });
 
 	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throw
 	return new Promise<void>((resolve, reject) => {
@@ -452,9 +395,16 @@ export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
 		transaction.onabort = transaction.onerror = reject;
 
 		const store = transaction.objectStore(queueDbStore);
-		store.add(user);
+		const keys = queueKeys(String(user.user_id));
+		if (keys.length === 2) {
+			const prior = store.getKey(keys[1]);
+			prior.onsuccess = () => {
+				if (prior.result === undefined) store.add(user);
+			};
+		} else {
+			store.add(user);
+		}
 		transaction.oncomplete = () => resolve();
-		transaction.commit();
 	}).catch(e => {
 		if (e?.target?.error?.name !== 'ConstraintError') {
 			// attempt to reconnect to the db
@@ -465,58 +415,299 @@ export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
 	});
 }
 
-export function RemoveUsersFromQueue(userIds: string[]): Promise<void> {
-	if (userIds.length === 0) {
-		return Promise.resolve();
-	}
+const QueueControlKey = ['bb-plus', 'delivery'];
+const ReadyQueueRange = IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE);
+const ClaimLeaseMs = 30_000;
+const DispatchLeaseMs = 60_000;
+const DispatchWindowMs = 5_000;
 
-	return ConnectDb().then(
-		qdb =>
-			new Promise<void>((resolve, reject) => {
-				const transaction = qdb.transaction([queueDbStore], 'readwrite');
-				transaction.onabort = transaction.onerror = reject;
-				transaction.oncomplete = () => resolve();
-
-				const store = transaction.objectStore(queueDbStore);
-				for (const userId of userIds) {
-					store.delete(userId);
-				}
-				transaction.commit();
-			}),
-	);
+interface QueueReservation {
+	key: string | number;
+	token: string;
+	expiresAt: number;
 }
 
-export async function PopUserFromQueue(): Promise<BlockUser | null> {
-	const database = await ConnectDb();
-	const result = await new Promise<QueueUser | undefined>((resolve, reject) => {
-		const transaction = database.transaction([queueDbStore], 'readwrite');
-		let user: QueueUser | undefined;
-		transaction.oncomplete = () => resolve(user);
-		transaction.onabort = () => reject(transaction.error ?? new Error('Queue transaction aborted'));
-		const store = transaction.objectStore(queueDbStore);
-		const index = store.index('queue');
-		const request = index.get(IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE));
+interface QueueControl {
+	user_id: string[];
+	active?: QueueReservation;
+	notBefore?: number;
+}
+
+function queueAccount(row: QueueUser): BlockUser {
+	const { user, reason, external_reason } = row;
+	return {
+		user_id: String(row.user_id),
+		user: { name: user.name, screen_name: user.screen_name },
+		reason,
+		...(external_reason ? { external_reason } : {}),
+	};
+}
+
+function updateQueue<T>(
+	update: (store: IDBObjectStore, control: QueueControl, done: (result: T) => void, tx: IDBTransaction) => void,
+	includeHistory = false,
+): Promise<T> {
+	return ConnectDb().then(database => new Promise<T>((resolve, reject) => {
+		const stores = includeHistory ? [queueDbStore, historyDbStore] : [queueDbStore];
+		const tx = database.transaction(stores, 'readwrite', { durability: 'strict' });
+		let result: T;
+		tx.oncomplete = () => resolve(result);
+		tx.onabort = () => reject(tx.error ?? new Error('Queue transaction aborted'));
+		const store = tx.objectStore(queueDbStore);
+
+		// A control record uses an array key and has no queue index key.
+		const request = store.get(QueueControlKey);
+		request.onsuccess = () => update(
+			store,
+			(request.result as QueueControl | undefined) ?? { user_id: QueueControlKey },
+			value => { result = value; },
+			tx,
+		);
+	}));
+}
+
+export function ClaimUserFromQueue(): Promise<QueueClaim> {
+	return updateQueue((store, control, done) => {
+		const now = Date.now();
+		const active = control.active;
+		if (active && active.expiresAt > now) {
+			done({ status: 'waiting', retryAt: active.expiresAt });
+			return;
+		}
+		if (active) {
+			// A row marked for dispatch has a negative order key. Recovering
+			// its lease never makes the row eligible for automatic delivery.
+			delete control.active;
+			store.put(control);
+		}
+		const notBefore = control.notBefore ?? 0;
+		if (notBefore > now) {
+			done({ status: 'waiting', retryAt: notBefore });
+			return;
+		}
+
+		const request = store.index('queue').openCursor(ReadyQueueRange);
 		request.onsuccess = () => {
-			user = request.result as QueueUser | undefined;
-			if (user) {
-				store.delete(user.user_id);
+			const cursor = request.result;
+			if (!cursor) {
+				done({ status: 'empty' });
+				return;
 			}
+			const row = cursor.value as QueueUser;
+			const reserve = () => {
+				const token = crypto.randomUUID();
+				control.active = { key: row.user_id, token, expiresAt: now + ClaimLeaseMs };
+				store.put(control);
+				done({ status: 'claimed', token, user: queueAccount(row) });
+			};
+			const otherKey = queueKeys(String(row.user_id)).find(key => key !== row.user_id);
+			if (otherKey === undefined) {
+				reserve();
+				return;
+			}
+			const alternate = store.get(otherKey);
+			alternate.onsuccess = () => {
+				const duplicate = alternate.result as QueueUser | undefined;
+				if (duplicate && duplicate.queue < 0) {
+					// A historical duplicate must not bypass a held action.
+					cursor.delete();
+					cursor.continue();
+					return;
+				}
+				if (duplicate) store.delete(otherKey);
+				reserve();
+			};
 		};
 	});
+}
 
-	if (!result) {
-		return null;
+export function BeginQueuedAction(token: string): Promise<number | null> {
+	return updateQueue((store, control, done) => {
+		const now = Date.now();
+		const active = control.active;
+		if (!active || active.token !== token || active.expiresAt <= now || (control.notBefore ?? 0) > now) {
+			done(null);
+			return;
+		}
+		const request = store.get(active.key);
+		request.onsuccess = () => {
+			const row = request.result as QueueUser | undefined;
+			if (!row) {
+				delete control.active;
+				store.put(control);
+				done(null);
+				return;
+			}
+			if (row.queue <= 0) {
+				done(null);
+				return;
+			}
+
+			// Commit the fact that this request may reach X before sending it.
+			row.queue = -row.queue;
+			row.deliveryToken = token;
+			store.put(row);
+			const sendBy = now + DispatchWindowMs;
+			active.expiresAt = now + DispatchLeaseMs;
+			control.notBefore = sendBy + DefaultPacing.perBlockMinMs;
+			store.put(control);
+			done(sendBy);
+		};
+	});
+}
+
+function recordQueuedOutcome(tx: IDBTransaction, store: IDBObjectStore, row: QueueUser, state: number) {
+	tx.objectStore(historyDbStore).put({
+		...queueAccount(row),
+		state,
+		time: new Date(),
+	} satisfies BlockedUser);
+	store.delete(row.user_id);
+}
+
+function releaseQueuedRow(store: IDBObjectStore, row: QueueUser) {
+	row.queue = -row.queue;
+	delete row.deliveryToken;
+	store.put(row);
+}
+
+export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
+	if (outcome.kind === 'record' && outcome.state !== HistoryStateBlocked && outcome.state !== HistoryStateGone) {
+		return Promise.resolve(false);
+	}
+	return updateQueue((store, control, done, tx) => {
+		const active = control.active;
+		const retryAt = outcome.kind === 'release' && Number.isFinite(outcome.retryAt) ? outcome.retryAt : undefined;
+		if (!active || active.token !== token) {
+			if ((outcome.kind !== 'record' && outcome.kind !== 'release') || typeof userId !== 'string') {
+				done(false);
+				return;
+			}
+			// Late confirmed outcomes can settle their own held row.
+			// An explicit retry clears the old token.
+			const lookup = (keys: Array<string | number>) => {
+				const [key, ...remaining] = keys;
+				const request = store.get(key);
+				request.onsuccess = () => {
+					const row = request.result as QueueUser | undefined;
+					if (row && row.queue < 0 && row.deliveryToken === token) {
+						if (outcome.kind === 'record') {
+							recordQueuedOutcome(tx, store, row, outcome.state);
+						} else {
+							releaseQueuedRow(store, row);
+							if (retryAt !== undefined) {
+								control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
+								store.put(control);
+							}
+						}
+						done(true);
+					} else if (remaining.length) {
+						lookup(remaining);
+					} else {
+						done(false);
+					}
+				};
+			};
+			lookup(queueKeys(userId));
+			return;
+		}
+		const request = store.get(active.key);
+		request.onsuccess = () => {
+			const row = request.result as QueueUser | undefined;
+			const sent = row && row.queue < 0;
+			if (!row || (sent ? outcome.kind === 'discard' : outcome.kind === 'record' || outcome.kind === 'hold')) {
+				done(false);
+				return;
+			}
+
+			switch (outcome.kind) {
+				case 'record':
+					recordQueuedOutcome(tx, store, row, outcome.state);
+					break;
+				case 'discard':
+					store.delete(active.key);
+					break;
+				case 'release':
+					if (sent) releaseQueuedRow(store, row);
+					if (retryAt !== undefined) {
+						control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
+					}
+					break;
+				case 'hold':
+					break;
+				default:
+					done(false);
+					return;
+			}
+
+			delete control.active;
+			store.put(control);
+			done(true);
+		};
+	}, outcome.kind === 'record');
+}
+
+// Older versions wrote numeric account keys. Accept either representation.
+function queueKeys(userId: string): Array<string | number> {
+	const numeric = Number(userId);
+	return Number.isFinite(numeric) && String(numeric) === userId ? [userId, numeric] : [userId];
+}
+
+export function RemoveUsersFromQueue(userIds: string[]): Promise<boolean> {
+	if (userIds.length === 0) {
+		return Promise.resolve(true);
 	}
 
-	const user: BlockUser = {
-		user_id: String(result.user_id),
-		user: { name: result.user.name, screen_name: result.user.screen_name },
-		reason: result.reason,
-	};
-	if (result.external_reason) {
-		user.external_reason = result.external_reason;
-	}
-	return user;
+	return updateQueue((store, control, done) => {
+		const active = control.active;
+		const keys = userIds.flatMap(queueKeys);
+		if (!active || active.expiresAt <= Date.now() || !keys.includes(active.key)) {
+			for (const key of keys) store.delete(key);
+			done(true);
+			return;
+		}
+
+		const request = store.get(active.key);
+		request.onsuccess = () => {
+			const row = request.result as QueueUser | undefined;
+			const sending = row !== undefined && row.queue < 0;
+			for (const key of keys) {
+				if (!sending || key !== active.key) store.delete(key);
+			}
+			done(!sending);
+		};
+	});
+}
+
+export function RetryHeldQueueUser(userId: string): Promise<boolean> {
+	return updateQueue((store, control, done) => {
+		const keys = queueKeys(userId);
+		const active = control.active;
+		if (active && keys.includes(active.key) && active.expiresAt > Date.now()) {
+			done(false);
+			return;
+		}
+
+		const restore = (key: string | number, remaining: Array<string | number>) => {
+			const request = store.get(key);
+			request.onsuccess = () => {
+				const row = request.result as QueueUser | undefined;
+				if (row && row.queue < 0) {
+					releaseQueuedRow(store, row);
+					if (active && key === active.key) {
+						delete control.active;
+						store.put(control);
+					}
+					done(true);
+				} else if (remaining.length) {
+					restore(remaining[0], remaining.slice(1));
+				} else {
+					done(false);
+				}
+			};
+		};
+		restore(keys[0], keys.slice(1));
+	});
 }
 
 export function WholeHistory(): Promise<BlockedUser[]> {
@@ -532,23 +723,28 @@ export function WholeHistory(): Promise<BlockedUser[]> {
 	);
 }
 
-export function WholeQueue(): Promise<BlockUser[]> {
+export function WholeQueue(): Promise<QueuedAccount[]> {
 	return ConnectDb()
 		.then(qdb => {
-			return new Promise<BlockUser[]>((resolve, reject) => {
+			return new Promise<QueuedAccount[]>((resolve, reject) => {
 				const transaction = qdb.transaction([queueDbStore], 'readonly');
 				transaction.onabort = transaction.onerror = reject;
 				const store = transaction.objectStore(queueDbStore);
+				const control = store.get(QueueControlKey);
 				const index = store.index('queue');
-				const req = index.getAll(
-					IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE),
-					10000,
-				);
+				const req = index.getAll(undefined, 10000);
 
 				req.onerror = reject;
 				req.onsuccess = () => {
-					const users = req.result as BlockUser[];
-					resolve(users);
+					const active = (control.result as QueueControl | undefined)?.active;
+					resolve((req.result as QueueUser[]).map(row => {
+						const account: QueuedAccount = queueAccount(row);
+						if (row.queue < 0) {
+							account.delivery = active?.key === row.user_id && active.expiresAt > Date.now()
+								? 'sending' : 'needs-review';
+						}
+						return account;
+					}));
 				};
 			});
 		})
@@ -562,7 +758,7 @@ export function QueueLength(): Promise<number> {
 				const transaction = qdb.transaction([queueDbStore], 'readonly');
 				transaction.onabort = transaction.onerror = reject;
 				const store = transaction.objectStore(queueDbStore);
-				const req = store.count();
+				const req = store.index('queue').count();
 
 				req.onerror = reject;
 				req.onsuccess = () => {

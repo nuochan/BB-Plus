@@ -9,6 +9,29 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.4.0 [2026.12.02]
+
+-   chore: merge the timeline extraction and durable queue delivery series (v0.3.0 to v0.3.3)
+
+# v0.3.3 [2026.12.02]
+
+-   feat: add an Advanced tab with fixed and randomized action pacing and links to the import controls
+
+# v0.3.2 [2026.12.02]
+
+-   update: improve the layout of MXGA lists and the third-party integration warning
+
+# v0.3.1 [2026.12.02]
+
+-   fix: process reply modules after the first usable timeline entry
+-   fix: wake idle queue consumers after imports and wait for the legacy verification snapshot
+-   update: display the commit version with four digits in the popup
+
+# v0.3.0 [2026.12.02]
+
+-   fix: extract TimelineUser accounts and fall back when a timeline yields no usable users
+-   fix: retain queued actions until History is recorded, hold uncertain outcomes for review, and share cooldown across tabs
+
 # v0.2.5 [2026.12.02]
 
 -   chore: verify live MXGA list previews, synthetic blacklist and safelist imports, and MXGA backup export

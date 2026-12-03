@@ -1,105 +1,96 @@
-import { commafy, FormatLegacyName, UsernameElement } from '../../utilities';
+import { commafy, notifyQueueReady, UsernameElement } from '../../utilities';
 import { api, logstr } from '../../constants';
-import { AddUserToQueue, ConnectDb, queueDbStore, WholeQueue } from '../../background/db';
+import { AddUserToQueue, RemoveUsersFromQueue, RetryHeldQueueUser, WholeQueue } from '../../background/db';
 import '../style.css';
 import './style.css';
 
-async function unqueueUser(user_id: string, screen_name: string, safelist: boolean) {
-	// because this page holds onto the critical point, we can modify the queue
-	// without worrying about if it'll affect another tab
+async function unqueueUser(userId: string, screenName: string, safelist: boolean) {
 	if (safelist) {
-		api.storage.sync.get({ unblocked: {} }).then(items => {
-			items.unblocked[String(user_id)] = screen_name;
-			api.storage.sync.set(items);
-		});
+		const { unblocked } = await api.storage.sync.get({ unblocked: {} });
+		unblocked[userId] = screenName;
+		await api.storage.sync.set({ unblocked });
 	}
 
-	ConnectDb()
-		.then(db => {
-			return new Promise<void>((resolve, reject) => {
-				const transaction = db.transaction([queueDbStore], 'readwrite');
-				transaction.onabort = transaction.onerror = reject;
-				const store = transaction.objectStore(queueDbStore);
-				store.delete(user_id);
-				transaction.commit();
-				transaction.oncomplete = () => resolve();
-			});
-		})
-		.catch(e => {
-			console.error(logstr, 'could not remove user from queue:', e);
-		});
+	if (!await RemoveUsersFromQueue([userId])) {
+		throw new Error('This request is already in progress. Refresh the queue to review its outcome.');
+	}
 }
 
-function loadQueue() {
-	WholeQueue().then(cue => {
-		const queueDiv = document.getElementById('block-queue') as HTMLElement;
+async function loadQueue() {
+	const queueDiv = document.getElementById('block-queue') as HTMLElement;
+	const items = await WholeQueue();
+	if (items.length === 0) {
+		queueDiv.textContent = 'your block queue is empty';
+		return;
+	}
+	if (items.length >= 10e3) {
+		const dbLimitReached = document.getElementById('db-limit-reached') as HTMLElement;
+		dbLimitReached.style.display = 'block';
+	}
 
-		if (cue.length === 0) {
-			queueDiv.textContent = 'your block queue is empty';
-			return;
-		} else if (cue.length >= 10e3) {
-			const dbLimitReached = document.getElementById('db-limit-reached') as HTMLElement;
-			dbLimitReached.style.display = 'block';
+	queueDiv.replaceChildren();
+	for (const { user, user_id, delivery } of items) {
+		const div = document.createElement('div');
+		div.appendChild(UsernameElement(user.name, user.screen_name));
+		queueDiv.appendChild(div);
+
+		if (delivery) {
+			const status = document.createElement('p');
+			status.textContent = delivery === 'sending'
+				? 'Action in progress. Refresh the queue to check its outcome.'
+				: 'Outcome unknown. Check the account on X before retrying or removing it.';
+			div.appendChild(status);
 		}
+		if (delivery === 'sending') continue;
 
-		queueDiv.innerText = '';
-
-		cue.forEach(item => {
-			const { user, user_id } = item;
-			const div = document.createElement('div');
-
-			const p = UsernameElement(item.user.name, item.user.screen_name);
-			div.appendChild(p);
-
-			const remove = document.createElement('button');
-			remove.onclick = () => {
-				div.removeChild(remove);
-				unqueueUser(user_id, user.screen_name, false).then(() => {
-					console.log(logstr, `removed ${FormatLegacyName(user)} from queue`);
-					queueDiv.removeChild(div);
-				});
+		const addButton = (label: string, run: () => Promise<void>) => {
+			const button = document.createElement('button');
+			button.textContent = label;
+			button.onclick = async () => {
+				const buttons = div.querySelectorAll('button');
+				buttons.forEach(control => { control.disabled = true; });
+				try {
+					await run();
+					await loadQueue();
+				} catch (error) {
+					alert(error instanceof Error ? error.message : String(error));
+					buttons.forEach(control => { control.disabled = false; });
+				}
 			};
-			remove.textContent = 'remove';
-			div.appendChild(remove);
+			div.appendChild(button);
+		};
+		addButton('remove', () => unqueueUser(user_id, user.screen_name, false));
+		addButton('never block', () => unqueueUser(user_id, user.screen_name, true));
 
-			const never = document.createElement('button');
-			never.onclick = () => {
-				div.removeChild(never);
-				unqueueUser(user_id, user.screen_name, true).then(() => {
-					console.log(
-						logstr,
-						`removed and safelisted ${FormatLegacyName(user)} from queue`,
-					);
-					queueDiv.removeChild(div);
-				});
-			};
-			never.textContent = 'never block';
-			div.appendChild(never);
-
-			queueDiv.appendChild(div);
-		});
-	});
+		if (delivery === 'needs-review') {
+			addButton('retry', async () => {
+				if (!confirm('Retry this action? First check whether the account is already muted or blocked on X.')) return;
+				if (!await RetryHeldQueueUser(user_id)) {
+					throw new Error('This queued action changed. Refresh the queue and review its status.');
+				}
+				await notifyQueueReady();
+			});
+		}
+	}
 }
-loadQueue();
+
+loadQueue().catch(error => console.error(logstr, 'could not load the queue', error));
 
 document.addEventListener('DOMContentLoaded', () => {
 	const importButton = document.getElementById('import-button') as HTMLElement;
 	const importArrow = document.getElementById('import-arrow') as HTMLElement;
 	const importBlock = document.getElementById('importer') as HTMLElement;
 
-	importButton.addEventListener('click', e => {
-		switch (importArrow.innerText) {
-			case '▾':
-				importBlock.style.display = 'block';
-				importArrow.innerText = '▴';
-				break;
-			case '▴':
-				importBlock.style.display = '';
-				importArrow.innerText = '▾';
-				break;
-			default:
-			// what?
-		}
+	function setImporterOpen(open: boolean) {
+		importBlock.hidden = !open;
+		importButton.setAttribute('aria-expanded', String(open));
+		importArrow.textContent = open ? '▴' : '▾';
+	}
+
+	setImporterOpen(location.hash === '#importer');
+	importButton.addEventListener('click', event => {
+		event.preventDefault();
+		setImporterOpen(importBlock.hidden);
 	});
 
 	const defaultInputText = 'Click or Drag to Import File';
@@ -155,12 +146,14 @@ document.addEventListener('DOMContentLoaded', () => {
 								const e = _e as Error;
 								console.error(logstr, e.message, user, e);
 								failures++;
-								return;
 							}
 						}
 						resolve();
 					})
-						.then(() => {
+						.then(async () => {
+							if (loaded > 0) {
+								await notifyQueueReady();
+							}
 							console.log(
 								logstr,
 								'successfully loaded',

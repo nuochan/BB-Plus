@@ -2,6 +2,7 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>BB-Plus Integrations</title>
 		<link href="./style.css" rel="stylesheet" />
 		<link href="/icon/icon-128.png" rel="icon" type="image/png" sizes="128x128" />
@@ -10,31 +11,46 @@
 	<!-- ♀ -->
 	<body>
 		<main>
-			<section id="integrations-warning" hidden>
-				<h1>Third-party integrations</h1>
-				<p>
-					BB-Plus can send account data to another browser extension that you
-					configure, and it can accept mute or block requests from that
-					extension. That extension is not controlled by BB-Plus.
-				</p>
-				<ul>
-					<li>
-						The shared data can include X user IDs, handles, display names,
-						verification flags, relationship flags, and profile fields.
-					</li>
-					<li>The other extension's own privacy policy applies.</li>
-					<li>
-						Only enable extensions you trust. You can revoke this consent at
-						any time, which disables every integration.
-					</li>
-				</ul>
-				<label class="consent-check">
-					<input type="checkbox" id="consent-check" />
-					<span>I understand, and I accept this data sharing.</span>
-				</label>
-				<div class="buttons">
-					<button id="consent-accept" disabled>Continue</button>
-					<button id="consent-cancel">Cancel</button>
+			<section id="integrations-warning" aria-labelledby="warning-heading" hidden>
+				<header>
+					<h1 id="warning-heading">Third-party integrations</h1>
+					<p>
+						BB-Plus can send X account data to an extension you configure and accept
+						mute or block requests from it.
+					</p>
+				</header>
+				<div class="warning-panel">
+					<h2>Before you continue</h2>
+					<ul>
+						<li>
+							<strong>Data shared</strong>
+							<p>
+								X user IDs, handles, display names, verification flags, relationship
+								flags, and profile fields can be shared.
+							</p>
+						</li>
+						<li>
+							<strong>Third-party privacy</strong>
+							<p>
+								BB-Plus does not control the other extension. Its own privacy policy
+								applies. Only enable extensions you trust.
+							</p>
+						</li>
+						<li>
+							<strong>Revoke consent</strong>
+							<p>You can revoke consent at any time to disable every integration.</p>
+						</li>
+					</ul>
+					<div class="warning-consent">
+						<label class="consent-check">
+							<input type="checkbox" id="consent-check" />
+							<span>I understand, and I accept this data sharing.</span>
+						</label>
+						<div class="warning-actions">
+							<button id="consent-accept" type="button" disabled>Continue</button>
+							<button id="consent-cancel" type="button">Cancel</button>
+						</div>
+					</div>
 				</div>
 			</section>
 
@@ -53,10 +69,7 @@
 							class="button"
 							placeholder="external extension id"
 							autocomplete="off" />
-						<input
-							class="button"
-							placeholder="extension name"
-							autocomplete="off" />
+						<input class="button" placeholder="extension name" autocomplete="off" />
 						<button>Remove</button>
 					</div>
 				</div>

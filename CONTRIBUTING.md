@@ -92,8 +92,14 @@ npm run build
 
 ## Releases
 
-Releases are cut by the maintainer from `main`. Update `CHANGELOG.md` and keep
-`package.json` and `src/manifest.ts` on the same version before a release.
+Releases are cut by the maintainer from `main`. Each ordinary commit increments
+the third version component by one. A pull request merge increments the second
+component by one and resets the third to zero. The merge bump takes precedence
+over the ordinary commit bump.
+
+Keep the same unpadded version in `package.json`, `package-lock.json`, and
+`src/manifest.ts`. The popup pads the third component to four digits, so a
+package version of `0.3.1` appears as `0.3.0001`. Update `CHANGELOG.md` with the release.
 
 ## Questions
 

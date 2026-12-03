@@ -43,6 +43,35 @@ test('pacing draws a startup delay first, then burst gaps and a rest', () => {
 	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
 });
 
+test('a fixed interval replaces only the ordinary gaps and can switch back to randomized', () => {
+	const pacing = new BlockPacing(DefaultPacing, low);
+	const fixed = { mode: 'fixed', intervalSeconds: 120 };
+
+	assert.equal(pacing.nextDelay(fixed), 60_000);
+	assert.equal(pacing.nextDelay(fixed), 120_000);
+	assert.equal(pacing.nextDelay({ mode: 'fixed', intervalSeconds: 240 }), 240_000);
+	assert.equal(pacing.nextDelay({ mode: 'randomized', intervalSeconds: 120 }), 45_000);
+	assert.equal(pacing.nextDelay(fixed), 480_000);
+	assert.equal(pacing.nextDelay({ mode: 'fixed', intervalSeconds: 45 }), 45_000);
+	assert.equal(pacing.cooldownDelay(), 1_800_000);
+});
+
+test('missing, invalid, and out-of-range preferences use the randomized schedule', () => {
+	for (const preference of [
+		undefined,
+		null,
+		{ mode: 'unknown', intervalSeconds: 120 },
+		{ mode: 'fixed', intervalSeconds: '120' },
+		{ mode: 'fixed', intervalSeconds: 44 },
+		{ mode: 'fixed', intervalSeconds: 241 },
+		{ mode: 'fixed', intervalSeconds: 90.5 },
+	]) {
+		const pacing = new BlockPacing(DefaultPacing, low);
+		pacing.nextDelay();
+		assert.equal(pacing.nextDelay(preference), 45_000);
+	}
+});
+
 test('the burst length is drawn at construction', () => {
 	const pacing = new BlockPacing(DefaultPacing, high);
 	const startup = pacing.nextDelay();

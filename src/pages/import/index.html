@@ -2,6 +2,7 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>BB-Plus MXGA Lists</title>
 		<link href="../style.css" rel="stylesheet" />
 		<link href="./style.css" rel="stylesheet" />
@@ -10,88 +11,99 @@
 	</head>
 	<body>
 		<main>
-			<h1>MXGA lists</h1>
-			<p class="subtitle">
-				Fetch the latest public lists from MXGA's API, or read a downloaded v1
-				snapshot (<code>blacklist/v1.json</code> or
-				<code>whitelist/v1.json</code>) from a file. A fetched response and a
-				chosen file are both processed locally.
-			</p>
-			<p class="subtitle">
-				Snapshots live on
-				<a
-					href="https://github.com/foru17/make-x-great-again/tree/data-mirror/data"
-					target="_blank"
-					>the MXGA data-mirror branch</a
-				>. BB-Plus does not bundle MXGA's code or data; MXGA is AGPL-3.0 and its
-				data remains under its own terms.
-			</p>
-			<p class="subtitle" id="import-status">choose a file or fetch the latest list</p>
+			<header>
+				<h1>MXGA lists</h1>
+				<p class="note">
+					BB-Plus processes fetched lists and downloaded snapshots locally.
+				</p>
+			</header>
 
-			<div class="option">
-				<p>latest from MXGA</p>
-				<label for="fetch-limit">take</label>
-				<input id="fetch-limit" type="number" min="1" max="2000" value="100" />
-				<a id="fetch-blacklist" class="button">fetch blacklist</a>
-				<a id="fetch-whitelist" class="button">fetch whitelist</a>
-			</div>
-			<p class="subtitle">
-				This contacts x.zuoluo.tv and carries no account data. The full list is
-				far larger than a browser import should handle, so the limit is capped at
-				500 for blacklists and 2,000 for whitelists.
-			</p>
+			<section class="panel" aria-labelledby="fetch-heading">
+				<h2 id="fetch-heading">Fetch from MXGA</h2>
+				<div class="actions">
+					<div class="field">
+						<label for="fetch-limit">Entry limit</label>
+						<input id="fetch-limit" type="number" min="1" max="2000" value="100" />
+					</div>
+					<button id="fetch-blacklist" type="button">Fetch blacklist</button>
+					<button id="fetch-whitelist" type="button">Fetch whitelist</button>
+				</div>
+				<p class="note">
+					Requests to x.zuoluo.tv carry no account data. Fetch up to 500 blacklist entries
+					or 2,000 whitelist entries.
+				</p>
+			</section>
 
-			<div class="option">
-				<p>or choose a downloaded file</p>
+			<section class="panel" aria-labelledby="file-heading">
+				<h2 id="file-heading">Import a downloaded snapshot</h2>
+				<label for="import-file"
+					>Choose <code>blacklist/v1.json</code> or <code>whitelist/v1.json</code>.</label
+				>
 				<input id="import-file" type="file" accept="application/json,.json" />
-				<label for="import-file" class="button">choose</label>
-			</div>
+				<p class="note">
+					Download snapshots from
+					<a
+						href="https://github.com/foru17/make-x-great-again/tree/data-mirror/data"
+						target="_blank"
+						rel="noopener"
+						>the MXGA data-mirror branch</a
+					>. BB-Plus does not bundle MXGA code or data. The code is AGPL-3.0 and the data
+					remains under its own terms.
+				</p>
+			</section>
 
-			<section id="preview" hidden>
+			<p id="import-status" class="status" role="status"></p>
+
+			<section id="preview" class="panel" aria-labelledby="preview-kind" hidden>
 				<h2 id="preview-kind"></h2>
-				<p class="subtitle" id="preview-counts"></p>
-				<p class="subtitle" id="preview-breakdown"></p>
+				<div class="preview-summary">
+					<p id="preview-counts"></p>
+					<p class="note" id="preview-breakdown"></p>
+				</div>
 
-				<div id="blacklist-actions" class="option" hidden>
-					<label for="queue-limit">queue the first</label>
-					<input id="queue-limit" type="number" min="1" max="5000" value="100" />
-					<span>accounts (highest confidence first)</span>
-					<a id="queue-import" class="button">queue them</a>
-					<p class="subtitle">
-						Safe pacing blocks roughly one account every 45 seconds to 4
-						minutes, so a large import takes hours or days.
+				<div id="blacklist-actions" class="preview-actions" hidden>
+					<div class="actions">
+						<div class="field">
+							<label for="queue-limit">Accounts to queue</label>
+							<input id="queue-limit" type="number" min="1" max="5000" value="100" />
+						</div>
+						<button id="queue-import" type="button">Queue accounts</button>
+					</div>
+					<p class="note">
+						BB-Plus queues the highest-confidence entries first and acts on roughly one
+						account every 45 seconds to 4 minutes. Large imports can take hours or days.
 					</p>
 				</div>
 
-				<div id="whitelist-actions" class="option" hidden>
-					<a id="whitelist-import" class="button">add to local safelist</a>
-					<p class="subtitle">
-						Accounts on this list will never be blocked by BB-Plus, and any
-						matching queued entries are removed.
+				<div id="whitelist-actions" class="preview-actions" hidden>
+					<p class="note">
+						BB-Plus safelists these accounts and removes matching queued entries.
 					</p>
-					<p class="subtitle">
-						currently <span id="whitelist-count">0</span> imported accounts.
-						<a id="whitelist-clear" class="button">clear imported safelist</a>
+					<div class="actions">
+						<button id="whitelist-import" type="button">Add to local safelist</button>
+						<button id="whitelist-clear" type="button">Clear imported safelist</button>
+					</div>
+					<p class="note">
+						Imported accounts in the local safelist: <span id="whitelist-count">0</span>
 					</p>
 				</div>
 			</section>
 
-			<section id="export">
-				<h2>Export BB-Plus block history for MXGA</h2>
-				<p class="subtitle">
-					Writes an <code>mxga-backup</code> v1 file that MXGA's backup importer
-					accepts as hidden accounts. Each block keeps its reason; no spam verdict
-					is invented unless the account came from an imported MXGA blacklist
-					entry.
+			<section id="export" class="panel" aria-labelledby="export-heading">
+				<h2 id="export-heading">Export block history for MXGA</h2>
+				<p class="note">
+					Exports an <code>mxga-backup</code> v1 file that MXGA imports as hidden
+					accounts. Each entry keeps its block reason. Only entries from an imported MXGA
+					blacklist can carry an MXGA verdict.
 				</p>
-				<div class="option">
-					<label>
-						<input id="export-queue" type="checkbox" />
-						include accounts still waiting in the queue
-					</label>
-					<a id="export-mxga" class="button">export for MXGA</a>
+				<label class="checkbox">
+					<input id="export-queue" type="checkbox" />
+					Include accounts still waiting in the queue
+				</label>
+				<div class="actions">
+					<button id="export-mxga" type="button">Export for MXGA</button>
 				</div>
-				<p class="subtitle" id="export-status"></p>
+				<p id="export-status" class="status" role="status"></p>
 			</section>
 		</main>
 	</body>

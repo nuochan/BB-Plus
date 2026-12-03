@@ -5,6 +5,7 @@ interface Config {
 	showBlockPopups: boolean;
 	toastsLocation: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 	mute: boolean;
+	actionPacing: import('./models/pacing').ActionPacing;
 	blockFollowing: boolean;
 	blockFollowers: boolean;
 	skipFollowingQrts: boolean;
@@ -174,6 +175,21 @@ interface BlockUser {
 	user: { name: string; screen_name: string };
 	reason: number;
 	external_reason?: string;
+}
+
+type QueueClaim =
+	| { status: 'empty' }
+	| { status: 'waiting'; retryAt: number }
+	| { status: 'claimed'; token: string; user: BlockUser };
+
+type QueueOutcome =
+	| { kind: 'release'; retryAt?: number }
+	| { kind: 'discard' }
+	| { kind: 'hold' }
+	| { kind: 'record'; state: number };
+
+interface QueuedAccount extends BlockUser {
+	delivery?: 'sending' | 'needs-review';
 }
 
 interface BlockedUser {

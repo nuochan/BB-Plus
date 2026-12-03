@@ -1,6 +1,6 @@
-import { logstr } from '../constants';
+import { api, logstr } from '../constants';
 import { RefId } from '../utilities';
-import { BlockPacing } from './pacing';
+import { BlockPacing, DefaultActionPacing } from './pacing';
 
 const criticalPointKey = 'QueueConsumerCriticalPoint';
 const CP_BASE_MS = 1000; // polling cadence while another tab holds the lock
@@ -13,7 +13,7 @@ const HEARTBEAT_MS = 30_000;
 // wait between blocks is drawn by BlockPacing.
 export class QueueConsumer {
 	storage: typeof chrome.storage.local | typeof browser.storage.local;
-	func: () => Promise<any>;
+	func: () => Promise<boolean>;
 	canRun: () => boolean;
 	private _timeout: number | null;
 	private _funcTimeout: number | null;
@@ -30,7 +30,7 @@ export class QueueConsumer {
 	*/
 	constructor(
 		storage: typeof chrome.storage.local | typeof browser.storage.local,
-		func: () => Promise<any>,
+		func: () => Promise<boolean>,
 		canRun: () => boolean = () => true,
 		pacing: BlockPacing = new BlockPacing(),
 	) {
@@ -140,7 +140,16 @@ export class QueueConsumer {
 			}, HEARTBEAT_MS);
 		}
 
-		const delay = this.pacing.nextDelay();
+		const { actionPacing } = await api.storage.sync
+			.get({ actionPacing: DefaultActionPacing })
+			.catch(error => {
+				console.error(logstr, 'could not load action pacing, using randomized pacing', error);
+				return { actionPacing: DefaultActionPacing };
+			});
+		if (!this._running || this._funcTimeout !== null) {
+			return;
+		}
+		const delay = this.pacing.nextDelay(actionPacing);
 		console.log(logstr, `next block in ${Math.round(delay / 1000)}s`);
 		this._funcTimeout = setTimeout(() => {
 			this._funcTimeout = null;
@@ -149,8 +158,8 @@ export class QueueConsumer {
 				return;
 			}
 			this.func()
-				.then(() => {
-					if (this.pacing.recordBlock() === 'session-cap') {
+				.then(succeeded => {
+					if (succeeded && this.pacing.recordBlock() === 'session-cap') {
 						console.log(logstr, 'session block cap reached, pausing consumer');
 						this.pause(this.pacing.capPauseDelay(), 'session cap reached');
 						return;
@@ -172,10 +181,12 @@ export class QueueConsumer {
 		}, ms);
 	}
 
-	// x.com pushed back (rate limit): stop, then come back on our own after a
-	// randomised long back-off rather than retrying on the next queue event.
-	cooldown() {
-		this.pause(this.pacing.cooldownDelay(), 'rate limited by x.com, cooling down');
+	cooldownUntil(): number {
+		return Date.now() + this.pacing.cooldownDelay();
+	}
+
+	deferUntil(retryAt: number) {
+		this.pause(Math.max(0, retryAt - Date.now()), 'waiting for queue availability');
 	}
 
 	start() {

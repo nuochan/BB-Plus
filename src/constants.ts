@@ -1,4 +1,5 @@
 import { resolveExtensionApi } from './api';
+import { DefaultActionPacing } from './models/pacing';
 
 export const logstr: string = '[BB-Plus]';
 export const api = resolveExtensionApi(globalThis);
@@ -9,6 +10,7 @@ export const DefaultOptions: Config = {
 	toastsLocation: 'bottom-left',
 	showBlockPopups: true,
 	mute: true,
+	actionPacing: DefaultActionPacing,
 	blockFollowing: false,
 	blockFollowers: false,
 	skipFollowingQrts: false,
@@ -116,7 +118,9 @@ export const [
 	AddToHistoryAction,
 	RemoveFromHistoryAction,
 	AddToQueueAction,
-	PopFromQueueAction,
+	ClaimFromQueueAction,
+	BeginQueueAction,
+	FinishQueueAction,
 	ConsentGranted,
 	OpenConsentPage,
 ] = [
@@ -124,7 +128,9 @@ export const [
 	'add_user_to_history',
 	'remove_user_from_history',
 	'add_user_to_queue',
-	'pop_user_from_queue',
+	'claim_user_from_queue',
+	'begin_queued_action',
+	'finish_queued_action',
 	"consent_granted",
 	"pop_consent",
 ];
@@ -135,6 +141,7 @@ export const ErrorStatus: ErrorStatus = 'ERROR';
 export const EventKey = 'MultiTabEvent';
 export const ErrorEvent = 'ErrorEvent';
 export const MessageEvent = 'MessageEvent';
+export const QueueReadyEvent = 'QueueReadyEvent';
 
 export const IntegrationStateDisabled = 0;
 export const IntegrationStateReceiveOnly = 1;

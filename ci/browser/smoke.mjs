@@ -55,8 +55,8 @@ try {
   await page.locator('body').waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => chrome.runtime.id), id);
   await page.evaluate(() => chrome.storage.sync.set({ suspendedBlockCollection: true, skipVerified: false }));
-  const response = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'pop_user_from_queue' }));
-  assert.deepEqual(response, { status: 'SUCCESS', result: null }, 'background messaging must work');
+  const response = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
+  assert.deepEqual(response, { status: 'SUCCESS', result: { status: 'empty' } }, 'background messaging must work');
   assert.ok((await page.locator('body').innerText()).trim().length > 0, 'popup must render');
 
   assert.equal(await page.evaluate(async () => (await chrome.storage.local.get({ canLoad: false })).canLoad), false);
@@ -71,9 +71,18 @@ try {
     (await chrome.storage.local.get('BlockQueue')).BlockQueue === null &&
     document.querySelector('#blocked-user-queue-length').textContent === '1'
   );
-  const migrated = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'pop_user_from_queue' }));
+  const migrated = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
   assert.equal(migrated.status, 'SUCCESS');
-  assert.equal(migrated.result?.user_id, '1003', 'the worker must see the row migrated by the queue page');
+  assert.equal(migrated.result.status, 'claimed');
+  assert.equal(migrated.result.user.user_id, '1003', 'the worker must see the row migrated by the queue page');
+  const beforeConsent = await page.evaluate(token => chrome.runtime.sendMessage({
+    action: 'begin_queued_action', data: { token },
+  }), migrated.result.token);
+  assert.deepEqual(beforeConsent, { status: 'SUCCESS', result: null }, 'dispatch requires startup consent');
+  const removed = await page.evaluate(token => chrome.runtime.sendMessage({
+    action: 'finish_queued_action', data: { token, outcome: { kind: 'discard' } },
+  }), migrated.result.token);
+  assert.deepEqual(removed, { status: 'SUCCESS', result: true });
   await queuePage.close();
 
   const xPage = await context.newPage();
@@ -88,6 +97,39 @@ try {
   await xPage.reload();
   await xPage.locator('#injected-blue-block-xhr').waitFor({ state: 'attached' });
   await xPage.close();
+
+  const uncertain = {
+    user_id: '1004', user: { name: 'Unconfirmed account', screen_name: 'unconfirmed' }, reason: 1,
+  };
+  await page.evaluate(user => chrome.runtime.sendMessage({ action: 'add_user_to_queue', data: user }), uncertain);
+  const pending = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
+  assert.equal(pending.result.user.user_id, uncertain.user_id);
+  const finishHold = await page.evaluate(async token => {
+    const begin = await chrome.runtime.sendMessage({ action: 'begin_queued_action', data: { token } });
+    if (!Number.isFinite(begin.result)) throw new Error('Dispatch could not start with consent');
+    return chrome.runtime.sendMessage({
+      action: 'finish_queued_action', data: { token, outcome: { kind: 'hold' } },
+    });
+  }, pending.result.token);
+  assert.deepEqual(finishHold, { status: 'SUCCESS', result: true });
+
+  const reviewPage = await context.newPage();
+  await reviewPage.goto(origin + '/src/pages/queue/index.html');
+  await reviewPage.getByText('Outcome unknown.', { exact: false }).waitFor();
+  const exportPage = await context.newPage();
+  await exportPage.goto(origin + '/src/pages/import/index.html');
+  await exportPage.locator('#export-queue').check();
+  const downloaded = exportPage.waitForEvent('download');
+  await exportPage.locator('#export-mxga').click();
+  const backup = JSON.parse(await readFile(await (await downloaded).path(), 'utf8'));
+  assert.deepEqual(backup.data.hidden.ids, [], 'a held action must not export as a hidden account');
+  await exportPage.close();
+  reviewPage.once('dialog', dialog => dialog.accept());
+  await reviewPage.getByRole('button', { name: 'retry', exact: true }).click();
+  await reviewPage.getByText('Outcome unknown.', { exact: false }).waitFor({ state: 'hidden' });
+  await reviewPage.getByRole('button', { name: 'remove', exact: true }).click();
+  await reviewPage.getByText('your block queue is empty').waitFor();
+  await reviewPage.close();
 
   await page.goto('chrome-extension://' + id + '/src/pages/consent/index.html');
   await page.locator('body').waitFor({ state: 'visible' });

@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+
+const user = { user_id: '9007199254740999', user: { name: 'Test account', screen_name: 'test_account' }, reason: 7 };
+let consume: () => Promise<boolean>;
+let claim: QueueClaim | Error;
+let onStorageChange: (changes: Record<string, { newValue: unknown }>) => void;
+let beforeClaimReply: () => void;
+let stopped: number;
+let deadline: number | null;
+let reply: Response | Error;
+let mute: boolean;
+let allowed: boolean;
+let safelist: string[];
+let counter: number;
+const messages: RuntimeMessage[] = [];
+const requestPaths: string[] = [];
+const pauses: number[] = [];
+
+Object.assign(globalThis, {
+	window: { location: { href: 'https://x.com/home' } },
+	document: { cookie: '' },
+	setQueueCycle: (cycle: () => Promise<boolean>) => { consume = cycle; },
+	pauseFixture: (time: number) => { pauses.push(time); },
+	countFixture: () => { counter++; },
+	stopQueueFixture: () => { stopped++; },
+	chrome: {
+		storage: {
+			local: {
+				onChanged: { addListener(listener: typeof onStorageChange) { onStorageChange = listener; } },
+				get: async (defaults: object) => ({ ...defaults, canLoad: allowed, mxgaWhitelist: safelist, headers: {} }),
+				set: async () => undefined,
+			},
+			sync: { get: async (defaults: object) => ({ ...defaults, mute }) },
+		},
+		runtime: {
+			sendMessage: async (message: RuntimeMessage) => {
+				messages.push(message);
+				switch (message.action) {
+					case 'claim_user_from_queue':
+						if (claim instanceof Error) throw claim;
+						const currentClaim = claim;
+						beforeClaimReply();
+						return { status: 'SUCCESS', result: currentClaim };
+					case 'begin_queued_action':
+						return { status: 'SUCCESS', result: deadline };
+					case 'finish_queued_action':
+						return { status: 'SUCCESS', result: true };
+					default:
+						return assert.fail('Unexpected message ' + message.action);
+				}
+			},
+		},
+	},
+	fetch: async (url: string, options: RequestInit) => {
+		requestPaths.push(new URL(url).pathname);
+		assert.equal(options.method, 'POST');
+		assert.equal(new URLSearchParams(options.body as URLSearchParams).get('user_id'), user.user_id);
+		assert.equal(options.redirect, 'error');
+		if (reply instanceof Error) throw reply;
+		return reply;
+	},
+});
+
+const mocks: Record<string, string> = {
+	'./models/queue_consumer': `
+		export class QueueConsumer {
+			constructor(storage, cycle) { globalThis.setQueueCycle(cycle); }
+			start() {}
+			stop() { globalThis.stopQueueFixture(); }
+			deferUntil(time) { globalThis.pauseFixture(time); }
+			cooldownUntil() { return Date.now() + 120000; }
+		}`,
+	'./models/block_counter': `
+		export class BlockCounter {
+			increment() { globalThis.countFixture(); }
+		}`,
+};
+const hooks = registerHooks({
+	resolve(specifier, context, nextResolve) {
+		if (mocks[specifier] && context.parentURL?.endsWith('/src/shared.ts')) {
+			return { url: 'data:text/javascript,' + encodeURIComponent(mocks[specifier]), shortCircuit: true };
+		}
+		if (specifier.startsWith('.') && !specifier.endsWith('.ts')) {
+			return nextResolve(specifier + '.ts', context);
+		}
+		return nextResolve(specifier, context);
+	},
+});
+const originalInterval = globalThis.setInterval;
+const cacheIntervals: ReturnType<typeof setInterval>[] = [];
+globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
+	const timer = originalInterval(...args);
+	cacheIntervals.push(timer);
+	return timer;
+}) as typeof setInterval;
+try {
+	await import('../src/shared.ts');
+} finally {
+	globalThis.setInterval = originalInterval;
+	cacheIntervals.forEach(timer => clearInterval(timer));
+	hooks.deregister();
+}
+
+test.beforeEach(() => {
+	claim = { status: 'claimed', token: 'fixture-token', user };
+	beforeClaimReply = () => {};
+	stopped = 0;
+	deadline = Date.now() + 5_000;
+	reply = Response.json({ id_str: user.user_id });
+	mute = true;
+	allowed = true;
+	safelist = [];
+	counter = 0;
+	messages.length = 0;
+	requestPaths.length = 0;
+	pauses.length = 0;
+});
+
+function lastOutcome(): QueueOutcome {
+	const finish = messages.findLast(message => message.action === 'finish_queued_action');
+	assert.ok(finish, 'the reservation must be settled');
+	assert.equal(finish.data.token, 'fixture-token');
+	return finish.data.outcome as QueueOutcome;
+}
+
+test('an expired send grant releases the reservation without posting', async () => {
+	deadline = Date.now() - 1;
+	assert.equal(await consume(), false);
+	assert.deepEqual(requestPaths, []);
+	assert.deepEqual(lastOutcome(), { kind: 'release' });
+	assert.equal(counter, 0);
+});
+
+test('a new safelist entry discards the waiting row before dispatch', async () => {
+	safelist = [user.user_id];
+	assert.equal(await consume(), false);
+	assert.deepEqual(messages.map(message => message.action), ['claim_user_from_queue', 'finish_queued_action']);
+	assert.deepEqual(lastOutcome(), { kind: 'discard' });
+	assert.deepEqual(requestPaths, []);
+});
+
+test('a transient claim error allows the next cycle to succeed', async () => {
+	const recovered = claim;
+	claim = new Error('worker temporarily unavailable');
+	assert.equal(await consume(), false);
+	assert.deepEqual(requestPaths, []);
+	claim = recovered;
+	assert.equal(await consume(), true);
+	assert.equal(counter, 1);
+});
+
+test('an idle queue stops after an empty claim with no new entries', async () => {
+	claim = { status: 'empty' };
+	assert.equal(await consume(), false);
+	assert.equal(stopped, 1);
+});
+
+test('an import notification received before an empty claim reply keeps the queue running', async () => {
+	const imported = claim;
+	claim = { status: 'empty' };
+	beforeClaimReply = () => {
+		claim = imported;
+		onStorageChange({ MultiTabEvent: { newValue: { type: 'QueueReadyEvent' } } });
+	};
+	assert.equal(await consume(), false);
+	assert.equal(stopped, 0);
+	beforeClaimReply = () => {};
+	assert.equal(await consume(), true);
+	assert.equal(counter, 1);
+});
+
+for (const isMute of [true, false]) {
+	test('a confirmed ' + (isMute ? 'mute' : 'block') + ' reaches History before counting a success', async () => {
+		mute = isMute;
+		assert.equal(await consume(), true);
+		assert.deepEqual(requestPaths, [isMute ? '/i/api/1.1/mutes/users/create.json' : '/i/api/1.1/blocks/create.json']);
+		assert.deepEqual(lastOutcome(), { kind: 'record', state: 0 });
+		assert.equal(counter, 1);
+	});
+}
+
+for (const result of [{ errors: [{ message: 'fixture rejected' }] }, { id_str: 'other' }, {}]) {
+	test('an unconfirmed 200 response retains the action for review', async () => {
+		reply = Response.json(result);
+		assert.equal(await consume(), false);
+		assert.equal(requestPaths.length, 1);
+		assert.deepEqual(lastOutcome(), { kind: 'hold' });
+		assert.equal(counter, 0);
+	});
+}
+
+test('a transport failure holds the row after a single attempted request', async () => {
+	reply = new Error('fixture connection was lost');
+	assert.equal(await consume(), false);
+	assert.equal(requestPaths.length, 1);
+	assert.deepEqual(lastOutcome(), { kind: 'hold' });
+	assert.equal(counter, 0);
+});
+
+test('a 429 returns the row and defers the consumer until the persisted deadline', async () => {
+	reply = new Response(null, { status: 429 });
+	assert.equal(await consume(), false);
+	const outcome = lastOutcome();
+	assert.equal(outcome.kind, 'release');
+	assert.deepEqual(pauses, [(outcome as { retryAt: number }).retryAt]);
+	assert.equal(counter, 0);
+});

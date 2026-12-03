@@ -1,6 +1,7 @@
 import { api, DefaultOptions, logstr } from '../constants.js';
 import { abbreviate, commafy } from '../utilities.js';
 import { QueueLength } from '../background/db.js';
+import { FixedIntervalSeconds, normalizeActionPacing } from '../models/pacing.js';
 import './style.css';
 
 function checkHandler(
@@ -207,10 +208,61 @@ function updateSavedStatus(name: string, savedText = 'saved') {
 	});
 }
 
+function configureActionPacing(value: Config['actionPacing']) {
+	const form = document.getElementById('action-pacing-settings') as HTMLFormElement;
+	const controls = form.querySelector('fieldset')!;
+	const mode = document.getElementById('action-pacing-mode') as HTMLSelectElement;
+	const fixed = document.getElementById('action-pacing-fixed')!;
+	const interval = document.getElementById('action-pacing-interval') as HTMLInputElement;
+	const status = document.getElementById('action-pacing-status')!;
+	let saved = normalizeActionPacing(value);
+
+	interval.min = String(FixedIntervalSeconds.min);
+	interval.max = String(FixedIntervalSeconds.max);
+	interval.valueAsNumber = saved.intervalSeconds;
+	mode.value = saved.mode;
+	const updateIntervalVisibility = () => {
+		fixed.hidden = mode.value !== 'fixed';
+		interval.disabled = fixed.hidden;
+	};
+	updateIntervalVisibility();
+	controls.disabled = false;
+
+	mode.addEventListener('change', () => {
+		updateIntervalVisibility();
+		status.textContent = '';
+	});
+	interval.addEventListener('input', () => {
+		status.textContent = '';
+	});
+	form.addEventListener('submit', async event => {
+		event.preventDefault();
+		if (controls.disabled || !form.reportValidity()) return;
+
+		const actionPacing = normalizeActionPacing({
+			mode: mode.value,
+			intervalSeconds: mode.value === 'fixed' ? interval.valueAsNumber : saved.intervalSeconds,
+		});
+		controls.disabled = true;
+		try {
+			await api.storage.sync.set({ actionPacing });
+			saved = actionPacing;
+			interval.valueAsNumber = saved.intervalSeconds;
+			status.textContent = 'Saved.';
+		} catch (error) {
+			console.error(logstr, 'could not save action pacing', error);
+			status.textContent = 'Could not save.';
+		} finally {
+			controls.disabled = false;
+		}
+	});
+}
+
 // restore state from storage
 document.addEventListener('DOMContentLoaded', () => {
 	const version = document.getElementById('version') as HTMLElement;
-	version.textContent = 'v' + api.runtime.getManifest().version;
+	const [major, minor, build] = api.runtime.getManifest().version.split('.');
+	version.textContent = `v${major}.${minor}.${build.padStart(4, '0')}`;
 
 	const tabs: {
 		[k: string]: { button: HTMLAnchorElement; content: HTMLDivElement; scroll: boolean };
@@ -278,7 +330,10 @@ document.addEventListener('DOMContentLoaded', () => {
 			scroll: options.scroll ?? false,
 		};
 
-		button.addEventListener('click', () => selectTab(tab));
+		button.addEventListener('click', event => {
+			event.preventDefault();
+			selectTab(tab);
+		});
 		console.debug(logstr, 'registered tab', tab, tabs[tab]);
 	}
 
@@ -286,6 +341,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	registerTab('verified');
 	registerTab('moderation');
 	registerTab('appearance');
+	registerTab('advanced', { scroll: true });
 	popupPromise
 		.then(items =>
 			// change old installation tabs to general tab on first startup
@@ -320,6 +376,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 	api.storage.sync.get(DefaultOptions).then(_config => {
 		const config = _config as Config;
+		configureActionPacing(config.actionPacing);
 		checkHandler(suspendBlockCollection, config, 'suspendedBlockCollection', {
 			callback(target: HTMLInputElement, startup: boolean) {
 				if (!startup) {

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { build } from 'vite';
 
 export async function checkQueueDatabase(context, entry = 'src/background/db.ts') {
+  const entryPath = resolve(entry);
   const bundle = await build({
     configFile: false,
     logLevel: 'silent',
@@ -20,8 +21,15 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
           return 'export const resolveExtensionApi = () => globalThis.queueTestExtensionApi;';
         }
       },
+      transform(source, id) {
+        if (resolve(id) === entryPath) {
+          const count = /const expectedVerifiedUsersCount = \d+;/;
+          assert.match(source, count, 'the smoke fixture needs its own snapshot row count');
+          return source.replace(count, 'const expectedVerifiedUsersCount = 2;');
+        }
+      },
     }],
-    build: { write: false, lib: { entry: resolve(entry), formats: ['es'] } },
+    build: { write: false, lib: { entry: entryPath, formats: ['es'] } },
   });
   const code = bundle[0].output.find(part => part.type === 'chunk').code;
   const page = await context.newPage();
@@ -49,12 +57,14 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       globalThis.queueTestExtensionApi = {
         runtime: {},
         storage: {
+          sync: { get: async options => options },
           local: {
             get: async () => ({ BlockQueue: legacyQueue }),
-            set: async ({ BlockQueue }) => {
+            set: async items => {
+              if (!Object.hasOwn(items, 'BlockQueue')) return;
               cleanupAttempts++;
               if (failCleanup) throw new Error('fixture storage write failed');
-              legacyQueue = BlockQueue;
+              legacyQueue = items.BlockQueue;
             },
           },
         },
@@ -92,6 +102,40 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       };
 
       const db = await importDb();
+      const originalFetch = globalThis.fetch;
+      let downloads = 0;
+      let signalDownload;
+      let releaseDownload;
+      const downloadStarted = new Promise(resolve => { signalDownload = resolve; });
+      const allowResponse = new Promise(resolve => { releaseDownload = resolve; });
+      globalThis.fetch = async url => {
+        if (!String(url).endsWith('/legacy-verified.csv')) return originalFetch(url);
+        downloads++;
+        signalDownload();
+        await allowResponse;
+        return new Response('Twitter ID, Screen name, Followers\n1001,legacy_one,500\n1002,legacy_two,700');
+      };
+      let legacyVerification;
+      try {
+        const results = Promise.allSettled([
+          db.PopulateVerifiedDb(),
+          db.CheckDbIsUserLegacyVerified('1001', 'legacy_one'),
+          db.CheckDbIsUserLegacyVerified('1001', 'another_handle'),
+          db.CheckDbIsUserLegacyVerified('1003', 'absent_account'),
+        ]);
+        if ((await settle(downloadStarted)).timeout) {
+          throw new Error('The legacy snapshot download did not begin');
+        }
+        releaseDownload();
+        const resolved = (await results).map(result =>
+          result.status === 'fulfilled' ? result.value : String(result.reason),
+        );
+        const reopened = await importDb();
+        const fromCache = await settle(reopened.CheckDbIsUserLegacyVerified('1002', 'legacy_two'));
+        legacyVerification = { resolved, fromCache, downloads };
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
       const originalAdd = IDBObjectStore.prototype.add;
       IDBObjectStore.prototype.add = function (...args) {
         const request = originalAdd.apply(this, args);
@@ -121,7 +165,9 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       const first = rows.find(row => row.user_id === '1001');
 
       const restarted = await importDb();
-      const coldPop = await settle(restarted.PopUserFromQueue());
+      const coldClaim = await settle(restarted.ClaimUserFromQueue());
+      const reservedCount = await restarted.QueueLength();
+      await restarted.FinishQueuedAction(coldClaim.value.token, { kind: 'discard' });
       const remaining = await restarted.QueueLength();
 
 
@@ -159,14 +205,131 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
         await olderProfile.WholeHistory(),
       ];
 
-      const priorPop = await olderProfile.PopUserFromQueue();
+      const originalNow = Date.now;
+      let now = originalNow();
+      Date.now = () => now;
+      let delivery;
+      try {
+        const competing = await Promise.all([olderProfile.ClaimUserFromQueue(), second.ClaimUserFromQueue()]);
+        const reservation = competing.find(claim => claim.status === 'claimed');
+        if (!reservation) throw new Error('No queue reservation acquired');
+        now += 30_001;
+        const recovered = await second.ClaimUserFromQueue();
+        if (recovered.status !== 'claimed') throw new Error('Unused reservation was not recovered');
+        const expiredBegin = await olderProfile.BeginQueuedAction(reservation.token);
+        const started = await second.BeginQueuedAction(recovered.token);
+        const activeRemoval = await restarted.RemoveUsersFromQueue(['1004']);
+        await restarted.AddUserToQueue({ ...existing, user_id: '1004' });
+        await restarted.AddUserToQueue(existing);
+        const activeAccount = (await restarted.WholeQueue()).find(row => row.user_id === '1004');
+        const activeCount = await restarted.QueueLength();
+
+        const originalPut = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args) {
+          const request = originalPut.apply(this, args);
+          if (this.name === 'blocked_users') {
+            request.addEventListener('success', () => this.transaction.abort(), { once: true });
+          }
+          return request;
+        };
+        let historyAbort;
+        try {
+          historyAbort = await settle(second.FinishQueuedAction(recovered.token, { kind: 'record', state: 0 }));
+        } finally {
+          IDBObjectStore.prototype.put = originalPut;
+        }
+        const afterFailedCommit = [await restarted.QueueLength(), await restarted.WholeHistory()];
+
+        // Simulate an older profile containing the other IndexedDB key type.
+        const olderKeys = await openDb(2);
+        try {
+          await new Promise((resolve, reject) => {
+            const transaction = olderKeys.transaction('block_queue', 'readwrite');
+            transaction.oncomplete = resolve;
+            transaction.onabort = reject;
+            transaction.objectStore('block_queue').add({ ...existing, user_id: '1004', queue: 2 });
+          });
+        } finally {
+          olderKeys.close();
+        }
+        const legacyDuplicateCount = await second.QueueLength();
+        now += 60_001;
+        const next = await restarted.ClaimUserFromQueue();
+        const held = (await second.WholeQueue()).find(row => row.user_id === '1004');
+        const deduplicatedCount = await second.QueueLength();
+        if (next.status !== 'claimed') throw new Error('Queue did not proceed past a held action');
+        await restarted.FinishQueuedAction(next.token, { kind: 'release' });
+        const restored = await olderProfile.RetryHeldQueueUser('1004');
+        const replay = await restarted.ClaimUserFromQueue();
+        if (replay.status !== 'claimed') throw new Error('Explicit retry did not restore the queue row');
+        await restarted.BeginQueuedAction(replay.token);
+        const recorded = await restarted.FinishQueuedAction(replay.token, { kind: 'record', state: 0 });
+        const afterRecording = [await olderProfile.QueueLength(), (await olderProfile.WholeHistory()).map(row => [row.user_id, row.state])];
+        const minimumWait = await second.ClaimUserFromQueue();
+        const minimumDelay = minimumWait.retryAt - now;
+        now += 50_001;
+        const rateLimited = await olderProfile.ClaimUserFromQueue();
+        if (rateLimited.status !== 'claimed') throw new Error('Queue did not resume after the dispatch interval');
+        await olderProfile.BeginQueuedAction(rateLimited.token);
+        const retryAt = now + 120_000;
+        await olderProfile.FinishQueuedAction(rateLimited.token, { kind: 'release', retryAt });
+        const latest = await importDb();
+        const sharedWait = await latest.ClaimUserFromQueue();
+        now = retryAt;
+        const afterCooldown = await latest.ClaimUserFromQueue();
+        const late = await (async () => {
+          if (afterCooldown.status !== 'claimed') throw new Error('Missing row after cooldown');
+          const sent = await latest.BeginQueuedAction(afterCooldown.token);
+          if (!sent) throw new Error('Could not start the fixture action');
+          now += 60_001;
+          const successor = await second.ClaimUserFromQueue();
+          if (successor.status !== 'claimed') throw new Error('Missing successor claim');
+          const lateRetryAt = now + 120_000;
+          const acceptedRateLimit = await latest.FinishQueuedAction(
+            afterCooldown.token, { kind: 'release', retryAt: lateRetryAt }, afterCooldown.user.user_id,
+          );
+          const duringRateLimit = await second.BeginQueuedAction(successor.token);
+          await second.FinishQueuedAction(successor.token, { kind: 'release' });
+          const lateWait = await olderProfile.ClaimUserFromQueue();
+          now = lateRetryAt;
+          const claimed = await olderProfile.ClaimUserFromQueue();
+          if (claimed.status !== 'claimed') throw new Error('Missing row after late cooldown');
+          await olderProfile.BeginQueuedAction(claimed.token);
+          now += 60_001;
+          const later = await second.ClaimUserFromQueue();
+          if (later.status !== 'claimed') throw new Error('Missing claim after interrupted action');
+          const acceptedResult = await olderProfile.FinishQueuedAction(
+            claimed.token, { kind: 'record', state: 0 }, claimed.user.user_id,
+          );
+          const history = (await restarted.WholeHistory()).map(row => row.user_id);
+          const owning = await second.BeginQueuedAction(later.token);
+          return {
+            acceptedRateLimit, duringRateLimit, lateWait, lateRetryAt, acceptedResult, history,
+            lateUserId: claimed.user.user_id, owning,
+          };
+        })();
+        delivery = {
+          statuses: competing.map(claim => claim.status).sort(),
+          recoveredId: recovered.user.user_id, expiredBegin, started, activeRemoval, activeAccount, activeCount,
+          historyAbort, afterFailedCommit, nextId: next.user.user_id, held, restored, replayId: replay.user.user_id,
+          recorded, afterRecording, minimumWait, minimumDelay, sharedWait, retryAt, afterCooldown,
+          deferredAccount: rateLimited.user.user_id, legacyDuplicateCount, deduplicatedCount, late,
+        };
+      } finally {
+        Date.now = originalNow;
+      }
       const higherVersion = await openDb(3);
       higherVersion.close();
       const failedStart = await importDb();
-      const openFailure = await settle(failedStart.PopUserFromQueue());
-      return { abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldPop, remaining, afterMalformed, malformed, priorPop, openFailure };
+      const openFailure = await settle(failedStart.ClaimUserFromQueue());
+      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, openFailure };
     });
 
+    assert.deepEqual(result.legacyVerification.resolved, [undefined, true, false, false],
+      'concurrent cold lookups must wait for the snapshot and preserve the ID-and-handle check');
+    assert.deepEqual(result.legacyVerification.fromCache, { value: true },
+      'a fresh module must reopen the saved legacy snapshot');
+    assert.equal(result.legacyVerification.downloads, 1, 'concurrent checks must share one download');
     assert.equal(result.abort.error, 'AbortError', 'migration must reject an aborted transaction');
     assert.deepEqual(result.afterAbort, [2, 0, 0], 'abort must preserve the source and roll back all writes');
     assert.equal(result.cleanupFailure.message, 'fixture storage write failed');
@@ -174,17 +337,46 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
     assert.deepEqual(result.afterRetry, [null, ['1001', '1002'], 2], 'retry must clear the source once and keep one row per account');
     assert.deepEqual(result.first.user, { name: 'First account', screen_name: 'first' });
     assert.equal(result.first.external_reason, 'Imported reason');
-    assert.ok(['1001', '1002'].includes(result.coldPop.value?.user_id), 'a fresh module must wait for the database before popping');
-    assert.equal(result.remaining, 1, 'successful pop must remove exactly one row');
+    assert.ok(['1001', '1002'].includes(result.coldClaim.value?.user.user_id), 'a fresh module must wait for the database before claiming');
+    assert.equal(result.reservedCount, 2, 'claiming must retain the queue row');
+    assert.equal(result.remaining, 1, 'explicit discard must remove exactly one row');
     assert.deepEqual(result.afterMalformed[0], [result.malformed], 'unreadable legacy rows must be preserved');
     assert.equal(result.afterMalformed[1].length, 4, 'queue operations must work alongside unreadable legacy rows');
     assert.equal(result.afterMalformed[1].filter(id => id === '1004').length, 1, 'retry must preserve an existing numeric key once');
-    assert.equal(result.priorPop?.user_id, '1004', 'queue responses must use string IDs for existing numeric keys');
     assert.ok(result.afterMalformed[1].includes('1006'), 'a new numeric legacy ID must migrate as an account ID');
     assert.ok(result.afterMalformed[1].includes('1005'), 'a fresh enqueue must succeed');
     assert.deepEqual(result.afterMalformed[2], [], 'history must remain readable');
-    assert.equal(result.openFailure.error, 'VersionError', 'database open failure must settle the queue pop');
-    console.log('Queue database smoke passed: abort, cleanup retry, concurrent initialization, cold start and open failure');
+    const delivery = result.delivery;
+    assert.deepEqual(delivery.statuses, ['claimed', 'waiting'], 'concurrent contexts must issue one reservation');
+    assert.equal(delivery.recoveredId, '1004', 'unused reservations can be reclaimed with normalized numeric IDs');
+    assert.equal(delivery.expiredBegin, null, 'the stale owner cannot dispatch');
+    assert.ok(Number.isFinite(delivery.started), 'dispatch must report its deadline');
+    assert.equal(delivery.activeRemoval, false, 'a dispatched row cannot be removed while settling');
+    assert.equal(delivery.activeAccount.delivery, 'sending');
+    assert.equal(delivery.activeCount, 4, 'older numeric account keys must not be queued twice');
+    assert.ok(delivery.historyAbort.error, 'interrupted History commit must reject');
+    assert.deepEqual(delivery.afterFailedCommit, [4, []], 'History abort must preserve the queue row');
+    assert.equal(delivery.legacyDuplicateCount, 5, 'the old-profile test must contain both key types');
+    assert.notEqual(delivery.nextId, '1004', 'uncertain actions must not be dispatched automatically');
+    assert.equal(delivery.deduplicatedCount, 4, 'only the held copy of a historical duplicate may remain');
+    assert.equal(delivery.held.delivery, 'needs-review');
+    assert.equal(delivery.restored, true, 'explicit review can requeue an uncertain action');
+    assert.equal(delivery.replayId, '1004');
+    assert.equal(delivery.recorded, true);
+    assert.deepEqual(delivery.afterRecording, [3, [['1004', 0]]], 'completion must record History and remove the original key');
+    assert.equal(delivery.minimumWait.status, 'waiting', 'another context must honour the minimum send gap');
+    assert.equal(delivery.minimumDelay, 50_000, 'the send gap must include the full dispatch window');
+    assert.deepEqual(delivery.sharedWait, { status: 'waiting', retryAt: delivery.retryAt }, 'rate-limit delay must survive reconnecting');
+    assert.equal(delivery.afterCooldown.status, 'claimed');
+    assert.equal(delivery.afterCooldown.user.user_id, delivery.deferredAccount);
+    assert.equal(delivery.late.acceptedRateLimit, true, 'late rate limits must still pause future dispatch');
+    assert.equal(delivery.late.duringRateLimit, null, 'a reserved successor must check the shared cooldown');
+    assert.deepEqual(delivery.late.lateWait, { status: 'waiting', retryAt: delivery.late.lateRetryAt });
+    assert.equal(delivery.late.acceptedResult, true, 'a late confirmed result may settle its unchanged held row');
+    assert.ok(delivery.late.history.includes(delivery.late.lateUserId));
+    assert.ok(Number.isFinite(delivery.late.owning), 'settling a held row must leave the successor reservation intact');
+    assert.equal(result.openFailure.error, 'VersionError', 'database open failure must settle the queue claim');
+    console.log('Queue database smoke passed: legacy migration, cold start, reservation recovery, atomic History, review and shared cooldown');
   } finally {
     await page.close();
   }

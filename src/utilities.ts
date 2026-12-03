@@ -5,8 +5,12 @@ import {
 	IsVerifiedAction,
 	RemoveFromHistoryAction,
 	SuccessStatus,
-	PopFromQueueAction,
+	ClaimFromQueueAction,
+	BeginQueueAction,
+	FinishQueueAction,
 	AddToQueueAction,
+	EventKey,
+	QueueReadyEvent,
 	HistoryStateBlocked,
 } from './constants';
 
@@ -214,18 +218,29 @@ export function EscapeHtml(unsafe: string): string {
 	return safe;
 }
 
-export async function QueuePop(): Promise<BlockUser | null> {
-	interface PopFromQueueResponse {
-		status: SuccessStatus;
-		result: BlockUser | null;
-	}
-
-	const response = await sendMessage<PopFromQueueResponse>(
+export async function QueueClaimNext(): Promise<QueueClaim> {
+	const response = await sendMessage<SuccessResponse & { result: QueueClaim }>(
 		{
-			action: PopFromQueueAction,
+			action: ClaimFromQueueAction,
 			data: null,
 		},
-		'unable to pop user from queue',
+		'unable to claim user from queue',
+	);
+	return response.result;
+}
+
+export async function QueueBegin(token: string): Promise<number | null> {
+	const response = await sendMessage<SuccessResponse & { result: number | null }>(
+		{ action: BeginQueueAction, data: { token } },
+		'unable to mark the queued action as dispatched',
+	);
+	return response.result;
+}
+
+export async function QueueFinish(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
+	const response = await sendMessage<SuccessResponse & { result: boolean }>(
+		{ action: FinishQueueAction, data: { token, outcome, userId } },
+		'unable to record the queued action outcome',
 	);
 	return response.result;
 }
@@ -238,6 +253,14 @@ export async function QueuePush(user: BlockUser): Promise<void> {
 		},
 		'unable to push user to queue',
 	);
+}
+
+export async function notifyQueueReady(): Promise<void> {
+	try {
+		await api.storage.local.set({ [EventKey]: { type: QueueReadyEvent, time: Date.now() } });
+	} catch (error) {
+		console.error(logstr, 'could not notify open X tabs about queued accounts', error);
+	}
 }
 
 export function UsernameElement(userName: string, screenName: string): HTMLParagraphElement {

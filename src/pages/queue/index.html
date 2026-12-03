@@ -14,13 +14,16 @@
 			<p class="subtitle">
 				Users may be handled while this page is open, refresh to update.&nbsp;&nbsp;&nbsp;<a
 					id="import-button"
-					>import <span id="import-arrow">▾</span></a
+					href="#importer"
+					aria-controls="importer"
+					aria-expanded="false"
+					>import <span id="import-arrow" aria-hidden="true">▾</span></a
 				>
 			</p>
 			<p id="db-limit-reached" class="subtitle">
 				holy shit your queue is huge, results have been limited to the first 10,000
 			</p>
-			<div id="importer">
+			<div id="importer" hidden>
 				<p>
 					Blocklist import currently only support json files. files must be arrays
 					containing the following type:

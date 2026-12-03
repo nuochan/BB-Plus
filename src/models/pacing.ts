@@ -1,10 +1,7 @@
-// Bounded, randomised block pacing.
+// Bounded action pacing, with randomised waits by default.
 //
-// A fixed interval is a metronome: it is the easiest automation signal to spot
-// from the server side. This model draws every wait log-uniformly between hard
-// bounds, so most gaps sit near the geometric middle with a long tail of longer
-// pauses, and it groups blocks into bursts separated by rests. The bounds are
-// hard, so it can never produce a burst of requests or an unbounded gap.
+// The ordinary gap can be fixed or drawn log-uniformly. Startup waits,
+// rests between bursts, and rate-limit cooldowns keep their own bounds.
 //
 // The numbers are deliberately conservative. They are not tuned per account.
 // Idea adapted from cancerdoc389's feat/humanise-block-pacing branch.
@@ -41,6 +38,33 @@ export const DefaultPacing: PacingBounds = {
 	capPauseMaxMs: 4 * 3_600_000, // pause after hitting the cap (4h)
 };
 
+export interface ActionPacing {
+	mode: 'randomized' | 'fixed';
+	intervalSeconds: number;
+}
+
+export const DefaultActionPacing: ActionPacing = { mode: 'randomized', intervalSeconds: 120 };
+export const FixedIntervalSeconds = {
+	min: DefaultPacing.perBlockMinMs / 1000,
+	max: DefaultPacing.perBlockMaxMs / 1000,
+};
+
+export function normalizeActionPacing(value: unknown): ActionPacing {
+	if (typeof value === 'object' && value !== null) {
+		const { mode, intervalSeconds } = value as Partial<ActionPacing>;
+		if (
+			(mode === 'randomized' || mode === 'fixed') &&
+			typeof intervalSeconds === 'number' &&
+			Number.isInteger(intervalSeconds) &&
+			intervalSeconds >= FixedIntervalSeconds.min &&
+			intervalSeconds <= FixedIntervalSeconds.max
+		) {
+			return { mode, intervalSeconds };
+		}
+	}
+	return DefaultActionPacing;
+}
+
 export function randLog(min: number, max: number, rng: () => number = Math.random): number {
 	return min * Math.pow(max / min, rng());
 }
@@ -63,7 +87,7 @@ export class BlockPacing {
 		this.blocksUntilRest = randInt(bounds.burstMin, bounds.burstMax, rng);
 	}
 
-	nextDelay(): number {
+	nextDelay(preference?: unknown): number {
 		if (!this.started) {
 			// Do not fire the instant the page loads; wait a randomised start.
 			this.started = true;
@@ -80,6 +104,10 @@ export class BlockPacing {
 			return randLog(this.bounds.restMinMs, this.bounds.restMaxMs, this.rng);
 		}
 
+		const actionPacing = normalizeActionPacing(preference);
+		if (actionPacing.mode === 'fixed') {
+			return actionPacing.intervalSeconds * 1000;
+		}
 		return randLog(this.bounds.perBlockMinMs, this.bounds.perBlockMaxMs, this.rng);
 	}
 

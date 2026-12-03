@@ -122,7 +122,7 @@ h2 img {
 	width: var(--border-size);
 }
 .tabs a {
-	padding: 1em 1.5em;
+	padding: 1em;
 	position: relative;
 	flex: 1.5em;
 	text-align: center;
@@ -165,10 +165,6 @@ h2 img {
 .tab#quick {
 	width: 20em;
 }
-.tab#advanced {
-	width: 27em;
-}
-
 .emoji {
 	max-width: 1.2em;
 	max-height: 1.2em;
@@ -185,6 +181,65 @@ h2 img {
 .option p {
 	text-align: center;
 	margin: 0;
+}
+
+.pacing-settings {
+	margin-block: 0.75em;
+}
+
+.pacing-settings fieldset {
+	display: grid;
+	gap: 0.5em;
+	min-width: 0;
+	margin: 0;
+	padding: 0.65em;
+	border: var(--border-size) solid var(--bordercolor);
+	border-radius: var(--border-radius);
+}
+
+.pacing-row:not([hidden]) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5em;
+}
+
+.pacing-settings p,
+.pacing-settings .button {
+	margin: 0;
+}
+
+.pacing-settings p {
+	font-size: 0.9em;
+}
+
+.advanced-imports {
+	margin-top: 1em;
+	padding-top: 1em;
+	border-top: var(--border-size) solid var(--bordercolor);
+}
+
+.advanced-imports h3,
+.advanced-imports ul {
+	margin: 0 0 0.75em;
+}
+
+.advanced-imports ul {
+	display: grid;
+	gap: 0.5em;
+	padding-inline-start: 1.2em;
+}
+
+.advanced-imports ul a {
+	text-decoration: underline;
+}
+
+.safelist-actions .button {
+	margin: 0;
+}
+
+.advanced-imports [role='status']:empty {
+	display: none;
 }
 
 .variance {
