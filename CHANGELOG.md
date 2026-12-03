@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.4.0 [2026.12.02]
+
+-   chore: merge the timeline extraction and durable queue delivery series (v0.3.0 to v0.3.3)
+
 # v0.3.3 [2026.12.02]
 
 -   feat: add an Advanced tab with fixed and randomized action pacing and links to the import controls
