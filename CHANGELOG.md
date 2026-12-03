@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.5.0 [2026.12.03]
+
+-   fix: start the queue consumer only after startup consent, so a queue wake cannot claim a row before the disclosure page is accepted
+
 # v0.4.0 [2026.12.02]
 
 -   chore: merge the timeline extraction and durable queue delivery series (v0.3.0 to v0.3.3)

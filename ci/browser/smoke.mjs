@@ -67,13 +67,74 @@ try {
   }));
   const queuePage = await context.newPage();
   await queuePage.goto(origin + '/src/pages/queue/index.html');
-  await page.waitForFunction(async () =>
-    (await chrome.storage.local.get('BlockQueue')).BlockQueue === null &&
-    document.querySelector('#blocked-user-queue-length').textContent === '1'
-  );
+  // Wait for the row to be in the QUEUE INDEX, not merely for the popup counter
+  // to read 1: QueueLength() falls back to the legacy BlockQueue length when the
+  // database read fails, so the counter alone can describe a row that the claim
+  // cannot see.
+  await page.waitForFunction(async () => {
+    if ((await chrome.storage.local.get('BlockQueue')).BlockQueue !== null) return false;
+    const stored = await new Promise(resolve => {
+      const request = indexedDB.open('blue-blocker-db');
+      request.onerror = () => resolve(-1);
+      request.onsuccess = () => {
+        const database = request.result;
+        try {
+          const transaction = database.transaction('block_queue', 'readonly');
+          const count = transaction.objectStore('block_queue').index('queue').count();
+          count.onsuccess = () => { const rows = count.result; database.close(); resolve(rows); };
+          count.onerror = () => { database.close(); resolve(-1); };
+        } catch {
+          database.close();
+          resolve(-1);
+        }
+      };
+    });
+    return stored === 1 && document.querySelector('#blocked-user-queue-length').textContent === '1';
+  });
   const migrated = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
   assert.equal(migrated.status, 'SUCCESS');
-  assert.equal(migrated.result.status, 'claimed');
+  if (migrated.result?.status !== 'claimed') {
+    // A run that fails here must explain itself: dump the queue store, the
+    // control record and the storage the counter reads.
+    const diagnostics = await page.evaluate(async () => {
+      const storage = await chrome.storage.local.get(null);
+      return await new Promise(resolve => {
+        const request = indexedDB.open('blue-blocker-db');
+        request.onerror = () => resolve({ storage, db: 'open failed' });
+        request.onsuccess = () => {
+          const database = request.result;
+          const out = { version: database.version };
+          try {
+            const transaction = database.transaction('block_queue', 'readonly');
+            const store = transaction.objectStore('block_queue');
+            const rows = store.getAll();
+            rows.onsuccess = () => { out.rows = rows.result; };
+            const control = store.get(['bb-plus', 'delivery']);
+            control.onsuccess = () => { out.control = control.result ?? null; };
+            // The claim limits its cursor to ReadyQueueRange (MIN_VALUE..MAX_VALUE);
+            // run the same range from a page to tell a range problem from a worker problem.
+            const ranged = store.index('queue').getAllKeys(IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE));
+            ranged.onsuccess = () => { out.rangeKeys = ranged.result.map(String); };
+            const allKeys = store.index('queue').getAllKeys();
+            allKeys.onsuccess = () => { out.allKeys = allKeys.result.map(String); };
+            transaction.oncomplete = () => { database.close(); resolve({ storage, db: out }); };
+          } catch (error) {
+            database.close();
+            resolve({ storage, db: String(error) });
+          }
+        };
+      });
+    });
+    console.log('claim diagnostics:', JSON.stringify({ migrated, diagnostics }));
+    // Does the worker see the row on a second attempt? A claim that succeeds after a
+    // delay points at the worker's database connection rather than at the data.
+    const retried = await page.evaluate(async () => {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      return chrome.runtime.sendMessage({ action: 'claim_user_from_queue' });
+    });
+    console.log('claim retry:', JSON.stringify(retried));
+  }
+  assert.equal(migrated.result.status, 'claimed', 'the consumer must not claim a row before startup consent');
   assert.equal(migrated.result.user.user_id, '1003', 'the worker must see the row migrated by the queue page');
   const beforeConsent = await page.evaluate(token => chrome.runtime.sendMessage({
     action: 'begin_queued_action', data: { token },
