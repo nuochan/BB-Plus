@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.5.3 [2026.12.03]
+
+-   fix: centre the consent disclosure list and keep its bullets aligned at narrow widths
+
 # v0.5.2 [2026.12.03]
 
 -   docs: describe the privacy controls and align the Firefox data declarations with the extension's data flows
