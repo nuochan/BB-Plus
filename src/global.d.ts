@@ -5,6 +5,7 @@ interface Config {
 	showBlockPopups: boolean;
 	toastsLocation: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 	mute: boolean;
+	actionPacing: import('./models/pacing').ActionPacing;
 	blockFollowing: boolean;
 	blockFollowers: boolean;
 	skipFollowingQrts: boolean;

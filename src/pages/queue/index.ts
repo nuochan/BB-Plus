@@ -81,19 +81,16 @@ document.addEventListener('DOMContentLoaded', () => {
 	const importArrow = document.getElementById('import-arrow') as HTMLElement;
 	const importBlock = document.getElementById('importer') as HTMLElement;
 
-	importButton.addEventListener('click', e => {
-		switch (importArrow.innerText) {
-			case '▾':
-				importBlock.style.display = 'block';
-				importArrow.innerText = '▴';
-				break;
-			case '▴':
-				importBlock.style.display = '';
-				importArrow.innerText = '▾';
-				break;
-			default:
-			// what?
-		}
+	function setImporterOpen(open: boolean) {
+		importBlock.hidden = !open;
+		importButton.setAttribute('aria-expanded', String(open));
+		importArrow.textContent = open ? '▴' : '▾';
+	}
+
+	setImporterOpen(location.hash === '#importer');
+	importButton.addEventListener('click', event => {
+		event.preventDefault();
+		setImporterOpen(importBlock.hidden);
 	});
 
 	const defaultInputText = 'Click or Drag to Import File';

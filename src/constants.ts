@@ -1,4 +1,5 @@
 import { resolveExtensionApi } from './api';
+import { DefaultActionPacing } from './models/pacing';
 
 export const logstr: string = '[BB-Plus]';
 export const api = resolveExtensionApi(globalThis);
@@ -9,6 +10,7 @@ export const DefaultOptions: Config = {
 	toastsLocation: 'bottom-left',
 	showBlockPopups: true,
 	mute: true,
+	actionPacing: DefaultActionPacing,
 	blockFollowing: false,
 	blockFollowers: false,
 	skipFollowingQrts: false,

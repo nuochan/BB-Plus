@@ -25,8 +25,8 @@ timeline. It is a maintained fork of the unmaintained Blue Blocker project.
 
 -   Watches the X responses the page already loads and finds accounts with a paid
     blue checkmark.
--   Adds matches to a local queue and mutes or blocks them at a bounded, randomised
-    pace.
+-   Adds matches to a local queue and mutes or blocks them with randomised gaps
+    by default. Users can also set a fixed interval from 45 to 240 seconds.
 -   Defaults to **mute**, which is easier to reverse; blocking is one toggle away.
 -   Spares accounts you follow, accounts that follow you, legacy-verified accounts,
     affiliated organisations, and accounts above a configurable follower threshold.
@@ -35,7 +35,7 @@ timeline. It is a maintained fork of the unmaintained Blue Blocker project.
 
 -   All decisions and history stay in your browser. There is no analytics, no
     advertising, and no developer server.
--   Actions are rate-limited with randomised gaps, bursts, rests, and a session cap.
+-   Both pacing modes retain batch rests, a session cap, and rate-limit cooldowns.
 -   Review recorded actions on the History page. Manage entries on the queue,
     safelist, and imported-list pages.
 

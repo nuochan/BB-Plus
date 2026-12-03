@@ -29,7 +29,7 @@ marketplace icon. Do not reuse historical upstream artwork.
 2. History page with a few muted entries; redact names and handles if they are real.
 3. Queue page showing pending and processed entries.
 4. MXGA import page with a fetched preview, no real account rows visible.
-5. Optional: the settings page showing the safe pacing and threshold controls.
+5. Optional: the Advanced tab showing action pacing and import tools.
 
 ## Rules
 

@@ -35,7 +35,11 @@ Licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE) and the
 The extension watches the X API responses that the page already loads, identifies
 accounts with a paid blue checkmark (and options such as business verification,
 promoted tweets, or disallowed words), and adds them to a local queue. A background
-consumer mutes or blocks those accounts at a bounded, randomised pace.
+consumer mutes or blocks those accounts at a bounded pace. In the popup's
+**Advanced** tab, **Action pacing** offers randomised gaps by default or a
+fixed interval between 45 and 240 seconds. A saved setting applies when the
+next wait is scheduled. Startup waits, batch rests, and rate-limit cooldowns
+apply in both modes.
 
 The queue retains an account until the result is recorded. If a request's
 outcome is uncertain, the Queue page keeps the account available for review.
@@ -79,7 +83,8 @@ Download a snapshot from the
 or use the page's **fetch blacklist** and **fetch whitelist** buttons to pull the
 latest lists directly from MXGA's public API (bounded to 500 blacklist and 2,000
 whitelist entries; the full list is far too large for a browser import). The page
-is under the popup's **General** tab, next to the safelist controls.
+is under the popup's **Advanced** tab, next to the safelist tools and the
+block queue importer.
 
 Importing is either a file you choose or an explicit fetch from `x.zuoluo.tv`;
 the request carries no account data and BB-Plus bundles no MXGA code or data.
@@ -233,9 +238,8 @@ marketplace targets.
 -   X changes its private API frequently. The shape-based fallback is designed to keep
     working through renames, but a change to the user object itself may still need a
     code update. Please open an issue with the console output if either action stops.
--   Automated blocking can be rate-limited or flagged by X. BB-Plus uses bounded,
-    randomised pacing with bursts and rests rather than a fixed interval; the old
-    interval setting has been removed.
+-   Automated blocking can be rate-limited or flagged by X. BB-Plus spaces
+    requests and applies a cooldown when X returns HTTP 429.
 -   The extension does not collect analytics, and no data leaves the browser except the
     requests the extension makes to X itself.
 

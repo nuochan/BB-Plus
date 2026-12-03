@@ -1,6 +1,6 @@
-import { logstr } from '../constants';
+import { api, logstr } from '../constants';
 import { RefId } from '../utilities';
-import { BlockPacing } from './pacing';
+import { BlockPacing, DefaultActionPacing } from './pacing';
 
 const criticalPointKey = 'QueueConsumerCriticalPoint';
 const CP_BASE_MS = 1000; // polling cadence while another tab holds the lock
@@ -140,7 +140,16 @@ export class QueueConsumer {
 			}, HEARTBEAT_MS);
 		}
 
-		const delay = this.pacing.nextDelay();
+		const { actionPacing } = await api.storage.sync
+			.get({ actionPacing: DefaultActionPacing })
+			.catch(error => {
+				console.error(logstr, 'could not load action pacing, using randomized pacing', error);
+				return { actionPacing: DefaultActionPacing };
+			});
+		if (!this._running || this._funcTimeout !== null) {
+			return;
+		}
+		const delay = this.pacing.nextDelay(actionPacing);
 		console.log(logstr, `next block in ${Math.round(delay / 1000)}s`);
 		this._funcTimeout = setTimeout(() => {
 			this._funcTimeout = null;

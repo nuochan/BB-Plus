@@ -61,6 +61,19 @@
 				<span>Appearance</span>
 				<div class="border"></div>
 			</a>
+			<div class="separator"></div>
+			<a id="button-advanced" href="#advanced" aria-controls="advanced" title="Advanced">
+				<svg viewBox="0 0 24 24" class="material-icons" aria-hidden="true">
+					<path
+						d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h2m4 0h10M10 4v4m4 2v4m-8 2v4"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round" />
+				</svg>
+				<span>Advanced</span>
+				<div class="border"></div>
+			</a>
 		</div>
 		<input type="checkbox" id="suspend-block-collection" />
 		<input type="checkbox" id="show-block-popups" />
@@ -132,27 +145,6 @@
 					<p>skip blocking retweets from people I follow</p>
 				</label>
 				<span name="skip-following-qrts-status"></span>
-			</div>
-			<div class="safelist">
-				<p name="safelist-status">
-					safelist importing must be done on a separate page. click import to be
-					redirected
-				</p>
-				<div class="option">
-					<p>safelist</p>
-					<a href="/src/pages/safelist/index.html" target="_blank" class="button"
-						>import</a
-					>
-					<a name="export-safelist" class="button">export</a>
-					<a name="clear-safelist" class="button">clear</a>
-				</div>
-			</div>
-			<div class="option integrations">
-				<p>
-					<a href="/src/pages/import/index.html" target="_blank"
-						>MXGA lists</a
-					>
-				</p>
 			</div>
 			<div class="option integrations">
 				<p>
@@ -383,6 +375,42 @@
 					<span name="popup-timer-value"></span>
 				</div>
 			</div>
+		</div>
+		<div class="tab" id="advanced">
+			<form id="action-pacing-settings" class="pacing-settings">
+				<fieldset disabled>
+					<div class="pacing-row">
+						<label for="action-pacing-mode">Action pacing</label>
+						<select id="action-pacing-mode" aria-describedby="action-pacing-help">
+							<option value="randomized">Randomized</option>
+							<option value="fixed">Fixed interval</option>
+						</select>
+					</div>
+					<div id="action-pacing-fixed" class="pacing-row" hidden>
+						<label for="action-pacing-interval">Interval in seconds</label>
+						<input id="action-pacing-interval" type="number" step="1" required disabled />
+					</div>
+					<p id="action-pacing-help">Startup waits, batch rests, and cooldowns apply in both modes.</p>
+					<div class="pacing-row">
+						<button class="button" type="submit">Save pacing</button>
+						<span id="action-pacing-status" role="status"></span>
+					</div>
+				</fieldset>
+			</form>
+			<section class="advanced-imports" aria-labelledby="advanced-imports-heading">
+				<h3 id="advanced-imports-heading">Import tools</h3>
+				<ul>
+					<li><a href="/src/pages/import/index.html" target="_blank" rel="noopener">MXGA lists</a></li>
+					<li><a href="/src/pages/queue/index.html#importer" target="_blank" rel="noopener">Import block queue</a></li>
+				</ul>
+				<div class="pacing-row safelist-actions">
+					<span>Safelist</span>
+					<a href="/src/pages/safelist/index.html" target="_blank" rel="noopener" class="button" aria-label="Import safelist">Import</a>
+					<button name="export-safelist" type="button" class="button" aria-label="Export safelist">Export</button>
+					<button name="clear-safelist" type="button" class="button" aria-label="Clear safelist">Clear</button>
+				</div>
+				<p name="safelist-status" role="status"></p>
+			</section>
 		</div>
 	</body>
 </html>
