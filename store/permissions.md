@@ -13,6 +13,10 @@ and imported list identifiers. Nothing is transmitted to the developer.
 The block history and an imported MXGA safelist can exceed the normal extension
 storage quota. All of it stays in the browser.
 
+## `alarms`
+
+Schedules local cleanup of History entries after their 30-day retention period.
+
 ## Host access to `x.com` and `twitter.com`
 
 Required to read the timeline, profile, and relationship responses that the page
@@ -40,7 +44,8 @@ script.
 
 ## Optional network requests
 
--   The legacy-verified CSV is downloaded from a public GitHub gist when the user
-    enables that option. It contains no user data.
+-   The legacy-verified CSV is downloaded from GitHub Gist after the user accepts
+    the startup disclosure and with the option enabled. The request carries no X
+    account data.
 -   The MXGA endpoints are contacted only when the user presses a fetch button. The
     request contains no account data.

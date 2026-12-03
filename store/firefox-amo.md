@@ -9,7 +9,9 @@
   "gecko": {
     "id": "bb-plus@nuochen.xyz",
     "strict_min_version": "142.0",
-    "data_collection_permissions": { "required": ["none"] }
+    "data_collection_permissions": {
+      "required": ["websiteContent", "authenticationInfo", "personallyIdentifyingInfo"]
+    }
   }
 }
 ```
@@ -19,17 +21,13 @@ upstream Blue Blocker ID.
 
 ## Data collection declaration
 
-`required: ["none"]` is the accurate declaration: BB-Plus does not transmit personal
-data to the developer. X response data, session credentials, settings, history, and
-imported list IDs stay in the browser. The only outbound calls are:
-
--   X's own mute/block endpoints, under the user's existing session;
--   a public GitHub gist for the legacy-verified list;
--   MXGA endpoints, only when the user presses a fetch button, with no account data.
-
-If a reviewer interprets the X mute/block request as data transmission, the
-declaration may need `websiteContent`; resolve this with the reviewer rather than
-guessing in the package.
+Authenticated actions send website content and account identifiers to X under the
+user's session. Some identifiers may also sync with the manual safelist or go to
+integrations the user enables for sending. BB-Plus keeps its captured request
+headers in tab memory. It downloads public lists from GitHub Gist and MXGA under
+the conditions stated in the privacy policy. Browser-managed sync applies to
+preferences and the manual safelist. Confirm the submission against the generated
+manifest, Firefox's consent prompts and Mozilla's current taxonomy.
 
 ## Source code
 
@@ -44,11 +42,11 @@ The package is bundled and minified by Vite. AMO may request the source. Provide
 ## Reviewer instructions
 
 1. Install the Firefox package in Firefox 142 or later.
-2. Log in to x.com.
+2. Review the Firefox permission prompt and BB-Plus disclosure, then log in to x.com in a regular browser window.
 3. Open the popup; the default action is mute.
 4. On the home timeline, wait for `[BB-Plus] queued … for a mute` in the console
    and a subsequent `muted …` line.
-5. The MXGA page is under popup → General → import MXGA list. Fetching is optional.
+5. The MXGA page is under popup → Advanced → MXGA lists. Fetching is optional.
 
 ## Listing text
 

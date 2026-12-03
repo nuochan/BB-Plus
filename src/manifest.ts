@@ -4,7 +4,7 @@ export default defineManifest({
 	name: 'BB-Plus',
 	short_name: 'BB-Plus',
 	description: 'Mutes or blocks paid blue-check accounts on X. Local-only, reversible, open source.',
-	version: '0.5.1',
+	version: '0.5.2',
 	homepage_url: 'https://github.com/nuochan/BB-Plus',
 	manifest_version: 3,
 	incognito: 'not_allowed',

@@ -59,7 +59,7 @@
 	<body>
 		<main>
 			<h1>BB-Plus Privacy Policy</h1>
-			<p class="muted">Last updated: 1 December 2026.</p>
+			<p class="muted">Last updated: 3 December 2026.</p>
 
 			<p>
 				BB-Plus is an unofficial, open-source fork of
@@ -81,17 +81,17 @@
 					settings. It is not sent to the BB-Plus maintainers.
 				</li>
 				<li>
-					<strong>Your X session information.</strong> BB-Plus stores selected
-					request headers locally, including authentication-related values, and
-					reads the CSRF token from the X page cookie when sending requests.
-					This information is used for mute or block requests under your session,
-					is not synchronized by BB-Plus, and is not sent to maintainers.
+					<strong>Your X session information.</strong> BB-Plus keeps selected
+					authorization and CSRF request headers in memory for the current X tab.
+					It checks a readable X CSRF cookie against the captured token before
+					using the headers. The browser supplies session cookies to X when
+					BB-Plus sends an action under your session.
 				</li>
 				<li>
 					<strong>Settings and local state.</strong> Settings and the manually
 					maintained safelist use browser sync and may be copied to other devices.
-					The queue, block history, imported Make X Great Again account IDs,
-					and captured request headers use local extension storage or IndexedDB.
+					The queue, block history, and imported Make X Great Again account IDs
+					are kept in extension local storage and IndexedDB.
 				</li>
 			</ul>
 
@@ -103,9 +103,10 @@
 					operate a proxy or a server for these actions.
 				</li>
 				<li>
-					<strong>Legacy-verified list.</strong> When "skip legacy verified
-					users" is enabled, the extension downloads a public CSV from a GitHub
-					gist. The request contains no account data.
+					<strong>Legacy-verified list.</strong> After you accept the startup
+					disclosure, the extension can download a pinned public CSV from GitHub
+					Gist when <strong>Skip legacy verified users</strong> is enabled.
+					The list request contains no X account data.
 				</li>
 				<li>
 					<strong>Make X Great Again.</strong> When you press a fetch button on
@@ -114,15 +115,17 @@
 					Importing a file does not make any network request.
 				</li>
 				<li>
-					<strong>Optional third-party integrations.</strong> BB-Plus can send
-					account data to another browser extension that you configure, and it
-					can accept mute or block requests from that extension. The
-					integrations page shows a blocking warning until you accept the
-					current version; revoking consent disables every integration. The
-					other extension is not controlled by BB-Plus, and its own privacy
-					policy applies.
+					<strong>Optional third-party integrations.</strong> A browser
+					extension you enable for sending can receive the numeric X account ID
+					and handle. BB-Plus can also accept mute or block requests from
+					extensions you enable for receiving. You can revoke integration
+					consent at any time. The receiving extension handles information
+					already sent under its own privacy policy.
 				</li>
 			</ul>
+			<p>GitHub and MXGA may receive standard connection information such as your IP
+				address and browser user agent when you download a list. GitHub Pages receives
+				connection information when you open the hosted policy.</p>
 			<p>
 				BB-Plus has no analytics, advertising, telemetry, or developer-operated
 				server. It does not sell data.
@@ -130,13 +133,23 @@
 
 			<h2>Storage and deletion</h2>
 			<p>
-				Data is stored in browser-managed extension storage and IndexedDB.
-				Synchronized settings and safelist entries may be copied to other devices.
-				Uninstalling the extension removes its local storage. The History page displays
-				recorded actions. The queue, safelist, and imported-list pages provide controls
-				for clearing or removing entries.
-				The queue retains actions with an uncertain outcome locally for review.
+				History entries expire after 30 days and are removed during scheduled cleanup or
+				when you view or export History. Choose <strong>Clear History</strong> to delete
+				them sooner. Clearing local records leaves mutes and blocks already applied on X
+				in place. The Queue, Safelist, and MXGA pages let you remove their records.
+				The queue retains actions with an uncertain outcome for your review. An exported
+				file stays wherever you save it.
 			</p>
+			<p>Uninstalling removes local extension data from that profile. Use the extension's
+				safelist controls and your browser's sync controls to manage synced data across
+				devices before uninstalling.</p>
+
+			<h2>Your choices</h2>
+			<p>The startup disclosure explains processing needed to apply the rules and actions
+				you choose. You can withdraw startup consent in <strong>Advanced</strong> to pause
+				X processing and queue delivery. Requests already started can finish. Private
+				windows are excluded. Third-party integration sharing has a separate opt-in
+				that you can revoke from the Integrations page.</p>
 
 			<h2>Third parties</h2>
 			<ul>
@@ -165,10 +178,14 @@
 				repository history.
 			</p>
 
-			<h2>Contact</h2>
+			<h2>Privacy requests and rights</h2>
 			<p>
-				Questions about this policy can be raised through
-				<a href="https://github.com/nuochan/BB-Plus/issues">GitHub Issues</a>.
+				For privacy questions or requests, email <a href="mailto:gdpr@nuochen.dev">gdpr@nuochen.dev</a>.
+				Include only the information needed to explain your request. Where applicable,
+				you may request access, correction, deletion, restriction or portability, object
+				to processing, or complain to your data protection authority. The project maintainer
+				cannot inspect records kept solely in your browser. Use the local controls above
+				to manage those records.
 			</p>
 		</main>
 	</body>

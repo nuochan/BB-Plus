@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.5.2 [2026.12.03]
+
+-   docs: describe the privacy controls and align the Firefox data declarations with the extension's data flows
+
 # v0.5.1 [2026.12.03]
 
 -   fix: gate X processing and the legacy list behind the current disclosure, support withdrawal, and disable private-window access

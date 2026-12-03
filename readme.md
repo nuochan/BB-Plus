@@ -60,10 +60,11 @@ not updated and that is expected; there are no new legacy accounts to add. Accou
 that later lost verification may remain on the snapshot. Turn
 **skip legacy verified users** off for indiscriminate muting.
 
-All state stays in the browser: IndexedDB for the queue and block history, extension
-storage for preferences. There is no telemetry and no third-party server, apart from
-the legacy-verified list that is downloaded from a public GitHub gist when the
-"skip legacy verified" option is enabled.
+The queue and block history live in IndexedDB. Preferences and the manual safelist
+use browser sync. History expires after 30 days or can be cleared from the History
+page. To withdraw consent and pause X processing, open **Advanced** and choose
+**Review or withdraw consent**. See the [privacy policy](privacy.md) for requests,
+optional integrations, and public list downloads.
 
 ## Make X Great Again lists
 

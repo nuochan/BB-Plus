@@ -27,17 +27,17 @@ own mute/block endpoint. Neither is sent to the developer, and neither is sold.
 
 Suggested explanation:
 
-> Website content and X session credentials are processed locally in the browser to
-> identify accounts and to perform the mute or block action the user requested. The
-> extension does not transmit this data to the developer, does not sell it, and does
-> not use it for advertising, credit, or lending. The only outbound requests are to
-> X's own endpoints under the user's session, to a public GitHub gist for the
-> legacy-verified list, and to MXGA endpoints when the user presses a fetch button.
+> BB-Plus processes website content locally to identify accounts. It sends action
+> requests to X under the user's existing session and keeps captured request
+> headers in the current tab's memory. Public list downloads go to GitHub Gist or
+> MXGA. Browser-managed sync can copy preferences and manual safelist entries to
+> the user's other devices. BB-Plus has no developer-operated data endpoint.
 
 Optional third-party integrations are off until the user accepts a dedicated,
 versioned warning on the integrations page. Accepting allows the configured
-extension to receive account data or send block requests; revoking consent disables
-every integration. The other extension's privacy policy applies.
+extension to receive the numeric X account ID and handle or send block requests.
+Revoking consent disables every integration's future requests. The other
+extension's privacy policy applies to data it already received.
 
 If the form treats local-only processing as outside its definition of collection,
 select only the categories the extension actually handles and keep the explanation
@@ -58,5 +58,6 @@ can see the content script.
 ## Reviewer notes
 
 -   Login is required to exercise the mute/block path.
--   Mute is the default action. The History page displays recorded actions.
+-   Mute is the default action. The History page has a Clear History control and
+    entries expire after 30 days.
 -   The MXGA fetch is optional and user-initiated.

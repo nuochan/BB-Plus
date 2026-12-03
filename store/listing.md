@@ -36,8 +36,8 @@ timeline. It is a maintained fork of the unmaintained Blue Blocker project.
 -   All decisions and history stay in your browser. There is no analytics, no
     advertising, and no developer server.
 -   Both pacing modes retain batch rests, a session cap, and rate-limit cooldowns.
--   Review recorded actions on the History page. Manage entries on the queue,
-    safelist, and imported-list pages.
+-   Review or clear recorded actions on the History page. Entries expire after
+    30 days. Manage entries on the Queue, Safelist, and MXGA pages.
 
 **Optional extras**
 
