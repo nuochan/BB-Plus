@@ -1,4 +1,4 @@
-import { SetHeaders } from '../shared';
+import { clearActionHeaders, SetHeaders } from '../shared';
 import { api, logstr, DefaultOptions, emojiRegExp, ErrorEvent, EventKey } from '../constants';
 import { escapeRegExp } from '../utilities';
 import { HandleInstructionsResponse } from '../parsers/instructions';
@@ -8,6 +8,8 @@ import { HandleTypeahead } from '../parsers/search';
 import { HandleUnblock } from '../parsers/unblock';
 import './startup.ts';
 import { HandleRecommendations, HandleUserByScreenName } from '../parsers/user';
+import { hasStartupConsent, StartupConsentDefaults } from '../models/startup_consent';
+import { matchEndpoint } from '../injected/match';
 
 function compileConfig(config: Config): CompiledConfig {
 	return {
@@ -73,19 +75,19 @@ async function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 	// A static content-script entry may be installed before consent. Guard each
 	// response-processing path so X data and request headers are not read/stored
 	// or acted upon until the consent flag is set.
-	const { canLoad } = await api.storage.local.get({ canLoad: false });
-	if (canLoad !== true) {
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
 		return;
 	}
 
 	if (e.detail.status < 300) {
 		await SetHeaders(e.detail.request.headers);
 	} else {
-		// we got an error response, we don't really care to parse it.
+		if (e.detail.status === 401 || e.detail.status === 403) clearActionHeaders();
 		return;
 	}
 
-	api.storage.sync.get(DefaultOptions).then(_config => {
+	api.storage.sync.get(DefaultOptions).then(async _config => {
+		if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) return;
 		const config = _config as Config;
 		const body_str = e.detail.body;
 		try {
@@ -174,17 +176,22 @@ else {
 
 // Add support for OldTwitter requests.
 window.addEventListener('message', async function (ev) {
+	if (ev.source !== window || ev.origin !== window.location.origin) return;
 	if (ev.data?.type !== 'OLDTWITTER_REQUEST_LOAD') return;
-	if (!ev.data.url || !ev.data.body || !ev.data.headers)
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) return;
+	if (typeof ev.data.url !== 'string' || !ev.data.body || !ev.data.headers ||
+		typeof ev.data.headers !== 'object' || Array.isArray(ev.data.headers)) {
 		return console.error(logstr, 'OldTwitter sent an invalid payload.');
+	}
 
-	if ((await api.storage.local.get({ canLoad: false })).canLoad !== true) return;
+	const parsedUrl = matchEndpoint(ev.data.url);
+	if (!parsedUrl) return;
 	const body_str = JSON.stringify(ev.data.body);
 
 	await eventHandler(
 		new CustomEvent('blue-blocker-event', {
 			detail: {
-				parsedUrl: /(.+)/.exec(ev.data.url)!,
+				parsedUrl,
 				url: ev.data.url,
 				body: body_str as XMLHttpRequest['response'],
 				request: {

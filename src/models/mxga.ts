@@ -17,7 +17,6 @@ export interface MxgaEntry {
 	verdict: string | null;
 	confidence: number | null;
 	reasons: string[];
-	evidence: string | null;
 	reporters: number | null;
 	publishedAt: number | null;
 }
@@ -92,7 +91,6 @@ function toEntry(raw: Record<string, any>): MxgaEntry {
 		verdict: typeof raw.verdict_label === 'string' ? raw.verdict_label : null,
 		confidence: finiteNumber(raw.confidence),
 		reasons: normalizeReasons(raw.reasons),
-		evidence: typeof raw.evidence_text === 'string' ? raw.evidence_text : null,
 		reporters: finiteNumber(raw.reporters),
 		publishedAt: finiteNumber(raw.published_at),
 	};

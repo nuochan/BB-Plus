@@ -11,6 +11,7 @@ import {
 } from '../constants';
 import { commafy, QueueId } from '../utilities';
 import { DefaultPacing } from '../models/pacing';
+import { hasStartupConsent, StartupConsentDefaults } from '../models/startup_consent';
 
 const expectedVerifiedUsersCount = 407520;
 const legacyDbName = 'legacy-verified-users';
@@ -67,9 +68,12 @@ async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
 		console.log(logstr, 'loaded', count, 'legacy verified users');
 		return;
 	}
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
+		throw new Error('Startup disclosure acceptance is required');
+	}
 
 	reportLegacyDbStatus('Downloading the legacy verified users database. This may take a few minutes.');
-	const response = await fetch(LegacyVerifiedUrl);
+	const response = await fetch(LegacyVerifiedUrl, { credentials: 'omit', referrerPolicy: 'no-referrer' });
 	if (!response.ok) {
 		throw new Error(`Legacy verified user list returned HTTP ${response.status}`);
 	}
@@ -131,12 +135,16 @@ function ConnectLegacyDb(): Promise<IDBDatabase> {
 }
 
 export async function PopulateVerifiedDb(): Promise<void> {
-	if ((await api.storage.sync.get({ skipVerified: true })).skipVerified) {
+	if ((await api.storage.sync.get({ skipVerified: true })).skipVerified &&
+		hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
 		await ConnectLegacyDb();
 	}
 }
 
 export async function CheckDbIsUserLegacyVerified(user_id: string, handle: string): Promise<boolean> {
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
+		throw new Error('Startup disclosure acceptance is required');
+	}
 	const database = await ConnectLegacyDb();
 	return new Promise<boolean>((resolve, reject) => {
 		const request = database.transaction(legacyDbStore).objectStore(legacyDbStore).get(user_id);
@@ -710,7 +718,51 @@ export function RetryHeldQueueUser(userId: string): Promise<boolean> {
 	});
 }
 
-export function WholeHistory(): Promise<BlockedUser[]> {
+const historyRetentionMs = 30 * 24 * 60 * 60 * 1000;
+
+async function changeHistory(update: (store: IDBObjectStore) => void): Promise<void> {
+	const db = await ConnectDb();
+	return new Promise<void>((resolve, reject) => {
+		const transaction = db.transaction(historyDbStore, 'readwrite');
+		transaction.oncomplete = () => resolve();
+		transaction.onabort = () => reject(transaction.error ?? new Error('History update was interrupted'));
+		update(transaction.objectStore(historyDbStore));
+	});
+}
+
+async function clearLegacyHistoryEvent(): Promise<void> {
+	const items = await api.storage.local.get({ [EventKey]: null });
+	if (items[EventKey]?.type === 'UserBlockedEvent') await api.storage.local.remove(EventKey);
+}
+
+export async function ClearHistory(): Promise<void> {
+	await changeHistory(store => { store.clear(); });
+	await clearLegacyHistoryEvent();
+}
+
+export async function PruneHistory(now = Date.now()): Promise<void> {
+	const cutoff = now - historyRetentionMs;
+	const cutoffDate = new Date(cutoff);
+	await changeHistory(store => {
+		const index = store.index('time');
+		// Shipped data can contain Dates, numbers, or ISO strings from message
+		// serialization. IndexedDB sorts those types in separate groups.
+		for (const range of [IDBKeyRange.upperBound(cutoffDate), IDBKeyRange.bound('', cutoffDate.toISOString())]) {
+			const request = index.openCursor(range);
+			request.onsuccess = () => {
+				const row = request.result;
+				if (!row) return;
+				const time = typeof row.key === 'string' ? Date.parse(row.key) : Number(row.key);
+				if (time <= cutoff) row.delete();
+				row.continue();
+			};
+		}
+	});
+	await clearLegacyHistoryEvent();
+}
+
+export async function WholeHistory(): Promise<BlockedUser[]> {
+	await PruneHistory();
 	return ConnectDb().then(
 		hdb =>
 			new Promise<BlockedUser[]>((resolve, reject) => {

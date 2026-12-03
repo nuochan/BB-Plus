@@ -4,7 +4,11 @@
 // current version. The content script checks the same record before it sends
 // anything, so an old configuration cannot transmit data after an update.
 
-export const IntegrationWarningVersion = 1;
+export const IntegrationWarningVersion = 2;
+
+export function integrationAccount(userId: string, handle: string) {
+	return { rest_id: userId, legacy: { screen_name: handle } };
+}
 
 export interface IntegrationConsent {
 	version: number;

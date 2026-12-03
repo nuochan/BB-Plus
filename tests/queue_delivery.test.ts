@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 
 const user = { user_id: '9007199254740999', user: { name: 'Test account', screen_name: 'test_account' }, reason: 7 };
@@ -7,7 +8,9 @@ let consume: () => Promise<boolean>;
 let claim: QueueClaim | Error;
 let onStorageChange: (changes: Record<string, { newValue: unknown }>) => void;
 let beforeClaimReply: () => void;
+let beforeFinalConsentRead: () => void;
 let stopped: number;
+let started: number;
 let deadline: number | null;
 let reply: Response | Error;
 let mute: boolean;
@@ -17,22 +20,30 @@ let counter: number;
 const messages: RuntimeMessage[] = [];
 const requestPaths: string[] = [];
 const pauses: number[] = [];
+const storageWrites: object[] = [];
+let cookie = '';
+let setHeaders: typeof import('../src/shared.ts').SetHeaders;
+let clearActionHeaders: typeof import('../src/shared.ts').clearActionHeaders;
 
 Object.assign(globalThis, {
 	window: { location: { href: 'https://x.com/home' } },
-	document: { cookie: '' },
+	document: { get cookie() { return cookie; } },
 	setQueueCycle: (cycle: () => Promise<boolean>) => { consume = cycle; },
 	pauseFixture: (time: number) => { pauses.push(time); },
 	countFixture: () => { counter++; },
 	stopQueueFixture: () => { stopped++; },
+	startQueueFixture: () => { started++; },
 	chrome: {
 		storage: {
 			local: {
 				onChanged: { addListener(listener: typeof onStorageChange) { onStorageChange = listener; } },
-				get: async (defaults: object) => ({ ...defaults, canLoad: allowed, mxgaWhitelist: safelist, headers: {} }),
-				set: async () => undefined,
+				get: async (defaults: object) => {
+					if (messages.at(-1)?.action === 'begin_queued_action') beforeFinalConsentRead();
+					return { ...defaults, startupConsentVersion: allowed ? 1 : 0, mxgaWhitelist: safelist };
+				},
+				set: async (items: object) => { storageWrites.push(items); },
 			},
-			sync: { get: async (defaults: object) => ({ ...defaults, mute }) },
+			sync: { get: async (defaults: object) => ({ ...defaults, mute, showBlockPopups: false }) },
 		},
 		runtime: {
 			sendMessage: async (message: RuntimeMessage) => {
@@ -67,7 +78,7 @@ const mocks: Record<string, string> = {
 	'./models/queue_consumer': `
 		export class QueueConsumer {
 			constructor(storage, cycle) { globalThis.setQueueCycle(cycle); }
-			start() {}
+			start() { globalThis.startQueueFixture(); }
 			stop() { globalThis.stopQueueFixture(); }
 			deferUntil(time) { globalThis.pauseFixture(time); }
 			cooldownUntil() { return Date.now() + 120000; }
@@ -96,16 +107,17 @@ globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
 	return timer;
 }) as typeof setInterval;
 try {
-	await import('../src/shared.ts');
+	({ SetHeaders: setHeaders, clearActionHeaders } = await import('../src/shared.ts'));
 } finally {
 	globalThis.setInterval = originalInterval;
 	cacheIntervals.forEach(timer => clearInterval(timer));
 	hooks.deregister();
 }
 
-test.beforeEach(() => {
+test.beforeEach(async () => {
 	claim = { status: 'claimed', token: 'fixture-token', user };
 	beforeClaimReply = () => {};
+	beforeFinalConsentRead = () => {};
 	stopped = 0;
 	deadline = Date.now() + 5_000;
 	reply = Response.json({ id_str: user.user_id });
@@ -116,6 +128,13 @@ test.beforeEach(() => {
 	messages.length = 0;
 	requestPaths.length = 0;
 	pauses.length = 0;
+	storageWrites.length = 0;
+	cookie = 'ct0=fixture';
+	clearActionHeaders();
+	await setHeaders({ Authorization: 'Bearer fixture', 'X-Csrf-Token': 'fixture' });
+	await setImmediate();
+	started = 0;
+	stopped = 0;
 });
 
 function lastOutcome(): QueueOutcome {
@@ -131,6 +150,52 @@ test('an expired send grant releases the reservation without posting', async () 
 	assert.deepEqual(requestPaths, []);
 	assert.deepEqual(lastOutcome(), { kind: 'release' });
 	assert.equal(counter, 0);
+});
+
+test('credentials remain in the tab and a changed session releases the row', async () => {
+	assert.deepEqual(storageWrites, []);
+	beforeClaimReply = () => { cookie = 'ct0=changed'; };
+	assert.equal(await consume(), false);
+	assert.deepEqual(requestPaths, []);
+	assert.deepEqual(lastOutcome(), { kind: 'release' });
+	await setHeaders({ authorization: 'Bearer other', 'x-csrf-token': 'changed' });
+	assert.equal(await consume(), true);
+	assert.deepEqual(storageWrites, [], 'a completed action must not persist its toast or credentials');
+});
+
+test('a tab without current headers does not start a queue consumer on wake', async () => {
+	clearActionHeaders();
+	onStorageChange({ MultiTabEvent: { newValue: { type: 'QueueReadyEvent' } } });
+	await setImmediate();
+	assert.equal(started, 0);
+	assert.equal(await consume(), false);
+	assert.deepEqual(messages, []);
+	await setHeaders({ authorization: 'Bearer fixture', 'x-csrf-token': 'fixture' });
+	await setImmediate();
+	assert.equal(started, 1);
+});
+
+test('an expired grant during the final consent check releases the reservation', async () => {
+	const realNow = Date.now;
+	let now = realNow();
+	deadline = now + 100;
+	Date.now = () => now;
+	try {
+		beforeFinalConsentRead = () => { now += 101; };
+		assert.equal(await consume(), false);
+		assert.deepEqual(requestPaths, []);
+		assert.deepEqual(lastOutcome(), { kind: 'release' });
+		assert.equal(messages.at(-1)?.data.userId, user.user_id, 'a late release must identify the reserved row');
+	} finally {
+		Date.now = realNow;
+	}
+});
+
+test('a failed final consent read releases the reservation without posting', async () => {
+	beforeFinalConsentRead = () => { throw new Error('fixture storage read failed'); };
+	assert.equal(await consume(), false);
+	assert.deepEqual(requestPaths, []);
+	assert.deepEqual(lastOutcome(), { kind: 'release' });
 });
 
 test('a new safelist entry discards the waiting row before dispatch', async () => {

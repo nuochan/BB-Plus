@@ -8,6 +8,7 @@ import { checkQueueDatabase } from './queue-db-smoke.mjs';
 const extension = resolve('build');
 const manifest = JSON.parse(await readFile(join(extension, 'manifest.json'), 'utf8'));
 assert.equal(manifest.manifest_version, 3);
+assert.equal(manifest.incognito, 'not_allowed');
 const profile = await mkdtemp(join(tmpdir(), 'bb-plus-ci-'));
 let context;
 try {
@@ -26,7 +27,11 @@ try {
     const url = new URL(route.request().url());
     if (url.protocol === 'http:' || url.protocol === 'https:') {
       if (url.hostname === 'x.com') {
-        await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body>Fixture</body></html>' });
+        if (url.pathname === '/i/api/graphql/fixture/HomeTimeline') {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{}}' });
+        } else {
+          await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body>Fixture</body></html>' });
+        }
       } else {
         await route.abort();
       }
@@ -56,10 +61,10 @@ try {
   assert.equal(await page.evaluate(() => chrome.runtime.id), id);
   await page.evaluate(() => chrome.storage.sync.set({ suspendedBlockCollection: true, skipVerified: false }));
   const response = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
-  assert.deepEqual(response, { status: 'SUCCESS', result: { status: 'empty' } }, 'background messaging must work');
+  assert.equal(response.status, 'ERROR', 'the background refuses a claim before startup consent');
   assert.ok((await page.locator('body').innerText()).trim().length > 0, 'popup must render');
 
-  assert.equal(await page.evaluate(async () => (await chrome.storage.local.get({ canLoad: false })).canLoad), false);
+  assert.equal(await page.evaluate(async () => (await chrome.storage.local.get({ startupConsentVersion: 0 })).startupConsentVersion), 0);
   const origin = 'chrome-extension://' + id;
   await page.waitForFunction(() => document.querySelector('#blocked-user-queue-length').textContent === '0');
   await page.evaluate(() => chrome.storage.local.set({
@@ -91,6 +96,28 @@ try {
     });
     return stored === 1 && document.querySelector('#blocked-user-queue-length').textContent === '1';
   });
+  const initialXPage = await context.newPage();
+  const probeInterception = fixturePage => fixturePage.evaluate(async () => {
+    const clone = Response.prototype.clone;
+    let calls = 0;
+    Response.prototype.clone = function () { calls++; return clone.apply(this, arguments); };
+    try {
+      await fetch('/i/api/graphql/fixture/HomeTimeline');
+      return calls;
+    } finally {
+      Response.prototype.clone = clone;
+    }
+  });
+  await initialXPage.goto('https://x.com/');
+  assert.equal(await initialXPage.locator('#injected-blue-block-xhr').count(), 0, 'no interception before startup consent');
+  assert.equal(await probeInterception(initialXPage), 0, 'no page traffic cloned before startup consent');
+  await initialXPage.close();
+
+  const consentPage = await context.newPage();
+  await consentPage.goto(origin + '/src/pages/consent/index.html');
+  await consentPage.locator('#accept').click();
+  await page.waitForFunction(async () => (await chrome.storage.local.get('startupConsentVersion')).startupConsentVersion === 1);
+
   const migrated = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
   assert.equal(migrated.status, 'SUCCESS');
   if (migrated.result?.status !== 'claimed') {
@@ -134,12 +161,8 @@ try {
     });
     console.log('claim retry:', JSON.stringify(retried));
   }
-  assert.equal(migrated.result.status, 'claimed', 'the consumer must not claim a row before startup consent');
+  assert.equal(migrated.result.status, 'claimed', 'the worker can claim a migrated row after startup consent');
   assert.equal(migrated.result.user.user_id, '1003', 'the worker must see the row migrated by the queue page');
-  const beforeConsent = await page.evaluate(token => chrome.runtime.sendMessage({
-    action: 'begin_queued_action', data: { token },
-  }), migrated.result.token);
-  assert.deepEqual(beforeConsent, { status: 'SUCCESS', result: null }, 'dispatch requires startup consent');
   const removed = await page.evaluate(token => chrome.runtime.sendMessage({
     action: 'finish_queued_action', data: { token, outcome: { kind: 'discard' } },
   }), migrated.result.token);
@@ -148,15 +171,31 @@ try {
 
   const xPage = await context.newPage();
   await xPage.goto('https://x.com/');
-  await xPage.waitForLoadState('load');
-  assert.equal(await xPage.locator('#injected-blue-block-xhr').count(), 0, 'no interception before startup consent');
+  await xPage.locator('#injected-blue-block-xhr[data-active="true"]').waitFor({ state: 'attached' });
+  await xPage.waitForFunction(() => !window.fetch.toString().includes('[native code]'));
+  assert.equal(await probeInterception(xPage), 1, 'the enabled hook clones the matched response');
 
-  const consentPage = await context.newPage();
-  await consentPage.goto(origin + '/src/pages/consent/index.html');
-  await consentPage.locator('#accept').click();
-  await page.waitForFunction(async () => (await chrome.storage.local.get({ canLoad: false })).canLoad === true);
-  await xPage.reload();
-  await xPage.locator('#injected-blue-block-xhr').waitFor({ state: 'attached' });
+  const privacyPage = await context.newPage();
+  await privacyPage.goto(origin + '/src/pages/consent/index.html');
+  await privacyPage.locator('#withdraw').click();
+  await xPage.locator('#injected-blue-block-xhr[data-active="false"]').waitFor({ state: 'attached' });
+  assert.equal(await probeInterception(xPage), 0, 'the hook stops cloning traffic after withdrawal');
+  const withdrawn = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
+  assert.equal(withdrawn.status, 'ERROR', 'withdrawal pauses the queue');
+  await privacyPage.locator('#accept').click();
+  await xPage.locator('#injected-blue-block-xhr[data-active="true"]').waitFor({ state: 'attached' });
+  assert.equal(await probeInterception(xPage), 1, 'the existing hook resumes after renewed acceptance');
+  const leaseKey = 'QueueConsumerCriticalPoint';
+  assert.equal(await page.evaluate(async key => (await chrome.storage.local.get(key))[key] ?? null, leaseKey), null,
+    'an accepted X tab without headers does not take the consumer lease');
+  const readyTab = await context.newPage();
+  await readyTab.goto('https://x.com/');
+  await readyTab.waitForFunction(() => !window.fetch.toString().includes('[native code]'));
+  await readyTab.evaluate(() => fetch('/i/api/graphql/fixture/HomeTimeline', {
+    headers: { authorization: 'Bearer fixture', 'x-csrf-token': 'fixture_csrf' },
+  }));
+  await page.waitForFunction(async key => Boolean((await chrome.storage.local.get(key))[key]), leaseKey);
+  await readyTab.close();
   await xPage.close();
 
   const uncertain = {

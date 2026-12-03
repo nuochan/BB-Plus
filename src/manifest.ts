@@ -4,9 +4,10 @@ export default defineManifest({
 	name: 'BB-Plus',
 	short_name: 'BB-Plus',
 	description: 'Mutes or blocks paid blue-check accounts on X. Local-only, reversible, open source.',
-	version: '0.5.0',
+	version: '0.5.1',
 	homepage_url: 'https://github.com/nuochan/BB-Plus',
 	manifest_version: 3,
+	incognito: 'not_allowed',
 	icons: {
 		'16': 'icon/icon-16.png',
 		'32': 'icon/icon-32.png',
@@ -35,7 +36,7 @@ export default defineManifest({
 			run_at: 'document_start',
 		},
 	],
-	permissions: ['storage', 'unlimitedStorage'],
+	permissions: ['storage', 'unlimitedStorage', 'alarms'],
 	web_accessible_resources: [
 		{
 			resources: [

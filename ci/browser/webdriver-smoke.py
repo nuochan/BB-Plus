@@ -96,6 +96,7 @@ def async_call(driver, source, *args):
 
 def smoke(driver, origin, manifest, extension_id, firefox=False):
     wait = WebDriverWait(driver, 30)
+    assert manifest["incognito"] == "not_allowed", "the package must disable private-window access"
     popup = manifest["browser_action" if firefox else "action"]["default_popup"]
     open_page(driver, origin + "/" + popup, firefox)
     assert driver.execute_script("return (globalThis.browser || chrome).runtime.id") == extension_id
@@ -109,6 +110,16 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     # path with a synthetic account. No X pages are open, so nothing is sent to X.
     claim = "return await api.runtime.sendMessage({action: 'claim_user_from_queue'});"
     empty = {"status": "SUCCESS", "result": {"status": "empty"}}
+    assert async_call(driver, claim)["status"] == "ERROR", "claim requires startup consent"
+
+    popup_handle = driver.current_window_handle
+    if not firefox:
+        driver.switch_to.new_window("tab")
+    open_page(driver, origin + "/src/pages/consent/index.html", firefox)
+    assert wait.until(EC.visibility_of_element_located((By.ID, "refuse")))
+    wait.until(EC.element_to_be_clickable((By.ID, "accept"))).click()
+    driver.switch_to.window(popup_handle)
+    wait.until(lambda d: async_call(d, "return (await api.storage.local.get('startupConsentVersion')).startupConsentVersion;") == 1)
     assert async_call(driver, claim) == empty
     fixture = {
         "user_id": "999999999999999999",
@@ -131,8 +142,9 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     assert async_call(driver, claim) == empty
 
     open_page(driver, origin + "/src/pages/consent/index.html", firefox)
-    assert wait.until(EC.visibility_of_element_located((By.ID, "accept")))
-    assert wait.until(EC.visibility_of_element_located((By.ID, "refuse")))
+    wait.until(EC.element_to_be_clickable((By.ID, "withdraw"))).click()
+    assert wait.until(EC.element_to_be_clickable((By.ID, "accept")))
+    assert async_call(driver, claim)["status"] == "ERROR", "withdrawal must pause the queue"
 
     open_page(driver, origin + "/src/pages/integrations/index.html", firefox)
     wait.until(EC.visibility_of_element_located((By.ID, "integrations-warning")))

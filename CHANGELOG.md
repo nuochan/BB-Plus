@@ -9,6 +9,12 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.5.1 [2026.12.03]
+
+-   fix: gate X processing and the legacy list behind the current disclosure, support withdrawal, and disable private-window access
+-   feat: clear History on demand and expire records after 30 days
+-   fix: keep X request credentials in tab memory and limit the account data sent to integrations
+
 # v0.5.0 [2026.12.03]
 
 -   fix: start the queue consumer only after startup consent, so a queue wake cannot claim a row before the disclosure page is accepted

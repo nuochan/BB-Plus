@@ -54,12 +54,15 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       ];
       let failCleanup = false;
       let cleanupAttempts = 0;
+      let startupConsentVersion = 0;
+      let legacyHistoryEvent = null;
       globalThis.queueTestExtensionApi = {
         runtime: {},
         storage: {
           sync: { get: async options => options },
           local: {
-            get: async () => ({ BlockQueue: legacyQueue }),
+            get: async defaults => ({ ...defaults, BlockQueue: legacyQueue, startupConsentVersion, MultiTabEvent: legacyHistoryEvent }),
+            remove: async key => { if (key === 'MultiTabEvent') legacyHistoryEvent = null; },
             set: async items => {
               if (!Object.hasOwn(items, 'BlockQueue')) return;
               cleanupAttempts++;
@@ -117,6 +120,12 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       };
       let legacyVerification;
       try {
+        const beforeConsent = await Promise.all([
+          settle(db.PopulateVerifiedDb()),
+          settle(db.CheckDbIsUserLegacyVerified('1001', 'legacy_one')),
+        ]);
+        const downloadsBeforeConsent = downloads;
+        startupConsentVersion = 1;
         const results = Promise.allSettled([
           db.PopulateVerifiedDb(),
           db.CheckDbIsUserLegacyVerified('1001', 'legacy_one'),
@@ -132,7 +141,7 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
         );
         const reopened = await importDb();
         const fromCache = await settle(reopened.CheckDbIsUserLegacyVerified('1002', 'legacy_two'));
-        legacyVerification = { resolved, fromCache, downloads };
+        legacyVerification = { beforeConsent, downloadsBeforeConsent, resolved, fromCache, downloads };
       } finally {
         globalThis.fetch = originalFetch;
       }
@@ -318,18 +327,52 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       } finally {
         Date.now = originalNow;
       }
+      // Date, numeric, and older ISO keys sort separately in IndexedDB.
+      const historyFixtureTime = Date.now();
+      const dayMs = 24 * 60 * 60 * 1000;
+      for (const [id, age, format] of [
+        ['5001', 31, 'date'], ['5002', 29, 'date'],
+        ['5003', 31, 'number'], ['5004', 29, 'number'],
+        ['5005', 31, 'iso'], ['5006', 29, 'iso'],
+      ]) {
+        const time = historyFixtureTime - age * dayMs;
+        await db.AddUserToHistory({
+          user_id: id, user: { name: 'Retention fixture', screen_name: 'retention_fixture' },
+          reason: 1, state: 0, time: format === 'number' ? time : format === 'iso' ? new Date(time).toISOString() : new Date(time),
+        });
+      }
+      legacyHistoryEvent = { type: 'UserBlockedEvent', user_id: '5001' };
+      await db.PruneHistory(historyFixtureTime);
+      const removedLegacyEvent = legacyHistoryEvent === null;
+      const retainedHistoryIds = (await db.WholeHistory()).map(row => row.user_id).filter(id => id.startsWith('500'));
+      await db.AddUserToQueue({
+        user_id: '5100', user: { name: 'Queue fixture', screen_name: 'queue_fixture' }, reason: 1,
+      });
+      const queueBeforeClear = await db.WholeQueue();
+      await db.ClearHistory();
+      const cleared = (await db.WholeHistory()).length === 0;
+      const queueAfterClear = await db.WholeQueue();
       const higherVersion = await openDb(3);
       higherVersion.close();
       const failedStart = await importDb();
       const openFailure = await settle(failedStart.ClaimUserFromQueue());
-      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, openFailure };
+      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, openFailure, retainedHistoryIds, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
     });
 
+    assert.equal(result.legacyVerification.downloadsBeforeConsent, 0, 'neither legacy entry point may fetch before acceptance');
+    assert.deepEqual(result.legacyVerification.beforeConsent, [
+      { value: undefined }, { error: 'Error', message: 'Startup disclosure acceptance is required' },
+    ]);
     assert.deepEqual(result.legacyVerification.resolved, [undefined, true, false, false],
       'concurrent cold lookups must wait for the snapshot and preserve the ID-and-handle check');
     assert.deepEqual(result.legacyVerification.fromCache, { value: true },
       'a fresh module must reopen the saved legacy snapshot');
     assert.equal(result.legacyVerification.downloads, 1, 'concurrent checks must share one download');
+    assert.deepEqual(result.retainedHistoryIds, ['5002', '5004', '5006'], 'expiry must keep recent Date, numeric, and ISO timestamps');
+    assert.equal(result.removedLegacyEvent, true, 'cleanup removes duplicate account details left by old notification code');
+    assert.equal(result.cleared, true, 'Clear History must remove the remaining records');
+    assert.ok(result.queueBeforeClear.some(account => account.user_id === '5100'));
+    assert.deepEqual(result.queueAfterClear, result.queueBeforeClear, 'clearing History must preserve the Queue');
     assert.equal(result.abort.error, 'AbortError', 'migration must reject an aborted transaction');
     assert.deepEqual(result.afterAbort, [2, 0, 0], 'abort must preserve the source and roll back all writes');
     assert.equal(result.cleanupFailure.message, 'fixture storage write failed');

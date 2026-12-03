@@ -7,7 +7,7 @@ import test from 'node:test';
 // startup and the side effect at the rule engine boundary.
 const users: BlueBlockerUser[] = [];
 const headers: unknown[] = [];
-let canLoad = true;
+let startupConsentVersion = 1;
 let skipFollowingQrts = false;
 Object.assign(globalThis, {
 	document: new EventTarget(),
@@ -16,7 +16,7 @@ Object.assign(globalThis, {
 		runtime: {},
 		storage: {
 			local: {
-				get: async () => ({ canLoad }),
+				get: async () => ({ startupConsentVersion, canLoad: true }),
 				set: async (items: unknown) => assert.fail(JSON.stringify(items)),
 			},
 			sync: { get: async (defaults: Config) => ({ ...defaults, skipFollowingQrts }) },
@@ -35,6 +35,7 @@ const hooks = registerHooks({
 					encodeURIComponent(
 						'export const BlockBlueVerified = async user => globalThis.recordTimelineUser(user);' +
 							'export const SetHeaders = async headers => globalThis.recordTimelineHeaders(headers);' +
+							'export const clearActionHeaders = () => {};' +
 							'export const UnblockCache = new Set();',
 					),
 				shortCircuit: true,
@@ -318,13 +319,13 @@ test('passes ordinary repost targets and tweet annotations to the rule engine', 
 });
 
 test('consent gates all timeline parser routes and header handling', async () => {
-	canLoad = false;
+	startupConsentVersion = 0;
 	try {
 		const body = { moved: { user_results: { result: result('raw') } } };
 		assert.deepEqual(await receive('HomeTimeline', body), []);
 		assert.deepEqual(await receive('RenamedUserTimeline', body), []);
 		assert.equal(headers.length, 0);
 	} finally {
-		canLoad = true;
+		startupConsentVersion = 1;
 	}
 });

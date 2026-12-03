@@ -1,4 +1,5 @@
 import { api, DefaultOptions } from '../constants';
+import { hasStartupConsent, StartupConsentDefaults } from '../models/startup_consent';
 
 // https://github.com/crxjs/vite-plugin/issues/576
 // @ts-ignore
@@ -7,11 +8,13 @@ import inject from '/src/injected/inject?script&module';
 // Do not install page-world interception or process X data until the user has
 // accepted BB-Plus's startup consent. This also gates the statically registered
 // content script in Chromium, where Firefox's dynamic registration API is absent.
-async function initializeAfterConsent() {
-	const { canLoad } = await api.storage.local.get({ canLoad: false });
-	if (canLoad !== true) {
+let interception: HTMLScriptElement | undefined;
+function applyStartupConsent(allowed: boolean) {
+	if (interception) {
+		interception.dataset.active = String(allowed);
 		return;
-		}
+	}
+	if (!allowed) return;
 
 	// The content script now runs at document_start, so <head> and <body> may not
 	// exist yet. Use the document element as the injection host, then wait for the
@@ -20,7 +23,9 @@ async function initializeAfterConsent() {
 	const script = document.createElement('script');
 	script.src = api.runtime.getURL(inject);
 	script.id = 'injected-blue-block-xhr';
-	script.type = 'text/javascript';
+	script.type = 'module';
+	script.dataset.active = 'true';
+	interception = script;
 	documentRoot.prepend(script);
 
 	const link = document.createElement('link');
@@ -69,6 +74,14 @@ async function initializeAfterConsent() {
 	});
 }
 
-initializeAfterConsent().catch(error => {
+api.storage.local.onChanged.addListener(items => {
+	if (items.startupConsentVersion) {
+		applyStartupConsent(hasStartupConsent({ startupConsentVersion: items.startupConsentVersion.newValue }));
+	}
+});
+
+api.storage.local.get(StartupConsentDefaults).then(items => {
+	applyStartupConsent(hasStartupConsent(items));
+}).catch(error => {
 	console.error('[BB-Plus] failed to initialize after consent check', error);
 });

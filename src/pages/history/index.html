@@ -16,10 +16,12 @@
 				handled <span name="blocked-users-count"></span> accounts so far!
 			</p>
 			<p id="detailed-counts" class="subtitle"></p>
+			<p>History entries expire after 30 days.</p>
+			<button id="clear-history" type="button" disabled>Clear History</button>
+			<p id="history-status" role="status"></p>
 			<p id="reset-counter">
-				it looks like the block counter may have gotten desynced.<button>click here</button
-				>to reset the counter to <span name="blocked-users-count"></span> (currently
-				<span id="block-counter-current-value"></span>)
+				The toolbar count is <span id="block-counter-current-value"></span>.
+				<button>Match History count</button> sets it to <span name="blocked-users-count"></span>.
 			</p>
 			<div id="block-history" class="toasts">loading...</div>
 		</main>
