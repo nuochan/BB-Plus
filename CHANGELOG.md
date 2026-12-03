@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.3.2 [2026.12.02]
+
+-   update: improve the layout of MXGA lists and the third-party integration warning
+
 # v0.3.1 [2026.12.02]
 
 -   fix: process reply modules after the first usable timeline entry
