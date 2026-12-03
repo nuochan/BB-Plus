@@ -13,202 +13,138 @@ import { commafy, QueueId } from '../utilities';
 import { DefaultPacing } from '../models/pacing';
 
 const expectedVerifiedUsersCount = 407520;
-let legacyDb: IDBDatabase;
-// used so we don't load the db twice
-let legacyDbLoaded: boolean = false;
+const legacyDbName = 'legacy-verified-users';
+const legacyDbStore = 'verified_users';
+const legacyDbVersion = 1;
+const legacyCsvHeader = 'Twitter ID, Screen name, Followers';
 
 interface LegacyVerifiedUser {
 	user_id: string;
 	handle: string;
 }
 
-const legacyDbName = 'legacy-verified-users';
-const legacyDbStore = 'verified_users';
-const legacyDbVersion = 1;
+let legacyDbReady: Promise<IDBDatabase> | undefined;
 
-// populates local storage with legacy verified users for the purpose of avoiding legacy verified
-export async function PopulateVerifiedDb() {
-	const opts = await api.storage.sync.get({ skipVerified: true });
-	if (!opts.skipVerified) {
-		console.log(logstr, 'skip verified false, not populating legacyDb', opts);
+function OpenLegacyDb(): Promise<IDBDatabase> {
+	return new Promise((resolve, reject) => {
+		const request = indexedDB.open(legacyDbName, legacyDbVersion);
+		let blocked = false;
+		request.onerror = () => reject(request.error ?? new Error('Unable to open the legacy verified database'));
+		request.onblocked = () => {
+			blocked = true;
+			reject(new Error('The legacy verified database upgrade is blocked'));
+		};
+		request.onupgradeneeded = () => {
+			if (!request.result.objectStoreNames.contains(legacyDbStore)) {
+				request.result.createObjectStore(legacyDbStore, { keyPath: 'user_id' });
+			}
+		};
+		request.onsuccess = () => {
+			if (blocked) {
+				request.result.close();
+				return;
+			}
+			resolve(request.result);
+		};
+	});
+}
+
+function reportLegacyDbStatus(message: string, type = MessageEvent): void {
+	const log = type === ErrorEvent ? console.error : console.log;
+	log(logstr, message);
+	void api.storage.local.set({ [EventKey]: { type, message } }).catch(error => {
+		console.error(logstr, 'could not report the legacy verified database status', error);
+	});
+}
+
+async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
+	const count = await new Promise<number>((resolve, reject) => {
+		const request = database.transaction(legacyDbStore).objectStore(legacyDbStore).count();
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error ?? new Error('Unable to count legacy verified users'));
+	});
+	if (count === expectedVerifiedUsersCount) {
+		console.log(logstr, 'loaded', count, 'legacy verified users');
 		return;
 	}
 
-	const DBOpenRequest = indexedDB.open(legacyDbName, legacyDbVersion);
+	reportLegacyDbStatus('Downloading the legacy verified users database. This may take a few minutes.');
+	const response = await fetch(LegacyVerifiedUrl);
+	if (!response.ok) {
+		throw new Error(`Legacy verified user list returned HTTP ${response.status}`);
+	}
+	const [header, ...rows] = (await response.text()).split(/\r?\n/);
+	if (header !== legacyCsvHeader || rows.length !== expectedVerifiedUsersCount) {
+		throw new Error('The legacy verified user list did not match the pinned snapshot format and row count');
+	}
 
-	DBOpenRequest.onerror = DBOpenRequest.onblocked = () => {
-		console.error(logstr, 'failed to open legacy verified user database:', DBOpenRequest);
-	};
-
-	DBOpenRequest.onupgradeneeded = e => {
-		console.debug(logstr, 'legacy db onupgradeneeded:', e);
-		legacyDb = DBOpenRequest.result;
-		if (legacyDb.objectStoreNames.contains(legacyDbStore)) {
-			return;
-		}
-
-		legacyDb.createObjectStore(legacyDbStore, { keyPath: 'user_id' });
-		console.log(logstr, 'created legacy database.');
-	};
-
-	DBOpenRequest.onsuccess = async () => {
-		console.debug(logstr, 'successfully connected to legacy db');
-		legacyDb = DBOpenRequest.result;
-
-		if (legacyDbLoaded) {
-			// this function only runs if skipVerified is true. this is here so that if there
-			// was a failure elsewhere that we're recovering from, we re-enable the option
-			api.storage.sync.set({ skipVerified: true });
-			return;
-		}
-		console.debug(logstr, 'checking verified user database.');
-
+	await new Promise<void>((resolve, reject) => {
+		const transaction = database.transaction(legacyDbStore, 'readwrite');
+		transaction.oncomplete = () => resolve();
+		transaction.onabort = () => reject(transaction.error ?? new Error('Legacy verified import was interrupted'));
+		const store = transaction.objectStore(legacyDbStore);
+		store.clear();
 		try {
-			await new Promise<void>((resolve, reject) => {
-				const transaction = legacyDb.transaction([legacyDbStore], 'readwrite');
-				const store = transaction.objectStore(legacyDbStore);
-				const req = store.count();
-
-				req.onerror = reject;
-				req.onsuccess = () => {
-					const count = req.result as number;
-					if (count !== expectedVerifiedUsersCount) {
-						reject(
-							`legacy verified users database (${commafy(
-								count,
-							)}) did not contain the expected number of users (${commafy(
-								expectedVerifiedUsersCount,
-							)})`,
-						);
-					} else {
-						console.log(logstr, 'loaded', count, 'legacy verified users');
-						resolve();
-					}
-				};
-			});
-		} catch (_e) {
-			// const e = _e as Error;
-			await new Promise<void>((resolve, reject) => {
-				const transaction = legacyDb.transaction([legacyDbStore], 'readwrite');
-				const store = transaction.objectStore(legacyDbStore);
-				const req = store.clear();
-
-				req.onerror = reject;
-				req.onsuccess = () => {
-					console.debug(logstr, 'cleared existing legacyDb store.');
-					resolve();
-				};
-			});
-
-			(() => {
-				const message =
-					'downloading legacy verified users database, this may take a few minutes.';
-				api.storage.local.set({
-					[EventKey]: {
-						type: MessageEvent,
-						message,
-					},
-				});
-				console.log(logstr, message);
-			})();
-
-			let count: number = 0;
-			const body = await fetch(LegacyVerifiedUrl).then(r => r.text());
-
-			let intact: boolean = false;
-			const transaction = legacyDb.transaction([legacyDbStore], 'readwrite');
-			const store = transaction.objectStore(legacyDbStore);
-
-			for (const line of body.split('\n')) {
-				if (line === 'Twitter ID, Screen name, Followers') {
-					console.debug(logstr, 'response csv good!');
-					intact = true;
-					continue;
-				} else if (!intact) {
-					const message =
-						'legacy verified users database was mangled or otherwise unable to be parsed';
-					console.error(logstr, message);
-					api.storage.local.set({
-						[EventKey]: {
-							type: ErrorEvent,
-							message,
-						},
-					});
-					throw new Error(message);
+			for (const row of rows) {
+				const [user_id, handle] = row.split(',');
+				if (!/^\d+$/.test(user_id) || !handle) {
+					throw new Error('The legacy verified user list contains an invalid account row');
 				}
-
-				await new Promise<void>((resolve, reject) => {
-					const [user_id, handle, _] = line.split(',');
-					const item: LegacyVerifiedUser = { user_id, handle };
-					const req = store.add(item);
-
-					req.onerror = reject;
-					req.onsuccess = () => {
-						count++;
-						if (count % 1000 === 0) {
-							console.debug(logstr, 'stored 1,000 legacy verified users');
-						}
-						resolve();
-					};
-				});
+				store.add({ user_id, handle } satisfies LegacyVerifiedUser);
 			}
-
-			transaction.commit();
-			console.debug(
-				logstr,
-				'committed',
-				count,
-				'users to legacy verified legacyDb:',
-				transaction,
-			);
-
-			const message = `loaded ${commafy(count)} legacy verified users!`;
-			console.log(logstr, message);
-			api.storage.local.set({
-				[EventKey]: {
-					type: MessageEvent,
-					message,
-				},
-			});
-
-			if (count !== expectedVerifiedUsersCount) {
-				throw new Error(
-					`legacy verified users database (${commafy(
-						count,
-					)}) did not contain the expected number of users (${commafy(
-						expectedVerifiedUsersCount,
-					)})`,
-				);
-			}
+		} catch (error) {
+			transaction.abort();
+			reject(error);
 		}
-		api.storage.sync.set({ skipVerified: true });
-		legacyDbLoaded = true;
-	};
-
-	console.debug(logstr, 'opening legacy verified user database:', DBOpenRequest);
+	});
+	reportLegacyDbStatus(`Loaded ${commafy(rows.length)} legacy verified users.`);
 }
 
-export function CheckDbIsUserLegacyVerified(user_id: string, handle: string): Promise<boolean> {
-	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throws
-	return new Promise<boolean>((resolve, reject) => {
-		const transaction = legacyDb.transaction([legacyDbStore], 'readonly');
-		transaction.onabort = transaction.onerror = reject;
-		const store = transaction.objectStore(legacyDbStore);
-		const req = store.get(user_id);
-
-		req.onerror = reject;
-		req.onsuccess = () => {
-			const user = req.result as LegacyVerifiedUser;
-			resolve(user_id === user?.user_id && handle === user?.handle);
+function ConnectLegacyDb(): Promise<IDBDatabase> {
+	if (!legacyDbReady) {
+		const clearConnection = () => {
+			if (legacyDbReady === connection) {
+				legacyDbReady = undefined;
+			}
 		};
-	}).catch(e => {
-		// if the db has already been loaded, we can safely reconnect
-		if (legacyDbLoaded) {
-			return PopulateVerifiedDb().finally(() => {
-				throw e; // re-throw error
-			});
-		}
-		throw e; // re-throw error
+		const connection = OpenLegacyDb().then(async database => {
+			database.onclose = clearConnection;
+			database.onversionchange = () => {
+				database.close();
+				clearConnection();
+			};
+			try {
+				await EnsureLegacySnapshot(database);
+				return database;
+			} catch (error) {
+				database.close();
+				throw error;
+			}
+		}).catch(error => {
+			clearConnection();
+			reportLegacyDbStatus('The legacy verified user list is unavailable. Legacy verification checks are paused.', ErrorEvent);
+			throw error;
+		});
+		legacyDbReady = connection;
+	}
+	return legacyDbReady;
+}
+
+export async function PopulateVerifiedDb(): Promise<void> {
+	if ((await api.storage.sync.get({ skipVerified: true })).skipVerified) {
+		await ConnectLegacyDb();
+	}
+}
+
+export async function CheckDbIsUserLegacyVerified(user_id: string, handle: string): Promise<boolean> {
+	const database = await ConnectLegacyDb();
+	return new Promise<boolean>((resolve, reject) => {
+		const request = database.transaction(legacyDbStore).objectStore(legacyDbStore).get(user_id);
+		request.onerror = () => reject(request.error ?? new Error('Legacy verification lookup failed'));
+		request.onsuccess = () => {
+			const user = request.result as LegacyVerifiedUser | undefined;
+			resolve(user_id === user?.user_id && handle === user.handle);
+		};
 	});
 }
 

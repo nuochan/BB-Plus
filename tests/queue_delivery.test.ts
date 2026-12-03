@@ -5,6 +5,9 @@ import test from 'node:test';
 const user = { user_id: '9007199254740999', user: { name: 'Test account', screen_name: 'test_account' }, reason: 7 };
 let consume: () => Promise<boolean>;
 let claim: QueueClaim | Error;
+let onStorageChange: (changes: Record<string, { newValue: unknown }>) => void;
+let beforeClaimReply: () => void;
+let stopped: number;
 let deadline: number | null;
 let reply: Response | Error;
 let mute: boolean;
@@ -21,10 +24,11 @@ Object.assign(globalThis, {
 	setQueueCycle: (cycle: () => Promise<boolean>) => { consume = cycle; },
 	pauseFixture: (time: number) => { pauses.push(time); },
 	countFixture: () => { counter++; },
+	stopQueueFixture: () => { stopped++; },
 	chrome: {
 		storage: {
 			local: {
-				onChanged: { addListener() {} },
+				onChanged: { addListener(listener: typeof onStorageChange) { onStorageChange = listener; } },
 				get: async (defaults: object) => ({ ...defaults, canLoad: allowed, mxgaWhitelist: safelist, headers: {} }),
 				set: async () => undefined,
 			},
@@ -36,7 +40,9 @@ Object.assign(globalThis, {
 				switch (message.action) {
 					case 'claim_user_from_queue':
 						if (claim instanceof Error) throw claim;
-						return { status: 'SUCCESS', result: claim };
+						const currentClaim = claim;
+						beforeClaimReply();
+						return { status: 'SUCCESS', result: currentClaim };
 					case 'begin_queued_action':
 						return { status: 'SUCCESS', result: deadline };
 					case 'finish_queued_action':
@@ -62,7 +68,7 @@ const mocks: Record<string, string> = {
 		export class QueueConsumer {
 			constructor(storage, cycle) { globalThis.setQueueCycle(cycle); }
 			start() {}
-			stop() {}
+			stop() { globalThis.stopQueueFixture(); }
 			deferUntil(time) { globalThis.pauseFixture(time); }
 			cooldownUntil() { return Date.now() + 120000; }
 		}`,
@@ -99,6 +105,8 @@ try {
 
 test.beforeEach(() => {
 	claim = { status: 'claimed', token: 'fixture-token', user };
+	beforeClaimReply = () => {};
+	stopped = 0;
 	deadline = Date.now() + 5_000;
 	reply = Response.json({ id_str: user.user_id });
 	mute = true;
@@ -139,6 +147,26 @@ test('a transient claim error allows the next cycle to succeed', async () => {
 	assert.equal(await consume(), false);
 	assert.deepEqual(requestPaths, []);
 	claim = recovered;
+	assert.equal(await consume(), true);
+	assert.equal(counter, 1);
+});
+
+test('an idle queue stops after an empty claim with no new entries', async () => {
+	claim = { status: 'empty' };
+	assert.equal(await consume(), false);
+	assert.equal(stopped, 1);
+});
+
+test('an import notification received before an empty claim reply keeps the queue running', async () => {
+	const imported = claim;
+	claim = { status: 'empty' };
+	beforeClaimReply = () => {
+		claim = imported;
+		onStorageChange({ MultiTabEvent: { newValue: { type: 'QueueReadyEvent' } } });
+	};
+	assert.equal(await consume(), false);
+	assert.equal(stopped, 0);
+	beforeClaimReply = () => {};
 	assert.equal(await consume(), true);
 	assert.equal(counter, 1);
 });

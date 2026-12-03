@@ -9,6 +9,8 @@ import {
 	BeginQueueAction,
 	FinishQueueAction,
 	AddToQueueAction,
+	EventKey,
+	QueueReadyEvent,
 	HistoryStateBlocked,
 } from './constants';
 
@@ -251,6 +253,14 @@ export async function QueuePush(user: BlockUser): Promise<void> {
 		},
 		'unable to push user to queue',
 	);
+}
+
+export async function notifyQueueReady(): Promise<void> {
+	try {
+		await api.storage.local.set({ [EventKey]: { type: QueueReadyEvent, time: Date.now() } });
+	} catch (error) {
+		console.error(logstr, 'could not notify open X tabs about queued accounts', error);
+	}
 }
 
 export function UsernameElement(userName: string, screenName: string): HTMLParagraphElement {

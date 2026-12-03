@@ -139,7 +139,7 @@ export const ErrorStatus: ErrorStatus = 'ERROR';
 export const EventKey = 'MultiTabEvent';
 export const ErrorEvent = 'ErrorEvent';
 export const MessageEvent = 'MessageEvent';
-export const QueueRetryEvent = 'QueueRetryEvent';
+export const QueueReadyEvent = 'QueueReadyEvent';
 
 export const IntegrationStateDisabled = 0;
 export const IntegrationStateReceiveOnly = 1;

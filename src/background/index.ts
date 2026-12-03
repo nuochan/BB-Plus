@@ -63,16 +63,18 @@ api.storage.sync.get(DefaultOptions).then(async items => {
 	if (items.skipVerified) {
 		await PopulateVerifiedDb();
 	}
-});
+}).catch(error => console.error(logstr, 'unable to initialize legacy verification', error));
 
 // populate verified db
-api.storage.sync.onChanged.addListener(async items => {
+api.storage.sync.onChanged.addListener(items => {
 	if (
 		items.hasOwnProperty('skipVerified') &&
 		items.skipVerified.oldValue === false &&
 		items.skipVerified.newValue === true
 	) {
-		await PopulateVerifiedDb();
+		void PopulateVerifiedDb().catch(error =>
+			console.error(logstr, 'unable to enable legacy verification', error),
+		);
 	}
 });
 

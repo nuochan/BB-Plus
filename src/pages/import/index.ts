@@ -16,6 +16,7 @@ import {
 import type { MxgaList } from '../../models/mxga';
 import { buildMxgaBackup } from '../../models/mxga_export';
 import type { BlockRecordLike } from '../../models/mxga_export';
+import { notifyQueueReady } from '../../utilities';
 import '../style.css';
 import './style.css';
 
@@ -210,6 +211,9 @@ queueButton.addEventListener('click', async () => {
 		setStatus(`queued ${queued} accounts, then stopped: ${(error as Error).message}`);
 	} finally {
 		queueButton.classList.remove('disabled');
+		if (queued > 0) {
+			await notifyQueueReady();
+		}
 	}
 });
 

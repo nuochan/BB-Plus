@@ -14,7 +14,7 @@ import {
 	ReasonPromoted,
 	HistoryStateBlocked,
 	HistoryStateGone,
-	QueueRetryEvent,
+	QueueReadyEvent,
 	SuccessStatus,
 	ReasonExternal,
 	IntegrationStateDisabled,
@@ -62,6 +62,7 @@ import { isCurrentIntegrationConsent } from './models/integration_consent';
 // Define constants that shouldn't be exported to the rest of the addon
 const blockCounter = new BlockCounter(api.storage.local);
 const blockCache: Set<string> = new Set();
+let queueChangedDuringClaim = false;
 export const UnblockCache: Set<string> = new Set();
 
 // MXGA whitelist imported by the user, kept in local storage because the sync
@@ -279,8 +280,8 @@ api.storage.local.onChanged.addListener(items => {
 	}
 	const e = items[EventKey].newValue;
 	if (!e) return;
-	if (e.type === QueueRetryEvent) {
-		consumer.start();
+	if (e.type === QueueReadyEvent) {
+		wakeQueueConsumer();
 		return;
 	}
 	console.debug(logstr, 'received multi-tab event:', e);
@@ -371,6 +372,11 @@ api.storage.local.onChanged.addListener(items => {
 	});
 });
 
+function wakeQueueConsumer() {
+	queueChangedDuringClaim = true;
+	consumer.start();
+}
+
 function queueBlockUser(
 	user: BlueBlockerUser,
 	user_id: string,
@@ -396,7 +402,7 @@ function queueBlockUser(
 	}
 
 	QueuePush(blockUser)
-		.then(() => consumer.start()) // arrow func is required to maintain current context, passing the func shifts context and will result in an error
+		.then(wakeQueueConsumer)
 		.then(() => api.storage.sync.get(DefaultOptions))
 		.then(config => config as Config)
 		.then(config =>
@@ -420,6 +426,7 @@ async function checkBlockQueue(): Promise<boolean> {
 	}
 
 	let claim: QueueClaim;
+	queueChangedDuringClaim = false;
 	try {
 		claim = await QueueClaimNext();
 	} catch (error) {
@@ -427,7 +434,8 @@ async function checkBlockQueue(): Promise<boolean> {
 		return false;
 	}
 	if (claim.status === 'empty') {
-		consumer.stop();
+		// The queue may have changed after the worker observed it was empty.
+		if (!queueChangedDuringClaim) consumer.stop();
 		return false;
 	}
 	if (claim.status === 'waiting') {

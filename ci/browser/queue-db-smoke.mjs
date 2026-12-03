@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { build } from 'vite';
 
 export async function checkQueueDatabase(context, entry = 'src/background/db.ts') {
+  const entryPath = resolve(entry);
   const bundle = await build({
     configFile: false,
     logLevel: 'silent',
@@ -20,8 +21,15 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
           return 'export const resolveExtensionApi = () => globalThis.queueTestExtensionApi;';
         }
       },
+      transform(source, id) {
+        if (resolve(id) === entryPath) {
+          const count = /const expectedVerifiedUsersCount = \d+;/;
+          assert.match(source, count, 'the smoke fixture needs its own snapshot row count');
+          return source.replace(count, 'const expectedVerifiedUsersCount = 2;');
+        }
+      },
     }],
-    build: { write: false, lib: { entry: resolve(entry), formats: ['es'] } },
+    build: { write: false, lib: { entry: entryPath, formats: ['es'] } },
   });
   const code = bundle[0].output.find(part => part.type === 'chunk').code;
   const page = await context.newPage();
@@ -49,12 +57,14 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       globalThis.queueTestExtensionApi = {
         runtime: {},
         storage: {
+          sync: { get: async options => options },
           local: {
             get: async () => ({ BlockQueue: legacyQueue }),
-            set: async ({ BlockQueue }) => {
+            set: async items => {
+              if (!Object.hasOwn(items, 'BlockQueue')) return;
               cleanupAttempts++;
               if (failCleanup) throw new Error('fixture storage write failed');
-              legacyQueue = BlockQueue;
+              legacyQueue = items.BlockQueue;
             },
           },
         },
@@ -92,6 +102,40 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       };
 
       const db = await importDb();
+      const originalFetch = globalThis.fetch;
+      let downloads = 0;
+      let signalDownload;
+      let releaseDownload;
+      const downloadStarted = new Promise(resolve => { signalDownload = resolve; });
+      const allowResponse = new Promise(resolve => { releaseDownload = resolve; });
+      globalThis.fetch = async url => {
+        if (!String(url).endsWith('/legacy-verified.csv')) return originalFetch(url);
+        downloads++;
+        signalDownload();
+        await allowResponse;
+        return new Response('Twitter ID, Screen name, Followers\n1001,legacy_one,500\n1002,legacy_two,700');
+      };
+      let legacyVerification;
+      try {
+        const results = Promise.allSettled([
+          db.PopulateVerifiedDb(),
+          db.CheckDbIsUserLegacyVerified('1001', 'legacy_one'),
+          db.CheckDbIsUserLegacyVerified('1001', 'another_handle'),
+          db.CheckDbIsUserLegacyVerified('1003', 'absent_account'),
+        ]);
+        if ((await settle(downloadStarted)).timeout) {
+          throw new Error('The legacy snapshot download did not begin');
+        }
+        releaseDownload();
+        const resolved = (await results).map(result =>
+          result.status === 'fulfilled' ? result.value : String(result.reason),
+        );
+        const reopened = await importDb();
+        const fromCache = await settle(reopened.CheckDbIsUserLegacyVerified('1002', 'legacy_two'));
+        legacyVerification = { resolved, fromCache, downloads };
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
       const originalAdd = IDBObjectStore.prototype.add;
       IDBObjectStore.prototype.add = function (...args) {
         const request = originalAdd.apply(this, args);
@@ -278,9 +322,14 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       higherVersion.close();
       const failedStart = await importDb();
       const openFailure = await settle(failedStart.ClaimUserFromQueue());
-      return { abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, openFailure };
+      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, openFailure };
     });
 
+    assert.deepEqual(result.legacyVerification.resolved, [undefined, true, false, false],
+      'concurrent cold lookups must wait for the snapshot and preserve the ID-and-handle check');
+    assert.deepEqual(result.legacyVerification.fromCache, { value: true },
+      'a fresh module must reopen the saved legacy snapshot');
+    assert.equal(result.legacyVerification.downloads, 1, 'concurrent checks must share one download');
     assert.equal(result.abort.error, 'AbortError', 'migration must reject an aborted transaction');
     assert.deepEqual(result.afterAbort, [2, 0, 0], 'abort must preserve the source and roll back all writes');
     assert.equal(result.cleanupFailure.message, 'fixture storage write failed');

@@ -241,16 +241,17 @@ export function HandleInstructionsResponse(
 		if (!Array.isArray(instructions)) {
 			continue;
 		}
+		const seen = new WeakSet<object>();
+		let processed = 0;
 		for (const instruction of instructions) {
-			let processed = 0;
 			if (instruction?.type === 'TimelineAddEntries') {
-				processed = ProcessEntries(instruction.entries, config, fromBlue);
+				processed += ProcessEntries(instruction.entries, config, fromBlue, seen);
 			} else if (instruction?.type === 'TimelineAddToModule') {
-				processed = processModuleItems(instruction.moduleItems, config, fromBlue, new WeakSet());
+				processed += processModuleItems(instruction.moduleItems, config, fromBlue, seen);
 			}
-			if (processed > 0) {
-				return processed;
-			}
+		}
+		if (processed > 0) {
+			return processed;
 		}
 	}
 	return 0;

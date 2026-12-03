@@ -135,6 +135,35 @@ test('tries later named instructions after a malformed module', async () => {
 	assert.deepEqual(await receive('HomeTimeline', body), ['later']);
 });
 
+test('passes reply authors to the rule engine after processing the main post', async () => {
+	const body = {
+		data: {
+			threaded_conversation_with_injections_v2: {
+				instructions: [
+					addEntries(entry(tweetItem(tweetResult(result('post_author'))))),
+					{
+						type: 'TimelineAddToModule',
+						moduleItems: [129, 300].map(count => ({
+							item: {
+								itemContent: tweetItem(
+									tweetResult(
+										result(`reply_${count}`, {
+											is_blue_verified: true,
+											relationship_counts: { followers: count },
+										}),
+									),
+								),
+							},
+						})),
+					},
+				],
+			},
+		},
+	};
+
+	assert.deepEqual(await receive('TweetDetail', body), ['post_author', 'reply_129', 'reply_300']);
+});
+
 test('an unrecognized item type cannot enter the queue or suppress a later named instruction', async () => {
 	const unsupported = entry({ ...tweetItem(tweetResult(result('unexpected'))), itemType: 'TimelineOther' });
 	const body = home(addEntries(unsupported), addEntries(entry(userItem(result('later')))));

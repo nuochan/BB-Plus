@@ -1,5 +1,5 @@
-import { commafy, UsernameElement } from '../../utilities';
-import { api, EventKey, logstr, QueueRetryEvent } from '../../constants';
+import { commafy, notifyQueueReady, UsernameElement } from '../../utilities';
+import { api, logstr } from '../../constants';
 import { AddUserToQueue, RemoveUsersFromQueue, RetryHeldQueueUser, WholeQueue } from '../../background/db';
 import '../style.css';
 import './style.css';
@@ -68,7 +68,7 @@ async function loadQueue() {
 				if (!await RetryHeldQueueUser(user_id)) {
 					throw new Error('This queued action changed. Refresh the queue and review its status.');
 				}
-				await api.storage.local.set({ [EventKey]: { type: QueueRetryEvent, time: Date.now() } });
+				await notifyQueueReady();
 			});
 		}
 	}
@@ -153,7 +153,10 @@ document.addEventListener('DOMContentLoaded', () => {
 						}
 						resolve();
 					})
-						.then(() => {
+						.then(async () => {
+							if (loaded > 0) {
+								await notifyQueueReady();
+							}
 							console.log(
 								logstr,
 								'successfully loaded',

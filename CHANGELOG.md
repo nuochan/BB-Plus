@@ -9,6 +9,12 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.3.1 [2026.12.02]
+
+-   fix: process reply modules after the first usable timeline entry
+-   fix: wake idle queue consumers after imports and wait for the legacy verification snapshot
+-   update: display the commit version with four digits in the popup
+
 # v0.3.0 [2026.12.02]
 
 -   fix: extract TimelineUser accounts and fall back when a timeline yields no usable users
