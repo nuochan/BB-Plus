@@ -33,34 +33,6 @@ export const DefaultOptions: Config = {
 	blockForGrok: false,
 	silentMode: false,
 };
-export const Headers = [
-	// set by function:
-	// "content-type",
-	// "content-length",
-	// "x-csrf-token",  // this is a special one with special logic
-	// set by fetch:
-	// "host",
-	// "origin",
-	// "referer",
-	// "connection",
-	// "keep-alive",
-	// loaded from requests:
-	'accept',
-	'accept-encoding',
-	'accept-language',
-	'authorization',
-	'sec-ch-ua',
-	'sec-ch-ua-mobile',
-	'sec-ch-ua-platform',
-	'sec-fetch-dest',
-	'sec-fetch-mode',
-	'sec-fetch-site',
-	'user-agent',
-	'x-client-uuid',
-	'x-twitter-active-user',
-	'x-twitter-auth-type',
-	'x-twitter-client-language',
-];
 export const [HistoryStateBlocked, HistoryStateUnblocked, HistoryStateGone] = [0, 1, 2];
 export const ReasonExternal: number = -1;
 export const ReasonBlueVerified: number = 0;
@@ -122,7 +94,7 @@ export const [
 	BeginQueueAction,
 	FinishQueueAction,
 	ConsentGranted,
-	OpenConsentPage,
+	ConsentWithdrawn,
 ] = [
 	'is_verified',
 	'add_user_to_history',
@@ -131,8 +103,8 @@ export const [
 	'claim_user_from_queue',
 	'begin_queued_action',
 	'finish_queued_action',
-	"consent_granted",
-	"pop_consent",
+	'consent_granted',
+	'consent_withdrawn',
 ];
 export const SuccessStatus: SuccessStatus = 'SUCCESS';
 export const ErrorStatus: ErrorStatus = 'ERROR';

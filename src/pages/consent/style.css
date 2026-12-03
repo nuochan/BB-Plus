@@ -4,7 +4,7 @@ p {
 }
 
 .center {
-    min-width: 50ch;
+    min-width: 0;
     max-width: 120ch;
     padding: 25px;
 }
@@ -15,12 +15,12 @@ img {
 }
 
 .bullet-list {
+    box-sizing: border-box;
     width: fit-content;
-    display: block;
-    margin-left: calc(50% - 21ch);
-    & p {
-        text-align: left;
-    }
+    max-width: 100%;
+    margin: 0 auto;
+    padding-inline-start: 1.25em;
+    text-align: start;
 }
 
 button, button:active, button:focus {
@@ -36,8 +36,7 @@ button, button:active, button:focus {
 }
 
 .main {
-    height: 100vh;
-    width: 100vw;
+    min-height: 100vh;
     padding: 0;
     display: flex;
     align-items: center;

@@ -1,4 +1,5 @@
 import { isCurrentIntegrationConsent } from '../models/integration_consent';
+import { hasStartupConsent, StartupConsentDefaults, StartupConsentVersion } from '../models/startup_consent';
 import {
 	api,
 	logstr,
@@ -17,18 +18,18 @@ import {
 	IntegrationStateDisabled,
 	IntegrationStateReceiveOnly,
 	ConsentGranted,
-	OpenConsentPage,
+	ConsentWithdrawn,
 } from '../constants';
 import { abbreviate, RefId } from '../utilities';
 import {
 	AddUserToHistory,
 	AddUserToQueue,
 	CheckDbIsUserLegacyVerified,
-	ConnectDb,
 	ClaimUserFromQueue,
 	BeginQueuedAction,
 	FinishQueuedAction,
 	PopulateVerifiedDb,
+	PruneHistory,
 	RemoveUserFromHistory,
 } from './db';
 
@@ -78,46 +79,53 @@ api.storage.sync.onChanged.addListener(items => {
 	}
 });
 
-ConnectDb().catch(error => console.error(logstr, 'unable to initialize the database', error));
+const historyCleanupAlarm = 'history-cleanup';
+function expireHistory() {
+	void PruneHistory().catch(() => console.error(logstr, 'unable to remove expired History records'));
+}
+
+api.alarms?.onAlarm.addListener(alarm => {
+	if (alarm.name === historyCleanupAlarm) expireHistory();
+});
+api.alarms?.get(historyCleanupAlarm).then(async alarm => {
+	if (!alarm) await api.alarms?.create(historyCleanupAlarm, { periodInMinutes: 24 * 60 });
+}).catch(() => console.error(logstr, 'unable to schedule History cleanup'));
+expireHistory();
+void api.storage.local.remove('headers').catch(() => console.error(logstr, 'unable to clear legacy request headers'));
 
 // Firefox MV2 requires dynamic registration; Chromium uses the manifest.
-let registeredScript: { unregister(): Promise<void> } | undefined;
-// @ts-ignore CRXJS script entry
-import consent from '../content/consent?script';
+// Both load the same content entry, whose interception is gated by consent.
 // @ts-ignore CRXJS script entry
 import content from '../content/index?script';
 
 const consentPageUrl = api.runtime.getURL('src/pages/consent/index.html');
-let registration = Promise.resolve();
-function refreshContentScript(): Promise<void> {
+let registration: Promise<void> | undefined;
+function registerContentScript(): Promise<void> {
 	if (!api.contentScripts?.register) return Promise.resolve();
-	registration = registration.catch(() => undefined).then(async () => {
-		const { canLoad } = await api.storage.local.get({ canLoad: false });
-		if (registeredScript) {
-			await registeredScript.unregister();
-			registeredScript = undefined;
-		}
-		registeredScript = await api.contentScripts!.register({
-			matches: ['*://*.twitter.com/*', '*://twitter.com/*', '*://*.x.com/*', '*://x.com/*'],
-			js: [{ file: new URL(api.runtime.getURL(canLoad === true ? content : consent)).pathname }],
-			runAt: 'document_start',
-		});
+	registration ??= api.contentScripts.register({
+		matches: ['*://*.twitter.com/*', '*://twitter.com/*', '*://*.x.com/*', '*://x.com/*'],
+		js: [{ file: new URL(api.runtime.getURL(content)).pathname }],
+		runAt: 'document_start',
+	}).then(() => undefined, error => {
+		registration = undefined;
+		throw error;
 	});
 	return registration;
 }
 
 api.runtime.onStartup.addListener(() => {
-	void refreshContentScript().catch(() => console.error(logstr, 'content script registration failed'));
+	void registerContentScript().catch(() => console.error(logstr, 'content script registration failed'));
+	expireHistory();
 });
 
 api.runtime.onInstalled.addListener(async ({ reason }) => {
 	try {
-		const { canLoad } = await api.storage.local.get({ canLoad: false });
-		if (reason === 'install' || canLoad !== true) {
-			await api.storage.local.set({ canLoad: false, headers: {} });
+		const consent = await api.storage.local.get(StartupConsentDefaults);
+		if (reason === 'install' || !hasStartupConsent(consent)) {
+			await api.storage.local.set({ ...StartupConsentDefaults, canLoad: false });
 			await api.tabs.create({ url: consentPageUrl });
 		}
-		await refreshContentScript();
+		await registerContentScript();
 	} catch {
 		console.error(logstr, 'extension initialization failed');
 	}
@@ -144,30 +152,34 @@ api.runtime.onMessage.addListener((m, s, r) => {
 					break;
 
 				case AddToHistoryAction:
+					await requireStartupConsent();
 					const historyMessage = message.data as BlockedUser;
 					await AddUserToHistory(historyMessage);
 					response = { status: SuccessStatus, result: null } as SuccessResponse;
 					break;
 
 				case RemoveFromHistoryAction:
+					// A successful undo can finish after the user withdraws consent.
 					const removeMessage = message.data as { user_id: string };
 					await RemoveUserFromHistory(removeMessage.user_id);
 					response = { status: SuccessStatus, result: null } as SuccessResponse;
 					break;
 
 				case AddToQueueAction:
+					await requireStartupConsent();
 					const addToQueueMessage = message.data as BlockUser;
 					await AddUserToQueue(addToQueueMessage);
 					response = { status: SuccessStatus, result: null } as SuccessResponse;
 					break;
 
 				case ClaimFromQueueAction:
+					await requireStartupConsent();
 					response = { status: SuccessStatus, result: await ClaimUserFromQueue() };
 					break;
 
 				case BeginQueueAction: {
-					const { canLoad } = await api.storage.local.get({ canLoad: false });
-					const started = canLoad === true ? await BeginQueuedAction(message.data.token) : null;
+					const consent = await api.storage.local.get(StartupConsentDefaults);
+					const started = hasStartupConsent(consent) ? await BeginQueuedAction(message.data.token) : null;
 					response = { status: SuccessStatus, result: started };
 					break;
 				}
@@ -179,22 +191,11 @@ api.runtime.onMessage.addListener((m, s, r) => {
 				}
 
 				case ConsentGranted:
+				case ConsentWithdrawn:
 					if (sender.id !== api.runtime.id || sender.url !== consentPageUrl) {
-						throw new Error('consent must be granted from the disclosure page');
+						throw new Error('startup consent must be changed from the disclosure page');
 					}
-					await api.storage.local.set({ canLoad: true });
-					try {
-						await refreshContentScript();
-					} catch (error) {
-						await api.storage.local.set({ canLoad: false });
-						throw error;
-					}
-					response = {status: SuccessStatus} as SuccessResponse;
-					break;
-
-				case OpenConsentPage:
-					const url = api.runtime.getURL('src/pages/consent/index.html');
-					api.tabs.create({url});
+					await updateStartupConsent(message.action === ConsentGranted);
 					response = {status: SuccessStatus} as SuccessResponse;
 					break;
 
@@ -221,6 +222,26 @@ api.runtime.onMessage.addListener((m, s, r) => {
 	})(m, s).finally(() => r(response));
 	return true;
 });
+
+async function requireStartupConsent() {
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
+		throw new Error('Startup disclosure acceptance is required');
+	}
+}
+
+let consentTransition = Promise.resolve();
+function updateStartupConsent(granted: boolean): Promise<void> {
+	consentTransition = consentTransition.catch(() => undefined).then(async () => {
+		if (granted) {
+			await registerContentScript();
+			await api.storage.local.set({ startupConsentVersion: StartupConsentVersion });
+			void PopulateVerifiedDb().catch(() => console.error(logstr, 'unable to enable legacy verification'));
+		} else {
+			await api.storage.local.set({ ...StartupConsentDefaults, canLoad: false });
+		}
+	});
+	return consentTransition;
+}
 
 function isValidUserId(value: unknown): value is string {
 	return typeof value === 'string' && /^\d{1,25}$/.test(value);
@@ -264,12 +285,12 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 		const refid = RefId();
 		console.debug(logstr, refid, 'external message received', sender.id);
 		try {
-		const storedIntegrationState = await api.storage.local.get({ integrations: {}, integrationConsent: null, canLoad: false });
+	const storedIntegrationState = await api.storage.local.get({ integrations: {}, integrationConsent: null, ...StartupConsentDefaults });
 		const integrations = storedIntegrationState.integrations as {
 			[id: string]: Integration;
 		};
 		const senderId = sender.id ?? '';
-		if (!senderId || storedIntegrationState.canLoad !== true || !isCurrentIntegrationConsent(storedIntegrationState.integrationConsent)) {
+	if (!senderId || !hasStartupConsent(storedIntegrationState) || !isCurrentIntegrationConsent(storedIntegrationState.integrationConsent)) {
 			response = { status: ErrorStatus, message: 'integration consent required' } as ErrorResponse;
 			return;
 		}

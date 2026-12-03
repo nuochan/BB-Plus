@@ -198,7 +198,7 @@ interface BlockedUser {
 	reason: number;
 	external_reason?: string;
 	state: number;
-	time: Date;
+	time: Date | number | string;
 }
 
 interface Integration {

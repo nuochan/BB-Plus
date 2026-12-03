@@ -9,6 +9,33 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.6.0 [2026.12.03]
+
+-   fix: require acceptance of the current disclosure before X processing, support withdrawal, and disable private-window access
+-   feat: clear Block History on demand and automatically expire records after 30 days
+-   fix: keep captured request headers in the current X tab and send only the account fields required by supported integrations
+-   docs: update the privacy policy, Firefox data declarations and post-merge browser acceptance
+-   update: centre the consent disclosure list and display the commit version with two digits
+
+# v0.5.4 [2026.12.03]
+
+-   update: display the commit version with two digits in the popup
+-   docs: run manual browser acceptance on the published GitHub release packages
+
+# v0.5.3 [2026.12.03]
+
+-   fix: centre the consent disclosure list and keep its bullets aligned at narrow widths
+
+# v0.5.2 [2026.12.03]
+
+-   docs: describe the privacy controls and align the Firefox data declarations with the extension's data flows
+
+# v0.5.1 [2026.12.03]
+
+-   fix: gate X processing and the legacy list behind the current disclosure, support withdrawal, and disable private-window access
+-   feat: clear History on demand and expire records after 30 days
+-   fix: keep X request credentials in tab memory and limit the account data sent to integrations
+
 # v0.5.0 [2026.12.03]
 
 -   fix: start the queue consumer only after startup consent, so a queue wake cannot claim a row before the disclosure page is accepted

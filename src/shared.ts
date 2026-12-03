@@ -1,10 +1,10 @@
 import { BlockCounter } from './models/block_counter';
 import { QueueConsumer } from './models/queue_consumer';
+import { hasStartupConsent, StartupConsentDefaults, StartupConsentVersion } from './models/startup_consent';
 import {
 	api,
 	DefaultOptions,
 	logstr,
-	Headers,
 	ReasonBlueVerified,
 	ReasonBusinessVerified,
 	ReasonMap,
@@ -30,7 +30,6 @@ import {
 
 import {
 	commafy,
-	EscapeHtml,
 	FormatLegacyName,
 	IsUserLegacyVerified,
 	MakeToast,
@@ -54,7 +53,7 @@ import {
 	isBlockableVerifiedType,
 } from './utilities';
 
-import { isCurrentIntegrationConsent } from './models/integration_consent';
+import { integrationAccount, isCurrentIntegrationConsent } from './models/integration_consent';
 
 // TODO: tbh this file shouldn't even exist anymore and should be
 // split between content/startup.ts and utilities.ts
@@ -96,19 +95,44 @@ api.storage.local.onChanged.addListener(items => {
 	}
 });
 
-// Keep the CSRF fallback and filter both existing and incoming headers.
+const CsrfTokenRegex = /(?:^|;\s*)ct0=(\w+)(?:;|$)/;
+let actionSession: { headers: Record<string, string>; hasReadableCookie: boolean } | undefined;
+
+export function clearActionHeaders() {
+	if (!actionSession) return;
+	actionSession = undefined;
+	consumer.stop();
+}
+
+function getActionHeaders(): Record<string, string> | undefined {
+	if (!actionSession) return;
+	const cookieToken = CsrfTokenRegex.exec(document.cookie)?.[1];
+	if ((cookieToken || actionSession.hasReadableCookie) && cookieToken !== actionSession.headers['x-csrf-token']) {
+		clearActionHeaders();
+		return;
+	}
+	return actionSession.headers;
+}
+
+// Keep one complete set from this tab, so a partial result cannot combine
+// credentials from different sessions. The browser supplies the cookies.
 export async function SetHeaders(headers: { [k: string]: string }) {
-	const items = await api.storage.local.get({ headers: {}, canLoad: false });
-	if (items.canLoad !== true) return;
+	const items = await api.storage.local.get(StartupConsentDefaults);
+	if (!hasStartupConsent(items)) return;
+	const allowed = ['authorization', 'x-csrf-token', 'x-twitter-active-user', 'x-twitter-auth-type'];
 	const filtered: Record<string, string> = {};
-	for (const [header, value] of [...Object.entries(items.headers ?? {}), ...Object.entries(headers ?? {})]) {
+	for (const [header, value] of Object.entries(headers ?? {})) {
 		const normalized = header.toLowerCase();
-		if ((Headers.includes(normalized) || normalized === 'x-csrf-token') &&
-			typeof value === 'string' && value.length <= 8192) {
+		if (allowed.includes(normalized) && typeof value === 'string' && value.length <= 8192) {
 			filtered[normalized] = value;
 		}
 	}
-	await api.storage.local.set({ headers: filtered });
+	const cookieToken = CsrfTokenRegex.exec(document.cookie)?.[1];
+	const observedToken = filtered['x-csrf-token'];
+	if (!filtered.authorization || !observedToken || (cookieToken && observedToken !== cookieToken)) return;
+	const hadCurrentHeaders = Boolean(getActionHeaders());
+	actionSession = { headers: filtered, hasReadableCookie: Boolean(cookieToken) };
+	if (!hadCurrentHeaders) wakeQueueConsumer();
 }
 
 // Passing the method itself loses its `this` binding; every call then throws
@@ -125,7 +149,7 @@ async function unblockUser(
 	reason: number,
 	attempt: number = 1,
 ) {
-	if ((await api.storage.local.get({ canLoad: false })).canLoad !== true) return;
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) return;
 	UnblockCache.add(user_id);
 	api.storage.sync.get({ unblocked: {} }).then(items => {
 		items.unblocked[String(user_id)] = user.screen_name;
@@ -156,29 +180,19 @@ async function unblockUser(
 		}
 
 		api.storage.local
-			.get({ headers: null })
-			.then(items => items.headers as { [k: string]: string })
-			.then((req_headers: { [k: string]: string }) => {
+			.get(StartupConsentDefaults)
+			.then(items => {
+				if (!hasStartupConsent(items)) return;
+				const reqHeaders = getActionHeaders();
+				if (!reqHeaders) {
+					MakeToast('Reload X and try again so BB-Plus can use the current session.', config, { warn: true });
+					return;
+				}
 				const body = `user_id=${user_id}`;
 				const headers: { [k: string]: string } = {
-					'content-length': body.length.toString(),
+					...reqHeaders,
 					'content-type': 'application/x-www-form-urlencoded',
 				};
-
-				for (const header of Headers) {
-					if (req_headers[header]) {
-						headers[header] = req_headers[header];
-					}
-				}
-
-				// attempt to manually set the csrf token to the current active cookie
-				const csrf = CsrfTokenRegex.exec(document.cookie);
-				if (csrf) {
-					headers['x-csrf-token'] = csrf[1];
-				} else {
-					// default to the request's csrf token
-					headers['x-csrf-token'] = req_headers['x-csrf-token'];
-				}
 
 				const options: {
 					body: string;
@@ -193,7 +207,8 @@ async function unblockUser(
 				};
 				fetch(url, options)
 					.then(response => {
-						if (response.status === 403) {
+						if (response.status === 401 || response.status === 403) {
+							clearActionHeaders();
 							// user has been logged out, we need to stop queue and re-add
 							MakeToast(
 								`could not un${config.mute ? 'mute' : 'block'} @${
@@ -269,7 +284,22 @@ async function unblockUser(
 	});
 }
 
-const UserBlockedEvent = 'UserBlockedEvent';
+function showCompletedAction({ user, user_id, reason }: BlockUser, config: Config) {
+	const name = user.name.length > 25 ? user.name.substring(0, 23).trim() + '...' : user.name;
+	const undo = document.createElement('button');
+	undo.innerText = 'undo';
+	undo.onclick = () => {
+		unblockUser(user, user_id, reason).catch(() => console.error(logstr, 'unblock failed'));
+		undo.remove();
+	};
+	const account = document.createElement('a');
+	account.href = '/' + encodeURIComponent(user.screen_name);
+	account.textContent = '@' + user.screen_name;
+	const span = document.createElement('span');
+	span.append(`${config.mute ? 'mut' : 'block'}ed ${name} (`, account, ')');
+	MakeToast('', config, { elements: [span, undo] });
+}
+
 const UserLogoutEvent = 'UserLogoutEvent';
 api.storage.local.onChanged.addListener(items => {
 	// we're using local storage as a really dirty event driver
@@ -279,8 +309,9 @@ api.storage.local.onChanged.addListener(items => {
 	// before it, which the guarded wake above left alone. Only an X page can
 	// dispatch, so extension pages must not start a consumer that would claim a
 	// row and then release it as an "unexpected url".
-	if (items.canLoad?.newValue === true && twitterWindowRegex.test(window.location.href)) {
-		consumer.start();
+	if (items.startupConsentVersion && twitterWindowRegex.test(window.location.href)) {
+		if (items.startupConsentVersion.newValue === StartupConsentVersion) wakeQueueConsumer();
+		else clearActionHeaders();
 	}
 
 	if (!items.hasOwnProperty(EventKey)) {
@@ -303,42 +334,8 @@ api.storage.local.onChanged.addListener(items => {
 				}
 				break;
 
-			case UserBlockedEvent:
-				if (config.showBlockPopups) {
-					const event = e as BlockUser;
-					const { user, user_id, reason } = event;
-					const name =
-						user.name.length > 25
-							? user.name.substring(0, 23).trim() + '...'
-							: user.name;
-					const b = document.createElement('button');
-					b.innerText = 'undo';
-					b.onclick = () => {
-						unblockUser(user, user_id, reason).catch(() => console.error(logstr, 'unblock failed'));
-						const parent = b.parentNode as ParentNode;
-						parent.removeChild(b);
-					};
-					const span = document.createElement('span');
-					span.appendChild(
-						document.createTextNode(
-							`${config.mute ? 'mut' : 'block'}ed ${EscapeHtml(name)} (`,
-						),
-					);
-					span.appendChild(
-						((): HTMLAnchorElement => {
-							const screen_name = EscapeHtml(user.screen_name); // this shouldn't really do anything, but can't be too careful
-							const a = document.createElement('a');
-							a.href = '/' + screen_name;
-							a.innerText = '@' + screen_name;
-							return a;
-						})(),
-					);
-					span.appendChild(document.createTextNode(')'));
-					MakeToast('', config, { elements: [span, b] });
-				}
-				break;
-
 			case UserLogoutEvent:
+				clearActionHeaders();
 				if (config.showBlockPopups) {
 					MakeToast(
 						`You have been logged out, and ${
@@ -380,16 +377,14 @@ api.storage.local.onChanged.addListener(items => {
 	});
 });
 
-// Dispatching a queued action needs startup consent, and the consumer claims
-// rows before it dispatches them. A wake that arrives before consent must
-// therefore be ignored rather than claimed: the canLoad listener in the storage
-// handler starts the consumer once consent is granted, so nothing is stranded.
+// Only an accepted X tab with current request headers can acquire the queue
+// consumer lease. A tab without a usable session must leave other tabs free.
 function wakeQueueConsumer() {
 	queueChangedDuringClaim = true;
 	void api.storage.local
-		.get({ canLoad: false })
-		.then(({ canLoad }) => {
-			if (canLoad !== true) {
+		.get(StartupConsentDefaults)
+		.then(items => {
+			if (!hasStartupConsent(items) || !twitterWindowRegex.test(window.location.href) || !getActionHeaders()) {
 				return;
 			}
 			consumer.start();
@@ -443,9 +438,10 @@ function queueBlockUser(
 }
 
 async function checkBlockQueue(): Promise<boolean> {
-	if ((await api.storage.local.get({ canLoad: false })).canLoad !== true) {
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
 		throw new Error('startup consent required');
 	}
+	if (!getActionHeaders()) return false;
 
 	let claim: QueueClaim;
 	queueChangedDuringClaim = false;
@@ -481,11 +477,8 @@ async function checkBlockQueue(): Promise<boolean> {
 }
 
 const consumer = new QueueConsumer(api.storage.local, checkBlockQueue);
-api.storage.local.get({ canLoad: false }).then(({ canLoad }) => {
-	if (canLoad) consumer.start();
-}).catch(error => console.error(logstr, 'could not check consent before starting queue', error));
+wakeQueueConsumer();
 
-const CsrfTokenRegex = /ct0=\s*(\w+)(?:;|$)/;
 const RequestTimeoutMs = 30_000;
 
 async function blockUser(user: BlockUser, token: string): Promise<boolean> {
@@ -497,10 +490,10 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 
 	const [settings, local] = await Promise.all([
 		api.storage.sync.get(DefaultOptions),
-		api.storage.local.get({ canLoad: false, headers: {}, mxgaWhitelist: [] }),
+		api.storage.local.get({ ...StartupConsentDefaults, mxgaWhitelist: [] }),
 	]);
 	const config = settings as Config;
-	if (local.canLoad !== true) {
+	if (!hasStartupConsent(local)) {
 		await QueueFinish(token, { kind: 'release' });
 		consumer.stop();
 		return false;
@@ -516,17 +509,16 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	const base = root.includes('tweetdeck') ? 'https://api.twitter.com/1.1/' : `${root}/i/api/1.1/`;
 	const url = base + (config.mute ? 'mutes/users/create.json' : 'blocks/create.json');
 	const verb = config.mute ? 'mute' : 'block';
-	const storedHeaders = local.headers as Record<string, string> | null;
-	const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
-	for (const header of Headers) {
-		if (storedHeaders?.[header]) headers[header] = storedHeaders[header];
+	if (!getActionHeaders()) {
+		await QueueFinish(token, { kind: 'release' }, user.user_id);
+		return false;
 	}
-	const csrf = CsrfTokenRegex.exec(document.cookie)?.[1] ?? storedHeaders?.['x-csrf-token'];
-	if (csrf) headers['x-csrf-token'] = csrf;
 
 	const sendBy = await QueueBegin(token);
-	if (sendBy === null || Date.now() >= sendBy) {
-		await QueueFinish(token, { kind: 'release' });
+	const allowed = await api.storage.local.get(StartupConsentDefaults).then(hasStartupConsent, () => false);
+	const sessionHeaders = getActionHeaders();
+	if (!allowed || !sessionHeaders || sendBy === null || Date.now() >= sendBy) {
+		await QueueFinish(token, { kind: 'release' }, user.user_id);
 		return false;
 	}
 
@@ -541,7 +533,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	try {
 		response = await fetch(url, {
 			body: new URLSearchParams({ user_id: user.user_id }),
-			headers,
+			headers: { ...sessionHeaders, 'content-type': 'application/x-www-form-urlencoded' },
 			method: 'POST',
 			credentials: 'include',
 			redirect: 'error',
@@ -567,7 +559,8 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	}
 
 	if (response.status === 403 || response.status === 401) {
-		await api.storage.local.set({ headers: {}, [EventKey]: { type: UserLogoutEvent } });
+		clearActionHeaders();
+		await api.storage.local.set({ [EventKey]: { type: UserLogoutEvent } });
 		await finish({ kind: 'release' });
 		consumer.stop();
 		console.log(logstr, 'user is logged out, queue consumer has been halted.');
@@ -598,9 +591,13 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 			ReasonMap?.[user.reason] ?? user?.external_reason
 		}.`,
 	);
-	await api.storage.local.set({
-		[EventKey]: { type: UserBlockedEvent, ...user },
-	}).catch(error => console.error(logstr, 'could not notify tabs of the completed action', error));
+	if (config.showBlockPopups) {
+		try {
+			showCompletedAction(user, config);
+		} catch {
+			console.error(logstr, 'could not show the completed action');
+		}
+	}
 	return true;
 }
 
@@ -779,15 +776,17 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 
 	let updateIntegrations = false;
 	api.storage.local
-		.get({ integrations: {}, integrationConsent: null })
+		.get({ integrations: {}, integrationConsent: null, ...StartupConsentDefaults })
 		.then(
 			items =>
 				items as {
 					integrations: { [id: string]: { name: string; state: number } };
 					integrationConsent: unknown;
+					startupConsentVersion: number;
 				},
 		)
 		.then(async items => {
+			if (!hasStartupConsent(items)) return;
 			const integrations = items.integrations;
 			if (config.soupcanIntegration) {
 				// Migrate Soupcan into the new system as DISABLED: consent to the
@@ -824,7 +823,13 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 
 				const refid = RefId();
 				try {
-					const message = { action: 'check_twitter_user', data: user, refid };
+					const current = await api.storage.local.get({ integrations: {}, integrationConsent: null, ...StartupConsentDefaults });
+					if (!hasStartupConsent(current) || !isCurrentIntegrationConsent(current.integrationConsent)) return;
+					const state = (current.integrations as typeof integrations)[extensionId]?.state;
+					if (state !== IntegrationStateSendOnly && state !== IntegrationStateSendAndReceive) continue;
+					const handle = getScreenName(user);
+					if (!/^[a-z0-9_]{1,15}$/i.test(handle)) return;
+					const message = { action: 'check_twitter_user', data: integrationAccount(String(user.rest_id), handle), refid };
 					console.debug(logstr, refid, 'sending integration request');
 					const response = (await api.runtime.sendMessage(
 						extensionId,
@@ -838,15 +843,15 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 							refid,
 							'received a non-success status from',
 							integration.name,
-							response,
 						);
-						return;
+						continue;
 					}
 
 					const successResponse = response as SuccessResponse;
 					const result = successResponse.result as ExternalBlockResponse;
-					if (result.block) {
-						queueBlockUser(user, String(user.rest_id), ReasonExternal, result.reason);
+					if (result?.block === true) {
+						const reason = typeof result.reason === 'string' ? result.reason.slice(0, 1000) : null;
+						queueBlockUser(user, String(user.rest_id), ReasonExternal, reason);
 						return;
 					}
 				} catch (_e) {

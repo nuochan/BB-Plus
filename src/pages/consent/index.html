@@ -14,34 +14,33 @@
             <br>
             <p>Before you use BB-Plus, read how it handles your data. BB-Plus is an unofficial, open-source fork of Blue Blocker.</p>
             <br>
-            <div>
-                <p>BB-Plus handles the following data:
-                    <div class="bullet-list">
-                        <p>- X API responses (posts, profiles, relationship and verification flags)</p>
-                        <p>- The X session cookie and CSRF token used for mute and block requests</p>
-                        <p>- Local settings, queue, history, safelist and imported list identifiers</p>
-                    </div>
-                </p>
-            </div>
+            <p>BB-Plus handles the following data:</p>
+            <ul class="bullet-list">
+                <li>X API responses (posts, profiles, relationship and verification flags)</li>
+                <li>The X session cookie and CSRF token used for mute and block requests</li>
+                <li>Local settings, queue, history, safelist and imported list identifiers</li>
+            </ul>
             <br>
             <p>The data is used to decide whether an account matches your settings and to perform the mute or block action you requested.</p>
             <br>
-            <p>Settings and the manually maintained safelist use browser sync and may be copied to your other devices. The queue, history, imported list and captured request headers are stored locally. Data is transmitted only to X's own endpoints under your session, to a public GitHub gist for the legacy-verified list, to MXGA endpoints when you press a fetch button, and to integrations you explicitly enable.</p>
+            <p>Settings and the manually maintained safelist use browser sync and may be copied to your other devices. The queue, History, and imported account IDs are stored in this browser. BB-Plus keeps the X request headers it needs in memory while the tab is open.</p>
+            <p>BB-Plus sends mute and block requests to X under your session. It can download a public legacy list from GitHub and public MXGA lists on request. Integrations you enable can receive X account IDs and handles.</p>
+            <p>History entries expire after 30 days. You can also clear them from Block History.</p>
             <br>
             <p>BB-Plus has no analytics, advertising, telemetry, or developer-operated server, and it does not sell data.</p>
             <br>
-            <p>Refusing this disclosure uninstalls the extension, because the extension cannot function without processing this data.</p>
+            <p>BB-Plus runs in regular browser windows. You can leave it paused or uninstall it here.</p>
+            <p>You can withdraw consent in Advanced settings. Withdrawal pauses X processing and queue delivery. Requests that have already started can finish.</p>
             <br>
             <p>Read the full privacy policy at <a href="https://nuochan.github.io/BB-Plus/privacy.html" target="_blank" rel="noopener noreferrer">nuochan.github.io/BB-Plus/privacy.html</a>.</p>
             <p>You might be shown this screen again after an update that changes this disclosure.</p>
             <br>
             <p>Having read the above disclosure, do you consent to BB-Plus handling your data as described?</p>
             <div class="inputs">
-                <button id="accept">I consent</button>
-                <button id="refuse">I do not consent</button>
-                <div>
-                    <label for="refuse">⚠️ refusing will uninstall the extension</label>
-                </div>
+                <button id="accept" disabled>I consent</button>
+                <button id="refuse" disabled>Uninstall BB-Plus</button>
+                <button id="withdraw" hidden disabled>Withdraw consent</button>
+                <p id="consent-status" role="status"></p>
             </div>
         </div>
     </div>

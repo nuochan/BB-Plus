@@ -5,6 +5,9 @@
 import { collectHeaders, matchEndpoint } from './match';
 
 (function () {
+	const script = document.currentScript ?? document.getElementById('injected-blue-block-xhr');
+	const isActive = () => script instanceof HTMLElement && script.dataset.active === 'true';
+
 	function dispatch(
 		parsedUrl: RegExpExecArray,
 		url: string,
@@ -12,6 +15,7 @@ import { collectHeaders, matchEndpoint } from './match';
 		headers: { [k: string]: string },
 		status: number,
 	) {
+		if (!isActive()) return;
 		try {
 			const event = new CustomEvent('blue-blocker-event', {
 				detail: {
@@ -36,6 +40,7 @@ import { collectHeaders, matchEndpoint } from './match';
 	if (originalFetch) {
 		window.fetch = function (this: Window, input: RequestInfo | URL, init?: RequestInit) {
 			const responsePromise = originalFetch.apply(this, arguments as any);
+			if (!isActive()) return responsePromise;
 			const url =
 				typeof input === 'string'
 					? input
@@ -50,7 +55,12 @@ import { collectHeaders, matchEndpoint } from './match';
 			if (parsedUrl && requestHeaders) {
 				responsePromise
 					.then(response => {
-						if (!response || !response.ok) {
+						if (!isActive() || !response) return;
+						if (response.status === 401 || response.status === 403) {
+							dispatch(parsedUrl, url, null, {}, response.status);
+							return;
+						}
+						if (!response.ok) {
 							return;
 						}
 						try {
@@ -82,23 +92,33 @@ import { collectHeaders, matchEndpoint } from './match';
 	const setRequestHeader = XHR.setRequestHeader;
 
 	XHR.open = function (method: string, url: string | URL) {
-		(this as any)._method = method;
-		(this as any)._url = url.toString();
-		(this as any)._requestHeaders = {};
-		(this as any)._startTime = new Date().toISOString();
+		if (isActive()) {
+			(this as any)._url = url.toString();
+			(this as any)._requestHeaders = {};
+		} else {
+			delete (this as any)._url;
+			delete (this as any)._requestHeaders;
+		}
 		return open.apply(this, arguments as any);
 	};
 
 	XHR.setRequestHeader = function (header: string, value: string) {
-		(this as any)._requestHeaders[header.toLowerCase()] = value;
+		if (isActive() && (this as any)._requestHeaders) {
+			(this as any)._requestHeaders[header.toLowerCase()] = value;
+		}
 		return setRequestHeader.apply(this, arguments as any);
 	};
 
 	XHR.send = function () {
+		if (!isActive()) return send.apply(this, arguments as any);
 		this.addEventListener('load', () => {
 			const url = (this as any)._url as string;
-			const parsedUrl = matchEndpoint(url);
-			if (!url || !parsedUrl) {
+			const parsedUrl = isActive() && url && matchEndpoint(url);
+			if (!parsedUrl) {
+				return;
+			}
+			if (this.status === 401 || this.status === 403) {
+				dispatch(parsedUrl, url, null, {}, this.status);
 				return;
 			}
 			dispatch(
@@ -108,7 +128,7 @@ import { collectHeaders, matchEndpoint } from './match';
 				(this as any)._requestHeaders || {},
 				this.status,
 			);
-		});
+		}, { once: true });
 		return send.apply(this, arguments as any);
 	};
 })();

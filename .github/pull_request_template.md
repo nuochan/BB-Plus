@@ -28,12 +28,11 @@ Commands:
 - [ ] `npm test`
 - [ ] `npm run build`
 
-Manual test on x.com, required for parser, blocking, scheduling, or permission
-changes:
+Manual checks planned for the published release packages. Include a controlled
+test on x.com for parser, blocking, scheduling, or permission changes.
 
-- Browser and version:
-- Steps:
-- Observed result:
+- Browser and scenario:
+- Expected result:
 
 ## Risk and reversibility
 

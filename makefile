@@ -35,7 +35,7 @@ firefox:
 # add host permissions
 	jq '.permissions += ["*://*.twitter.com/*", "*://twitter.com/*", "*://*.x.com/*", "*://x.com/*"]' firefox-manifest.json >tmp.json && mv tmp.json firefox-manifest.json
 # replace chrome manifest with firefox manifest
-	jq '.browser_specific_settings = {"gecko": {"id": "bb-plus@nuochen.xyz", "strict_min_version": "142.0", "data_collection_permissions": {"required": ["none"]}}}'  firefox-manifest.json >tmp.json && mv tmp.json firefox-manifest.json
+	jq '.browser_specific_settings = {"gecko": {"id": "bb-plus@nuochen.xyz", "strict_min_version": "142.0", "data_collection_permissions": {"required": ["websiteContent", "authenticationInfo", "personallyIdentifyingInfo"]}}}'  firefox-manifest.json >tmp.json && mv tmp.json firefox-manifest.json
 	mv firefox-manifest.json build/manifest.json
 
 	cp LICENSE build/LICENSE

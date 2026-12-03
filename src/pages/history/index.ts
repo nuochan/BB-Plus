@@ -1,4 +1,4 @@
-import { commafy, EscapeHtml, RefId, UsernameElement } from '../../utilities';
+import { commafy, RefId, UsernameElement } from '../../utilities';
 import {
 	api,
 	logstr,
@@ -8,146 +8,158 @@ import {
 	HistoryStateUnblocked,
 	HistoryStateGone,
 } from '../../constants';
-import { ConnectDb, historyDbStore } from '../../background/db';
+import { ClearHistory, WholeHistory } from '../../background/db';
 import { BlockCounter } from '../../models/block_counter';
 import '../style.css';
 import './style.css';
 
 const blockCounter = new BlockCounter(api.storage.local);
 const refid = RefId();
+const clearButton = document.querySelector<HTMLButtonElement>('#clear-history')!;
+const status = document.getElementById('history-status')!;
+const queueDiv = document.getElementById('block-history')!;
+const detailedCounts = document.getElementById('detailed-counts')!;
+const resetCounter = document.getElementById('reset-counter')!;
+let historyCleared = false;
+
+clearButton.addEventListener('click', async () => {
+	if (!confirm('Clear the records BB-Plus keeps in this browser? Actions already applied on X stay in place.')) return;
+	clearButton.disabled = true;
+	try {
+		await ClearHistory();
+		historyCleared = true;
+		queueDiv.textContent = 'Your block history is empty.';
+		detailedCounts.textContent = '';
+		resetCounter.style.display = 'none';
+		document.getElementsByName('blocked-users-count').forEach(node => { node.textContent = '0'; });
+		status.textContent = 'History cleared.';
+	} catch {
+		status.textContent = 'BB-Plus could not clear History. Please try again.';
+	} finally {
+		clearButton.disabled = false;
+	}
+});
 
 // grab block counter critical point to compare counters safely
 blockCounter
 	.getCriticalPoint(refid)
-	.then(ConnectDb)
-	.then(db => {
-		return new Promise<BlockedUser[]>((resolve, reject) => {
-			const transaction = db.transaction([historyDbStore], 'readonly');
-			transaction.onabort = transaction.onerror = reject;
-			const store = transaction.objectStore(historyDbStore);
-			const index = store.index('time');
-			const req = index.getAll();
+	.then(WholeHistory)
+	.then(users => {
+		clearButton.disabled = false;
 
-			req.onerror = reject;
-			req.onsuccess = () => {
-				const users = req.result as BlockedUser[];
-				resolve(users);
-			};
-		}).then(users => {
-			const queueDiv = document.getElementById('block-history') as HTMLElement;
+		queueDiv.innerText = '';
+		let blockedCount: number = 0;
 
-			queueDiv.innerText = '';
-			let blockedCount: number = 0;
-
-			const reasons: { [r: number]: number } = {};
-			users.reverse().forEach(item => {
-				if (!reasons.hasOwnProperty(item.reason)) {
-					reasons[item.reason] = 0;
-				}
-
-				const div = document.createElement('div');
-				const p = UsernameElement(item.user.name, item.user.screen_name);
-				div.appendChild(p);
-
-				const p2 = document.createElement('p');
-				const reason = item?.external_reason ?? ReasonMap[item.reason];
-				p2.innerText = 'reason: ' + reason;
-				div.appendChild(p2);
-
-				const p3 = document.createElement('p');
-				let state: string;
-				switch (item.state) {
-					case HistoryStateBlocked:
-						state = 'blocked';
-						blockedCount++;
-						reasons[item.reason]++;
-						break;
-
-					case HistoryStateUnblocked:
-						state = 'unblocked';
-						blockedCount++;
-						reasons[item.reason]++;
-						break;
-
-					case HistoryStateGone:
-						state = 'user no longer exists';
-						break;
-
-					default:
-						state = 'unreadable state';
-				}
-				p3.innerText = 'current state: ' + state;
-				div.appendChild(p3);
-
-				const p4 = document.createElement('p');
-				const time = new Date(item.time);
-				const datetime =
-					time
-						.toLocaleDateString('en', {
-							year: 'numeric',
-							month: 'short',
-							day: 'numeric',
-						})
-						.replace(`, ${new Date().getFullYear()}`, '') +
-					', ' +
-					time.toLocaleTimeString().toLowerCase();
-				p4.innerText = state + ' on ' + datetime;
-				div.appendChild(p4);
-
-				queueDiv.appendChild(div);
-			});
-
-			document
-				.getElementsByName('blocked-users-count')
-				.forEach(e => (e.innerText = commafy(blockedCount)));
-
-			blockCounter
-				.getCriticalPoint(refid)
-				.then(() => blockCounter.storage.get({ BlockCounter: 0 }))
-				.then(items => items.BlockCounter as number)
-				.then(count => {
-					if (blockedCount === count) {
-						return;
-					}
-
-					const blockCounterCurrentValue = document.getElementById(
-						'block-counter-current-value',
-					) as HTMLElement;
-					blockCounterCurrentValue.innerText = commafy(count);
-
-					const resetCounter = document.getElementById('reset-counter') as HTMLElement;
-					const a = resetCounter.firstElementChild as HTMLElement;
-					a.addEventListener('click', () => {
-						const refid = RefId();
-						blockCounter
-							.getCriticalPoint(refid)
-							.then(() => blockCounter.storage.set({ BlockCounter: blockedCount }))
-							.then(() => {
-								console.log(logstr, 'reset block counter to', blockedCount);
-								resetCounter.style.display = '';
-							})
-							.finally(() => blockCounter.releaseCriticalPoint(refid));
-					});
-
-					resetCounter.style.display = 'block';
-				})
-				.finally(() => blockCounter.releaseCriticalPoint(refid));
-
-			if (users.length === 0) {
-				queueDiv.textContent = 'your block history is empty';
-				return;
+		const reasons: { [r: number]: number } = {};
+		users.sort((left, right) => new Date(right.time).getTime() - new Date(left.time).getTime()).forEach(item => {
+			if (!reasons.hasOwnProperty(item.reason)) {
+				reasons[item.reason] = 0;
 			}
 
-			const detailedCounts = document.getElementById('detailed-counts') as HTMLElement;
-			const reasonMap = {
-				[ReasonExternal]: 'external extension',
-				...ReasonMap,
-			};
-			detailedCounts.innerText =
-				'(' +
-				Object.entries(reasons)
-					.map(item => reasonMap[parseInt(item[0])] + ': ' + commafy(item[1]))
-					.join(', ') +
-				')';
+			const div = document.createElement('div');
+			const p = UsernameElement(item.user.name, item.user.screen_name);
+			div.appendChild(p);
+
+			const p2 = document.createElement('p');
+			const reason = item?.external_reason ?? ReasonMap[item.reason];
+			p2.innerText = 'reason: ' + reason;
+			div.appendChild(p2);
+
+			const p3 = document.createElement('p');
+			let state: string;
+			switch (item.state) {
+				case HistoryStateBlocked:
+					state = 'blocked';
+					blockedCount++;
+					reasons[item.reason]++;
+					break;
+
+				case HistoryStateUnblocked:
+					state = 'unblocked';
+					blockedCount++;
+					reasons[item.reason]++;
+					break;
+
+				case HistoryStateGone:
+					state = 'user no longer exists';
+					break;
+
+				default:
+					state = 'unreadable state';
+			}
+			p3.innerText = 'current state: ' + state;
+			div.appendChild(p3);
+
+			const p4 = document.createElement('p');
+			const time = new Date(item.time);
+			const datetime =
+				time
+					.toLocaleDateString('en', {
+						year: 'numeric',
+						month: 'short',
+						day: 'numeric',
+					})
+					.replace(`, ${new Date().getFullYear()}`, '') +
+				', ' +
+				time.toLocaleTimeString().toLowerCase();
+			p4.innerText = state + ' on ' + datetime;
+			div.appendChild(p4);
+
+			queueDiv.appendChild(div);
 		});
+
+		document
+			.getElementsByName('blocked-users-count')
+			.forEach(e => (e.innerText = commafy(blockedCount)));
+
+		blockCounter
+			.getCriticalPoint(refid)
+			.then(() => blockCounter.storage.get({ BlockCounter: 0 }))
+			.then(items => items.BlockCounter as number)
+			.then(count => {
+				if (historyCleared || blockedCount === count) {
+					return;
+				}
+
+				const blockCounterCurrentValue = document.getElementById(
+					'block-counter-current-value',
+				) as HTMLElement;
+				blockCounterCurrentValue.innerText = commafy(count);
+
+				const a = resetCounter.firstElementChild as HTMLElement;
+				a.addEventListener('click', () => {
+					const refid = RefId();
+					blockCounter
+						.getCriticalPoint(refid)
+						.then(() => blockCounter.storage.set({ BlockCounter: blockedCount }))
+						.then(() => {
+							console.log(logstr, 'reset block counter to', blockedCount);
+							resetCounter.style.display = '';
+						})
+						.finally(() => blockCounter.releaseCriticalPoint(refid));
+				});
+
+				resetCounter.style.display = 'block';
+			})
+			.finally(() => blockCounter.releaseCriticalPoint(refid));
+
+		if (users.length === 0) {
+			queueDiv.textContent = 'your block history is empty';
+			return;
+		}
+
+		const reasonMap = {
+			[ReasonExternal]: 'external extension',
+			...ReasonMap,
+		};
+		detailedCounts.innerText =
+			'(' +
+			Object.entries(reasons)
+				.map(item => reasonMap[parseInt(item[0])] + ': ' + commafy(item[1]))
+				.join(', ') +
+			')';
+	}).catch(() => {
+		void blockCounter.releaseCriticalPoint(refid);
+		clearButton.disabled = false;
+		queueDiv.textContent = 'BB-Plus could not load History.';
 	});

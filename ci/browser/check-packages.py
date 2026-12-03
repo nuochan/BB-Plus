@@ -35,9 +35,13 @@ for browser in ("chrome", "edge", "firefox"):
             check_png(archive, icon, int(size))
         check_png(archive, "icon/icon-128-greyscale.png", 128)
         assert "storage" in manifest["permissions"]
+        assert "alarms" in manifest["permissions"]
+        assert manifest["incognito"] == "not_allowed"
         if browser == "firefox":
             assert manifest["manifest_version"] == 2
             assert manifest["browser_specific_settings"]["gecko"]["id"] == "bb-plus@nuochen.xyz"
+            declared = manifest["browser_specific_settings"]["gecko"]["data_collection_permissions"]
+            assert set(declared["required"]) == {"websiteContent", "authenticationInfo", "personallyIdentifyingInfo"}
             scripts = manifest["background"]["scripts"]
             popup = manifest["browser_action"]["default_popup"]
         else:

@@ -3,9 +3,16 @@ import assert from 'node:assert/strict';
 
 import {
 	IntegrationWarningVersion,
+	integrationAccount,
 	isCurrentIntegrationConsent,
 	makeIntegrationConsent,
 } from '../src/models/integration_consent.ts';
+
+test('integration lookup shares the ID and the handle needed by compatible peers', () => {
+	assert.deepEqual(integrationAccount('12345', 'sample_user'), {
+		rest_id: '12345', legacy: { screen_name: 'sample_user' },
+	});
+});
 
 test('a fresh consent is current', () => {
 	const consent = makeIntegrationConsent(1234567890);
