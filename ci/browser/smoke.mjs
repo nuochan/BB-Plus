@@ -73,7 +73,7 @@ try {
   );
   const migrated = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
   assert.equal(migrated.status, 'SUCCESS');
-  assert.equal(migrated.result.status, 'claimed');
+  assert.equal(migrated.result.status, 'claimed', 'the consumer must not claim a row before startup consent');
   assert.equal(migrated.result.user.user_id, '1003', 'the worker must see the row migrated by the queue page');
   const beforeConsent = await page.evaluate(token => chrome.runtime.sendMessage({
     action: 'begin_queued_action', data: { token },

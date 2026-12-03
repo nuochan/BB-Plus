@@ -275,6 +275,14 @@ api.storage.local.onChanged.addListener(items => {
 	// we're using local storage as a really dirty event driver
 	// TODO: replace this with chrome.tabs.sendmessage at some point. (requires adding tabs permission)
 
+	// Consent granted while this page is open: start work that was queued
+	// before it, which the guarded wake above left alone. Only an X page can
+	// dispatch, so extension pages must not start a consumer that would claim a
+	// row and then release it as an "unexpected url".
+	if (items.canLoad?.newValue === true && twitterWindowRegex.test(window.location.href)) {
+		consumer.start();
+	}
+
 	if (!items.hasOwnProperty(EventKey)) {
 		return;
 	}
@@ -372,9 +380,23 @@ api.storage.local.onChanged.addListener(items => {
 	});
 });
 
+// Dispatching a queued action needs startup consent, and the consumer claims
+// rows before it dispatches them. A wake that arrives before consent must
+// therefore be ignored rather than claimed: the canLoad listener in the storage
+// handler starts the consumer once consent is granted, so nothing is stranded.
 function wakeQueueConsumer() {
 	queueChangedDuringClaim = true;
-	consumer.start();
+	void api.storage.local
+		.get({ canLoad: false })
+		.then(({ canLoad }) => {
+			if (canLoad !== true) {
+				return;
+			}
+			consumer.start();
+		})
+		.catch(error =>
+			console.error(logstr, 'could not check consent before waking the queue consumer', error),
+		);
 }
 
 function queueBlockUser(
