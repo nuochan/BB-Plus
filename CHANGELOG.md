@@ -9,6 +9,14 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.6.0 [2026.12.03]
+
+-   fix: require acceptance of the current disclosure before X processing, support withdrawal, and disable private-window access
+-   feat: clear Block History on demand and automatically expire records after 30 days
+-   fix: keep captured request headers in the current X tab and send only the account fields required by supported integrations
+-   docs: update the privacy policy, Firefox data declarations and post-merge browser acceptance
+-   update: centre the consent disclosure list and display the commit version with two digits
+
 # v0.5.4 [2026.12.03]
 
 -   update: display the commit version with two digits in the popup
