@@ -47,8 +47,10 @@ npm run build
    for bug reports, feature requests, and questions.
 5. Run `npm run typecheck`, `npm test`, and `npm run build` before opening the pull
    request. CI runs the same checks.
-6. For parser, blocking, scheduling, or permission changes, test manually on
-   `x.com` and describe what you observed in the pull request.
+6. Describe the manual browser checks needed for the change in the pull request.
+   After the merge, run them on the GitHub release packages. Parser, blocking,
+   scheduling, and permission changes include a controlled test on `x.com`.
+   Record the results with the release before submitting the packages to stores.
 
 ## Code rules
 
@@ -76,8 +78,8 @@ npm run build
   without a bypass; the owner's bypass does not change the policy.
 - `main` is PR-only for contributors. Open a pull request from a topic branch;
   direct pushes are rejected for accounts without a ruleset bypass. The required
-  checks are `build-and-test`, `package`, `njsscan code scanning`,
-  `dependency-review`, and `CodeQL`.
+  checks are `build-and-test` (including the Chromium smoke test), `package`,
+  `dependency-review`, `Analyze (actions)`, and `Analyze (javascript-typescript)`.
 - The repository owner has a ruleset bypass with `always` mode. The owner may push
   directly or merge without waiting for checks. The bypass is ruleset-wide, so it
   also covers required signatures and force-push/deletion protection. The owner
@@ -98,8 +100,9 @@ component by one and resets the third to zero. The merge bump takes precedence
 over the ordinary commit bump.
 
 Keep the same unpadded version in `package.json`, `package-lock.json`, and
-`src/manifest.ts`. The popup pads the third component to four digits, so a
-package version of `0.3.1` appears as `0.3.0001`. Update `CHANGELOG.md` with the release.
+`src/manifest.ts`. The popup pads the third component to two digits. For example,
+`0.3.1` appears as `0.3.01`, and a merge version of `0.4.0` appears as `0.4.00`.
+Update `CHANGELOG.md` with the release.
 
 ## Questions
 

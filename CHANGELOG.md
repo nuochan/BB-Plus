@@ -9,6 +9,11 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.5.4 [2026.12.03]
+
+-   update: display the commit version with two digits in the popup
+-   docs: run manual browser acceptance on the published GitHub release packages
+
 # v0.5.3 [2026.12.03]
 
 -   fix: centre the consent disclosure list and keep its bullets aligned at narrow widths
