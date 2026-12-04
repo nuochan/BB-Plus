@@ -20,8 +20,8 @@ builds are distributed through GitHub Releases for beta testing.
 
 1. Publish the privacy page (`https://nuochan.github.io/BB-Plus/privacy.html`) and
    confirm it loads.
-2. Run the release checklist and produce the Chrome, Edge, Firefox and experimental Safari ZIPs.
-3. Submit Chrome first; its review is the longest. Then Edge (same ZIP), then Firefox.
+2. Run the release checklist and produce the Chromium, Firefox and experimental Safari ZIPs.
+3. Submit the Chromium ZIP to the Chrome Web Store and Edge Add-ons. Submit the Firefox ZIP to Firefox Add-ons.
 4. Safari App Store distribution is deferred: verify actual Safari runtime behavior
    and arrange Apple Developer Program enrollment and distribution before submission.
    The unsigned macOS release download is for beta testing, not a store package.

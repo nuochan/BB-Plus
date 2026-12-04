@@ -9,6 +9,11 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.6.1 [2026.12.03]
+
+-   update: improve Block History spacing and wrap account details at narrow widths
+-   update: publish one Chromium ZIP for Chrome and Microsoft Edge
+
 # v0.6.0 [2026.12.03]
 
 -   fix: require acceptance of the current disclosure before X processing, support withdrawal, and disable private-window access
