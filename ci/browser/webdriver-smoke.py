@@ -143,6 +143,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
 
     open_page(driver, origin + "/src/pages/consent/index.html", firefox)
     wait.until(EC.element_to_be_clickable((By.ID, "withdraw"))).click()
+    wait.until(EC.alert_is_present()).accept()
     assert wait.until(EC.element_to_be_clickable((By.ID, "accept")))
     assert async_call(driver, claim)["status"] == "ERROR", "withdrawal must pause the queue"
 

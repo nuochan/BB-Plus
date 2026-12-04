@@ -63,6 +63,7 @@ import { integrationAccount, isCurrentIntegrationConsent } from './models/integr
 const blockCounter = new BlockCounter(api.storage.local);
 const blockCache: Set<string> = new Set();
 let queueChangedDuringClaim = false;
+let localDataGeneration = 0;
 export const UnblockCache: Set<string> = new Set();
 
 // MXGA whitelist imported by the user, kept in local storage because the sync
@@ -118,8 +119,9 @@ function getActionHeaders(): Record<string, string> | undefined {
 // Keep one complete set from this tab, so a partial result cannot combine
 // credentials from different sessions. The browser supplies the cookies.
 export async function SetHeaders(headers: { [k: string]: string }) {
+	const generation = localDataGeneration;
 	const items = await api.storage.local.get(StartupConsentDefaults);
-	if (!hasStartupConsent(items)) return;
+	if (!hasStartupConsent(items) || generation !== localDataGeneration) return;
 	const allowed = ['authorization', 'x-csrf-token', 'x-twitter-active-user', 'x-twitter-auth-type'];
 	const filtered: Record<string, string> = {};
 	for (const [header, value] of Object.entries(headers ?? {})) {
@@ -314,7 +316,13 @@ api.storage.local.onChanged.addListener(items => {
 	// row and then release it as an "unexpected url".
 	if (items.startupConsentVersion && twitterWindowRegex.test(window.location.href)) {
 		if (items.startupConsentVersion.newValue === StartupConsentVersion) wakeQueueConsumer();
-		else clearActionHeaders();
+		else {
+			localDataGeneration++;
+			clearActionHeaders();
+			blockCache.clear();
+			UnblockCache.clear();
+			blockCounter.discardPending();
+		}
 	}
 
 	if (!items.hasOwnProperty(EventKey)) {
@@ -441,6 +449,7 @@ function queueBlockUser(
 }
 
 async function checkBlockQueue(): Promise<boolean> {
+	const generation = localDataGeneration;
 	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
 		throw new Error('startup consent required');
 	}
@@ -454,6 +463,7 @@ async function checkBlockQueue(): Promise<boolean> {
 		console.error(logstr, 'could not claim a queued action. The consumer will retry.', error);
 		return false;
 	}
+	if (generation !== localDataGeneration) return false;
 	if (claim.status === 'empty') {
 		// The queue may have changed after the worker observed it was empty.
 		if (!queueChangedDuringClaim) consumer.stop();
@@ -468,6 +478,7 @@ async function checkBlockQueue(): Promise<boolean> {
 		return await blockUser(claim.user, claim.token);
 	} catch (error) {
 		console.error(logstr, 'unexpected error while processing the queue', error);
+		if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== localDataGeneration) return false;
 		await api.storage.local.set({
 			[EventKey]: {
 				type: ErrorEvent,
@@ -485,6 +496,7 @@ wakeQueueConsumer();
 const RequestTimeoutMs = 30_000;
 
 async function blockUser(user: BlockUser, token: string): Promise<boolean> {
+	const generation = localDataGeneration;
 	const match = window.location.href.match(twitterWindowRegex);
 	if (!match) {
 		await QueueFinish(token, { kind: 'release' });
@@ -495,6 +507,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 		api.storage.sync.get(DefaultOptions),
 		api.storage.local.get({ ...StartupConsentDefaults, mxgaWhitelist: [] }),
 	]);
+	if (generation !== localDataGeneration) return false;
 	const config = settings as Config;
 	if (!hasStartupConsent(local)) {
 		await QueueFinish(token, { kind: 'release' });
@@ -520,6 +533,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	const sendBy = await QueueBegin(token);
 	const allowed = await api.storage.local.get(StartupConsentDefaults).then(hasStartupConsent, () => false);
 	const sessionHeaders = getActionHeaders();
+	if (generation !== localDataGeneration) return false;
 	if (!allowed || !sessionHeaders || sendBy === null || Date.now() >= sendBy) {
 		await QueueFinish(token, { kind: 'release' }, user.user_id);
 		return false;
@@ -555,11 +569,13 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 			}
 		}
 	} catch (error) {
+		if (generation !== localDataGeneration) return false;
 		await finish({ kind: 'hold' });
 		throw error;
 	} finally {
 		clearTimeout(timeout);
 	}
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== localDataGeneration) return false;
 
 	if (response.status === 403 || response.status === 401) {
 		clearActionHeaders();
@@ -587,6 +603,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	}
 
 	await finish({ kind: 'record', state: HistoryStateBlocked });
+	if (generation !== localDataGeneration) return false;
 	blockCounter.increment();
 	console.log(
 		logstr,
@@ -616,7 +633,8 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 		return;
 	}
 
-	if (await isMxgaWhitelisted(String(user.rest_id))) {
+	const generation = localDataGeneration;
+	if (await isMxgaWhitelisted(String(user.rest_id)) || generation !== localDataGeneration) {
 		// An imported MXGA whitelist outranks every other rule: the community
 		// has confirmed this account as legitimate.
 		return;
@@ -687,11 +705,9 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 					hasBlockableAffiliateLabels ||
 					hasBlockableGovernment)
 			) {
-				if (
-					// group for skip-verified option
-					config.skipVerified &&
-					(await IsUserLegacyVerified(user.rest_id, getScreenName(user)))
-				) {
+				const legacyVerified = config.skipVerified && await IsUserLegacyVerified(user.rest_id, getScreenName(user));
+				if (generation !== localDataGeneration) return true;
+				if (legacyVerified) {
 					console.log(
 						logstr,
 						`did not ${
@@ -739,7 +755,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 		return false;
 	})();
 
-	if (done) {
+	if (done || generation !== localDataGeneration) {
 		return;
 	}
 
@@ -789,7 +805,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 				},
 		)
 		.then(async items => {
-			if (!hasStartupConsent(items)) return;
+			if (!hasStartupConsent(items) || generation !== localDataGeneration) return;
 			const integrations = items.integrations;
 			if (config.soupcanIntegration) {
 				// Migrate Soupcan into the new system as DISABLED: consent to the
@@ -827,7 +843,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 				const refid = RefId();
 				try {
 					const current = await api.storage.local.get({ integrations: {}, integrationConsent: null, ...StartupConsentDefaults });
-					if (!hasStartupConsent(current) || !isCurrentIntegrationConsent(current.integrationConsent)) return;
+					if (!hasStartupConsent(current) || !isCurrentIntegrationConsent(current.integrationConsent) || generation !== localDataGeneration) return;
 					const state = (current.integrations as typeof integrations)[extensionId]?.state;
 					if (state !== IntegrationStateSendOnly && state !== IntegrationStateSendAndReceive) continue;
 					const handle = getScreenName(user);
@@ -838,6 +854,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 						extensionId,
 						message,
 					)) as MessageResponse;
+					if (generation !== localDataGeneration) return;
 					console.debug(logstr, refid, 'integration response status', response?.status);
 
 					if (response?.status !== SuccessStatus) {
@@ -858,6 +875,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 						return;
 					}
 				} catch (_e) {
+					if (generation !== localDataGeneration) return;
 					const e = _e as Error;
 					if (
 						e.message ===
@@ -883,7 +901,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 				}
 			}
 
-			if (updateIntegrations) {
+			if (updateIntegrations && generation === localDataGeneration) {
 				api.storage.local.set({ integrations });
 			}
 		})

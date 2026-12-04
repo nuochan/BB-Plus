@@ -1,5 +1,6 @@
 import { commafy, importQueueAccounts, notifyQueueReady, updateSafelist, UsernameElement } from '../../utilities';
 import { parseQueueImport } from '../../models/import_lists';
+import { LocalResetPendingKey } from '../../models/startup_consent';
 import { api, logstr } from '../../constants';
 import { ClearQueue, RemoveUsersFromQueue, RetryHeldQueueUser, WholeQueue } from '../../background/db';
 import '../style.css';
@@ -128,8 +129,13 @@ document.addEventListener('DOMContentLoaded', () => {
 	const importLabel = document.getElementById('block-import-label') as HTMLElement;
 	const inputStatus = importLabel.firstElementChild as HTMLElement;
 	inputStatus.innerText = defaultInputText;
+	let resetGeneration = 0;
+	api.storage.local.onChanged.addListener(items => {
+		if (items[LocalResetPendingKey]?.newValue === true) resetGeneration++;
+	});
 	async function onInput(files: FileList | null | undefined) {
 		if (!files?.length || input.disabled) return;
+		const generation = resetGeneration;
 		const batch = Array.from(files);
 		input.disabled = true;
 		input.value = '';
@@ -148,8 +154,10 @@ document.addEventListener('DOMContentLoaded', () => {
 					issues.push(`File ${index + 1}: ${message}`);
 					continue;
 				}
+				if (generation !== resetGeneration) return;
 
 				const result = await importQueueAccounts(users);
+				if (generation !== resetGeneration) return;
 				added += result.added;
 				safelisted += result.safelisted;
 				duplicates += result.duplicates;
@@ -158,12 +166,13 @@ document.addEventListener('DOMContentLoaded', () => {
 			console.error(logstr, 'queue import could not finish', error);
 			issues.push('Could not finish saving the queue. Try again.');
 		} finally {
-			inputStatus.textContent = [
+			const interrupted = generation !== resetGeneration;
+			inputStatus.textContent = interrupted ? 'Import interrupted by the local data reset.' : [
 				`Added ${commafy(added)} accounts. Skipped ${commafy(safelisted)} safelisted and ${commafy(duplicates)} duplicate entries.`,
 				...issues,
 			].join(' ');
 			input.disabled = false;
-			if (added > 0) {
+			if (added > 0 && !interrupted) {
 				await notifyQueueReady();
 				await loadQueue().catch(error => console.error(logstr, 'could not refresh the queue', error));
 			}

@@ -177,7 +177,56 @@ try {
 
   const privacyPage = await context.newPage();
   await privacyPage.goto(origin + '/src/pages/consent/index.html');
+  const resetFixture = { user_id: '1008', user: { name: 'Reset fixture', screen_name: 'reset_fixture' }, reason: 0 };
+  const seeded = await page.evaluate(async user => {
+    await chrome.storage.sync.set({ unblocked: { 1009: 'synced_fixture' } });
+    await chrome.storage.local.set({ mxgaWhitelist: ['1010'], BlockCounter: 3, resetFixture: true });
+    return Promise.all([
+      chrome.runtime.sendMessage({ action: 'add_user_to_queue', data: user }),
+      chrome.runtime.sendMessage({ action: 'add_user_to_history', data: { ...user, state: 0, time: Date.now() } }),
+    ]);
+  }, resetFixture);
+  assert.ok(seeded.every(result => result.status === 'SUCCESS'));
+  const lateImport = await context.newPage();
+  await lateImport.goto(origin + '/src/pages/queue/index.html#importer');
+  await lateImport.evaluate(user => {
+    const read = File.prototype.text;
+    File.prototype.text = function() {
+      if (this.name !== 'delayed.json') return read.call(this);
+      return new Promise(resolve => { window.finishFixtureImport = () => resolve(JSON.stringify([user])); });
+    };
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([], 'delayed.json'));
+    const input = document.querySelector('#block-import');
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('input'));
+  }, resetFixture);
+  await lateImport.waitForFunction(() => typeof window.finishFixtureImport === 'function');
+  privacyPage.once('dialog', dialog => dialog.dismiss());
   await privacyPage.locator('#withdraw').click();
+  assert.equal(await page.evaluate(async () => (await chrome.storage.local.get('resetFixture')).resetFixture), true,
+    'dismissal must retain data');
+  privacyPage.once('dialog', dialog => dialog.accept());
+  await privacyPage.locator('#withdraw').click();
+  await privacyPage.getByText('Consent withdrawn. Local BB-Plus data cleared.').waitFor();
+  await lateImport.evaluate(() => window.finishFixtureImport());
+  await lateImport.getByText('Import interrupted by the local data reset.').waitFor();
+  await lateImport.close();
+  assert.deepEqual(await page.evaluate(() => chrome.storage.local.get(['resetFixture', 'mxgaWhitelist', 'BlockCounter'])), {});
+  assert.deepEqual(await page.evaluate(async () => (await chrome.storage.sync.get('unblocked')).unblocked), { 1009: 'synced_fixture' });
+  const cleared = await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('blue-blocker-db');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction(['block_queue', 'blocked_users']);
+      const queue = tx.objectStore('block_queue').index('queue').count();
+      const history = tx.objectStore('blocked_users').count();
+      tx.onabort = () => { db.close(); reject(tx.error); };
+      tx.oncomplete = () => { db.close(); resolve([queue.result, history.result]); };
+    };
+  }));
+  assert.deepEqual(cleared, [0, 0], 'withdrawal must erase queued accounts and History in IndexedDB');
   await xPage.locator('#injected-blue-block-xhr[data-active="false"]').waitFor({ state: 'attached' });
   assert.equal(await probeInterception(xPage), 0, 'the hook stops cloning traffic after withdrawal');
   const withdrawn = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));

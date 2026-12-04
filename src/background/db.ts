@@ -27,6 +27,7 @@ interface LegacyVerifiedUser {
 }
 
 let legacyDbReady: Promise<IDBDatabase> | undefined;
+let legacyLoadGeneration = 0;
 
 function OpenLegacyDb(): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
@@ -60,7 +61,7 @@ function reportLegacyDbStatus(message: string, type = MessageEvent): void {
 	});
 }
 
-async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
+async function EnsureLegacySnapshot(database: IDBDatabase, generation: number): Promise<void> {
 	const count = await new Promise<number>((resolve, reject) => {
 		const request = database.transaction(legacyDbStore).objectStore(legacyDbStore).count();
 		request.onsuccess = () => resolve(request.result);
@@ -70,7 +71,7 @@ async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
 		console.log(logstr, 'loaded', count, 'legacy verified users');
 		return;
 	}
-	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== legacyLoadGeneration) {
 		throw new Error('Startup disclosure acceptance is required');
 	}
 
@@ -82,6 +83,9 @@ async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
 	const [header, ...rows] = (await response.text()).split(/\r?\n/);
 	if (header !== legacyCsvHeader || rows.length !== expectedVerifiedUsersCount) {
 		throw new Error('The legacy verified user list did not match the pinned snapshot format and row count');
+	}
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== legacyLoadGeneration) {
+		throw new Error('Legacy verification was reset');
 	}
 
 	await new Promise<void>((resolve, reject) => {
@@ -103,11 +107,12 @@ async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
 			reject(error);
 		}
 	});
-	reportLegacyDbStatus(`Loaded ${commafy(rows.length)} legacy verified users.`);
+	if (generation === legacyLoadGeneration) reportLegacyDbStatus(`Loaded ${commafy(rows.length)} legacy verified users.`);
 }
 
 function ConnectLegacyDb(): Promise<IDBDatabase> {
 	if (!legacyDbReady) {
+		const generation = legacyLoadGeneration;
 		const clearConnection = () => {
 			if (legacyDbReady === connection) {
 				legacyDbReady = undefined;
@@ -120,7 +125,7 @@ function ConnectLegacyDb(): Promise<IDBDatabase> {
 				clearConnection();
 			};
 			try {
-				await EnsureLegacySnapshot(database);
+				await EnsureLegacySnapshot(database, generation);
 				return database;
 			} catch (error) {
 				database.close();
@@ -128,7 +133,9 @@ function ConnectLegacyDb(): Promise<IDBDatabase> {
 			}
 		}).catch(error => {
 			clearConnection();
-			reportLegacyDbStatus('The legacy verified user list is unavailable. Legacy verification checks are paused.', ErrorEvent);
+			if (generation === legacyLoadGeneration) {
+				reportLegacyDbStatus('The legacy verified user list is unavailable. Legacy verification checks are paused.', ErrorEvent);
+			}
 			throw error;
 		});
 		legacyDbReady = connection;
@@ -159,6 +166,7 @@ export async function CheckDbIsUserLegacyVerified(user_id: string, handle: strin
 }
 
 const dbName = 'blue-blocker-db';
+const legacyQueueLock = dbName + ':legacy-queue';
 export const historyDbStore = 'blocked_users';
 export const queueDbStore = 'block_queue';
 const dbVersion = 2;
@@ -235,7 +243,7 @@ async function MigrateLegacyQueue(database: IDBDatabase): Promise<void> {
 	}
 
 	// The worker and extension pages can open the database at the same time.
-	await navigator.locks.request(dbName + ':legacy-queue', async () => {
+	await navigator.locks.request(legacyQueueLock, async () => {
 		const { BlockQueue } = await api.storage.local.get({ BlockQueue: [] });
 		if (!BlockQueue?.length) {
 			return;
@@ -823,6 +831,46 @@ async function clearLegacyHistoryEvent(): Promise<void> {
 export async function ClearHistory(): Promise<void> {
 	await changeHistory(store => { store.clear(); });
 	await clearLegacyHistoryEvent();
+}
+
+export async function ClearLocalData(): Promise<void> {
+	legacyLoadGeneration++;
+	const previous = legacyDbReady;
+	legacyDbReady = undefined;
+	void previous?.then(database => database.close(), () => undefined);
+	const legacyDatabase = await OpenLegacyDb();
+	try {
+		await new Promise<void>((resolve, reject) => {
+			const transaction = legacyDatabase.transaction(legacyDbStore, 'readwrite');
+			transaction.oncomplete = () => resolve();
+			transaction.onabort = () => reject(transaction.error ?? new Error('Legacy list reset was interrupted'));
+			transaction.objectStore(legacyDbStore).clear();
+		});
+	} finally {
+		legacyDatabase.close();
+	}
+
+	const database = await OpenDb();
+	try {
+		await navigator.locks.request(legacyQueueLock, async () => {
+			await new Promise<void>((resolve, reject) => {
+				const transaction = database.transaction([queueDbStore, historyDbStore], 'readwrite', { durability: 'strict' });
+				transaction.oncomplete = () => resolve();
+				transaction.onabort = () => reject(transaction.error ?? new Error('Local data reset was interrupted'));
+				const queue = transaction.objectStore(queueDbStore);
+				const control = queue.get(QueueControlKey);
+				control.onsuccess = () => {
+					queue.clear();
+					const notBefore = (control.result as QueueControl | undefined)?.notBefore ?? 0;
+					if (notBefore > Date.now()) queue.put({ user_id: QueueControlKey, notBefore } satisfies QueueControl);
+				};
+				transaction.objectStore(historyDbStore).clear();
+			});
+			await api.storage.local.clear();
+		});
+	} finally {
+		database.close();
+	}
 }
 
 export async function PruneHistory(now = Date.now()): Promise<void> {

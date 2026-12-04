@@ -67,10 +67,13 @@ devices before uninstalling.
 ## Your choices
 
 The startup disclosure explains processing needed to apply the rules and actions
-you choose. You can withdraw startup consent in **Advanced** to pause X
-processing and queue delivery. Requests already started can finish. Private
-windows are excluded. Third-party integration sharing has a separate opt-in
-that you can revoke from the Integrations page.
+you choose. Withdrawing consent in **Advanced** pauses X processing and queue
+delivery and clears local BB-Plus records after confirmation. The reset includes
+the queue, block history, imported MXGA IDs, cached legacy-verified list and local
+integration settings. Use **Advanced → Safelist → Clear** to erase the separate
+browser-synced manual safelist. Browser-synced settings are retained. Requests
+already started can finish on X. Private windows are excluded. Third-party
+integration sharing also has a separate opt-in in the Integrations page.
 
 ## Third parties
 

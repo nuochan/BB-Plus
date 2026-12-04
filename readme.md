@@ -69,8 +69,8 @@ that later lost verification may remain on the snapshot. Turn
 
 The queue and block history live in IndexedDB. Preferences and the manual safelist
 use browser sync. History expires after 30 days or can be cleared from the History
-page. To withdraw consent and pause X processing, open **Advanced** and choose
-**Review or withdraw consent**. See the [privacy policy](privacy.md) for requests,
+page. To pause X processing and clear local BB-Plus data, open **Advanced**, choose
+**Review or withdraw consent**, and confirm withdrawal. See the [privacy policy](privacy.md) for requests,
 optional integrations, and public list downloads.
 
 ## Make X Great Again lists

@@ -1,4 +1,5 @@
 import { RefId } from '../utilities';
+import { hasStartupConsent, StartupConsentDefaults } from './startup_consent';
 
 const criticalPointKey = 'BlockCounterCriticalPoint';
 const interval = 1000;
@@ -46,13 +47,24 @@ export class BlockCounter {
 		}
 	}
 	async sync() {
+		if (!hasStartupConsent(await this.storage.get(StartupConsentDefaults))) {
+			this.discardPending();
+			return;
+		}
 		const refId = RefId();
 		await this.getCriticalPoint(refId);
-		const items = await this.storage.get({ BlockCounter: 0 });
-		items.BlockCounter += this.value;
+		const { BlockCounter, startupConsentVersion } = await this.storage.get({ BlockCounter: 0, ...StartupConsentDefaults });
+		const value = this.value;
 		this.value = 0;
-		await this.storage.set(items);
+		if (value && hasStartupConsent({ startupConsentVersion })) {
+			await this.storage.set({ BlockCounter: BlockCounter + value });
+		}
 		this.releaseCriticalPoint(refId);
+	}
+	discardPending() {
+		if (this.timeout !== null) clearTimeout(this.timeout);
+		this.timeout = null;
+		this.value = 0;
 	}
 	async increment(value: number = 1) {
 		this.value += value;

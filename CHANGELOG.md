@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.8.5 [2026.12.04]
+
+-   feat: clear local BB-Plus data after confirming consent withdrawal
+
 # v0.8.4 [2026.12.04]
 
 -   feat: clear queued accounts in one operation while preserving in-progress results
