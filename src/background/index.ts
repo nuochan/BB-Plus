@@ -19,11 +19,18 @@ import {
 	IntegrationStateReceiveOnly,
 	ConsentGranted,
 	ConsentWithdrawn,
+	ChangeSafelistAction,
+	ImportQueueAction,
 } from '../constants';
+import { mergeIds, normalizeXUserId } from '../models/mxga';
+import { validateQueueAccounts } from '../models/import_lists';
+import { mergeManualSafelist, serializeListChanges } from '../models/safelist';
+import type { SafelistChange } from '../models/safelist';
 import { abbreviate, RefId } from '../utilities';
 import {
 	AddUserToHistory,
 	AddUserToQueue,
+	AddImportedUsersToQueue,
 	CheckDbIsUserLegacyVerified,
 	ClaimUserFromQueue,
 	BeginQueuedAction,
@@ -31,6 +38,7 @@ import {
 	PopulateVerifiedDb,
 	PruneHistory,
 	RemoveUserFromHistory,
+	RemoveUsersFromQueue,
 } from './db';
 
 const action = api.action as typeof chrome.action | undefined;
@@ -131,6 +139,61 @@ api.runtime.onInstalled.addListener(async ({ reason }) => {
 	}
 });
 
+const changeImportLists = serializeListChanges(async (change: SafelistChange | {
+	kind: 'queue-import';
+	users: unknown;
+	checkHistory: boolean;
+}) => {
+	switch (change.kind) {
+		case 'queue-import': {
+			const users = validateQueueAccounts(change.users);
+			const [{ unblocked }, { mxgaWhitelist }] = await Promise.all([
+				api.storage.sync.get({ unblocked: {} }),
+				api.storage.local.get({ mxgaWhitelist: [] as string[] }),
+			]);
+			const safelisted = new Set([...Object.keys(unblocked), ...mxgaWhitelist]);
+			return AddImportedUsersToQueue(users, safelisted, change.checkHistory);
+		}
+		case 'manual-add': {
+			if (!Array.isArray(change.entries) || !change.entries.every(entry =>
+				Array.isArray(entry) && entry.length === 2 &&
+				typeof entry[0] === 'string' && normalizeXUserId(entry[0]) !== null &&
+				(entry[1] === null || typeof entry[1] === 'string'),
+			)) throw new Error('Invalid manual safelist entries.');
+			const { unblocked } = await api.storage.sync.get({ unblocked: {} });
+			await api.storage.sync.set({ unblocked: mergeManualSafelist(unblocked, change.entries) });
+			return null;
+		}
+		case 'manual-clear':
+			await api.storage.sync.set({ unblocked: {} });
+			return null;
+		case 'mxga-add': {
+			if (!Array.isArray(change.ids) || !change.ids.every(id =>
+				typeof id === 'string' && normalizeXUserId(id) !== null,
+			)) throw new Error('Invalid MXGA safelist IDs.');
+			const { mxgaWhitelist } = await api.storage.local.get({ mxgaWhitelist: [] as string[] });
+			const merged = mergeIds(mxgaWhitelist, change.ids);
+			await api.storage.local.set({ mxgaWhitelist: merged });
+			let queueUpdate: 'complete' | 'in-progress' | 'failed';
+			try {
+				queueUpdate = await RemoveUsersFromQueue(change.ids) ? 'complete' : 'in-progress';
+			} catch (error) {
+				console.error(logstr, 'could not remove safelisted MXGA accounts from the queue', error);
+				queueUpdate = 'failed';
+			}
+			return { total: merged.length, added: merged.length - new Set(mxgaWhitelist).size, queueUpdate };
+		}
+		case 'mxga-clear':
+			await api.storage.local.set({ mxgaWhitelist: [] });
+			return null;
+		default:
+			throw new Error('Invalid safelist change.');
+	}
+});
+
+const mxgaImportPage = api.runtime.getURL('src/pages/import/index.html');
+const queueImportPage = api.runtime.getURL('src/pages/queue/index.html');
+
 api.runtime.onMessage.addListener((m, s, r) => {
 	let response: MessageResponse;
 	(async (message: RuntimeMessage, sender) => {
@@ -142,6 +205,30 @@ api.runtime.onMessage.addListener((m, s, r) => {
 		// other message contents change based on the defined action
 		try {
 			switch (message?.action) {
+				case ChangeSafelistAction:
+					if (sender.id !== api.runtime.id) throw new Error('Invalid safelist sender.');
+					if (!['manual-add', 'manual-clear', 'mxga-add', 'mxga-clear'].includes(message.data?.kind)) {
+						throw new Error('Invalid safelist change.');
+					}
+					response = { status: SuccessStatus, result: await changeImportLists(message.data) };
+					break;
+
+				case ImportQueueAction: {
+					const page = sender.url?.split(/[?#]/)[0];
+					if (sender.id !== api.runtime.id || (page !== mxgaImportPage && page !== queueImportPage)) {
+						throw new Error('Invalid queue importer.');
+					}
+					response = {
+						status: SuccessStatus,
+						result: await changeImportLists({
+							kind: 'queue-import',
+							users: message.data.users,
+							checkHistory: page === mxgaImportPage,
+						}),
+					};
+					break;
+				}
+
 				case IsVerifiedAction:
 					const verifiedMessage = message.data as { user_id: string; handle: string };
 					const isVerified = await CheckDbIsUserLegacyVerified(

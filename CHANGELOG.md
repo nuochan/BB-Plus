@@ -9,6 +9,13 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.8.0 [2026.12.04]
+
+-   fix: fill MXGA blacklist previews from eligible entries and skip accounts recently marked unavailable in local History
+-   fix: validate Queue and safelist imports, report rejected files and preserve overlapping safelist updates
+-   update: explain startup delay, pacing and cooldowns on the Block Queue page
+-   fix: make the Match History count button update the toolbar count
+
 # v0.7.0 [2026.12.03]
 
 -   update: give the Block History summary, controls and account cards more space at narrow widths

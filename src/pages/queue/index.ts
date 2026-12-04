@@ -1,14 +1,13 @@
-import { commafy, notifyQueueReady, UsernameElement } from '../../utilities';
+import { commafy, importQueueAccounts, notifyQueueReady, updateSafelist, UsernameElement } from '../../utilities';
+import { parseQueueImport } from '../../models/import_lists';
 import { api, logstr } from '../../constants';
-import { AddUserToQueue, RemoveUsersFromQueue, RetryHeldQueueUser, WholeQueue } from '../../background/db';
+import { RemoveUsersFromQueue, RetryHeldQueueUser, WholeQueue } from '../../background/db';
 import '../style.css';
 import './style.css';
 
 async function unqueueUser(userId: string, screenName: string, safelist: boolean) {
 	if (safelist) {
-		const { unblocked } = await api.storage.sync.get({ unblocked: {} });
-		unblocked[userId] = screenName;
-		await api.storage.sync.set({ unblocked });
+		await updateSafelist({ kind: 'manual-add', entries: [[String(userId), screenName]] });
 	}
 
 	if (!await RemoveUsersFromQueue([userId])) {
@@ -93,100 +92,54 @@ document.addEventListener('DOMContentLoaded', () => {
 		setImporterOpen(importBlock.hidden);
 	});
 
-	const defaultInputText = 'Click or Drag to Import File';
+	const defaultInputText = 'Choose or drop JSON files';
 	const input = document.getElementById('block-import') as HTMLInputElement;
 	const importLabel = document.getElementById('block-import-label') as HTMLElement;
 	const inputStatus = importLabel.firstElementChild as HTMLElement;
 	inputStatus.innerText = defaultInputText;
-	let timeout: number | null = null;
+	async function onInput(files: FileList | null | undefined) {
+		if (!files?.length || input.disabled) return;
+		const batch = Array.from(files);
+		input.disabled = true;
+		input.value = '';
+		inputStatus.textContent = 'Importing…';
+		let added = 0;
+		let safelisted = 0;
+		let duplicates = 0;
+		const issues: string[] = [];
+		try {
+			for (const [index, file] of batch.entries()) {
+				let users: BlockUser[];
+				try {
+					users = parseQueueImport(await file.text());
+				} catch (error) {
+					const message = error instanceof SyntaxError ? 'Invalid JSON.' : (error as Error).message;
+					issues.push(`File ${index + 1}: ${message}`);
+					continue;
+				}
 
-	function onInput(files: FileList | null | undefined) {
-		if (timeout) {
-			clearTimeout(timeout);
-		}
-
-		if (!files?.length) {
-			return;
-		}
-
-		const reader = new FileReader();
-		let loaded: number = 0;
-		let failures: number = 0;
-		let safelisted: number = 0;
-		reader.addEventListener('load', l => {
-			inputStatus.innerText = 'importing...';
-			// @ts-ignore
-			const payload = l.target.result as string;
-			api.storage.sync
-				.get({ unblocked: {} })
-				.then(items => items.unblocked as { [k: string]: string | null })
-				.then(safelist => {
-					return new Promise<void>(async resolve => {
-						const userList = JSON.parse(payload) as BlockUser[];
-						for (const user of userList) {
-							try {
-								// explicitly check to make sure all fields are populated
-								if (
-									user?.user_id === undefined ||
-									user?.user?.name === undefined ||
-									user?.user?.screen_name === undefined ||
-									user?.reason === undefined
-								) {
-									throw new Error('user object could not be processed:');
-								}
-
-								if (safelist.hasOwnProperty(user.user_id)) {
-									safelisted++;
-									continue;
-								}
-
-								await AddUserToQueue(user);
-								loaded++;
-							} catch (_e) {
-								const e = _e as Error;
-								console.error(logstr, e.message, user, e);
-								failures++;
-							}
-						}
-						resolve();
-					})
-						.then(async () => {
-							if (loaded > 0) {
-								await notifyQueueReady();
-							}
-							console.log(
-								logstr,
-								'successfully loaded',
-								loaded,
-								'users into queue. failures:',
-								failures,
-							);
-							inputStatus.innerText = `loaded ${commafy(
-								loaded,
-							)} users into queue (${commafy(failures)} failures)`;
-							loadQueue();
-						})
-						.catch(e => {
-							console.error(logstr, e);
-							inputStatus.innerText = e.message;
-						})
-						.finally(() => {
-							timeout = setTimeout(() => {
-								inputStatus.innerText = 'Click or Drag to Import File';
-								timeout = null;
-							}, 10e3);
-						});
-				});
-		});
-		for (const i of files) {
-			reader.readAsText(i);
+				const result = await importQueueAccounts(users);
+				added += result.added;
+				safelisted += result.safelisted;
+				duplicates += result.duplicates;
+			}
+		} catch (error) {
+			console.error(logstr, 'queue import could not finish', error);
+			issues.push('Could not finish saving the queue. Try again.');
+		} finally {
+			inputStatus.textContent = [
+				`Added ${commafy(added)} accounts. Skipped ${commafy(safelisted)} safelisted and ${commafy(duplicates)} duplicate entries.`,
+				...issues,
+			].join(' ');
+			input.disabled = false;
+			if (added > 0) {
+				await notifyQueueReady();
+				await loadQueue().catch(error => console.error(logstr, 'could not refresh the queue', error));
+			}
 		}
 	}
 
-	input.addEventListener('input', e => {
-		const target = e.target as HTMLInputElement;
-		onInput(target.files);
-	});
+	input.addEventListener('input', () => void onInput(input.files));
 	importLabel.addEventListener('dragenter', e => e.preventDefault());
 	importLabel.addEventListener('dragover', e => e.preventDefault());
 	importLabel.addEventListener('drop', e => {

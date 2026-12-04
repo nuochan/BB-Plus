@@ -44,8 +44,8 @@ function normalizeHandle(value: unknown): string {
 	return value.trim().replace(/^@/, '').toLowerCase();
 }
 
-function normalizeId(value: unknown): string | null {
-	if (typeof value === 'string' && /^\d+$/.test(value)) {
+export function normalizeXUserId(value: unknown): string | null {
+	if (typeof value === 'string' && /^(?:0|[1-9]\d*)$/.test(value)) {
 		return value;
 	}
 	if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
@@ -87,7 +87,7 @@ function normalizeReasons(value: unknown): string[] {
 function toEntry(raw: Record<string, any>): MxgaEntry {
 	return {
 		handle: normalizeHandle(raw.handle),
-		userId: normalizeId(raw.x_user_id),
+		userId: normalizeXUserId(raw.x_user_id),
 		verdict: typeof raw.verdict_label === 'string' ? raw.verdict_label : null,
 		confidence: finiteNumber(raw.confidence),
 		reasons: normalizeReasons(raw.reasons),
@@ -165,16 +165,61 @@ export function parseMxgaApiList(kind: MxgaKind, input: unknown): MxgaList {
 // Highest-confidence entries first, then most independently reported, then
 // most recently published. Only entries with an X numeric ID can be queued,
 // because the block endpoint keys on the ID and handles can change.
-export function prioritizeBlacklist(entries: MxgaEntry[], limit: number): MxgaEntry[] {
-	return entries
-		.filter(entry => entry.userId !== null)
+export function selectBlacklist(
+	entries: MxgaEntry[],
+	limit: number,
+	safelisted: ReadonlySet<string>,
+	unavailable: ReadonlySet<string>,
+	queued: ReadonlySet<string>,
+) {
+	const candidates: (MxgaEntry & { userId: string })[] = [];
+	const skipped = { duplicates: 0, safelisted: 0, unavailable: 0, queued: 0 };
+	const seen = new Set<string>();
+	const ranked = entries
+		.filter((entry): entry is MxgaEntry & { userId: string } => entry.userId !== null)
 		.sort(
 			(a, b) =>
 				(b.confidence ?? 0) - (a.confidence ?? 0) ||
 				(b.reporters ?? 0) - (a.reporters ?? 0) ||
 				(b.publishedAt ?? 0) - (a.publishedAt ?? 0),
-		)
-		.slice(0, Math.max(0, limit));
+		);
+	for (const entry of ranked) {
+		const id = entry.userId;
+		if (seen.has(id)) {
+			skipped.duplicates++;
+			continue;
+		}
+		seen.add(id);
+		if (safelisted.has(id)) {
+			skipped.safelisted++;
+		} else if (unavailable.has(id)) {
+			skipped.unavailable++;
+		} else if (queued.has(id)) {
+			skipped.queued++;
+		} else {
+			candidates.push(entry);
+		}
+	}
+	return { candidates: candidates.slice(0, Math.max(0, limit)), eligible: candidates.length, skipped };
+}
+
+const UnavailableWindowMs = 7 * 24 * 60 * 60 * 1000;
+
+export function recentUnavailableIds(
+	records: { user_id: unknown; time: Date | number | string; state: number }[],
+	goneState: number,
+	now = Date.now(),
+): Set<string> {
+	const ids = new Set<string>();
+	for (const record of records) {
+		if (record.state !== goneState) continue;
+		const id = normalizeXUserId(record.user_id);
+		const time = new Date(record.time).valueOf();
+		if (id !== null && time <= now && time >= now - UnavailableWindowMs) {
+			ids.add(id);
+		}
+	}
+	return ids;
 }
 
 export function formatMxgaReason(entry: MxgaEntry): string {

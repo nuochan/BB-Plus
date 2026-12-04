@@ -22,7 +22,9 @@ This policy describes what BB-Plus handles when you use it.
   synchronized storage and may be synchronized by the browser across devices
   using the browser's sync service. The manually maintained safelist is also synchronized.
   The queue, block history, and imported Make X Great Again account IDs are kept
-  in extension local storage and IndexedDB.
+  in extension local storage and IndexedDB. When you import an MXGA blacklist,
+  BB-Plus checks the safelists and recent unavailable results in local History
+  before adding accounts to the queue.
 
 ## Network requests
 
@@ -50,7 +52,8 @@ It does not sell data.
 ## Storage and deletion
 
 History entries expire after 30 days and are removed during scheduled cleanup or
-when you view or export History. Choose **Clear History** to delete them sooner.
+when you open or export History or preview an MXGA blacklist. Choose
+**Clear History** to delete them sooner.
 Clearing local records leaves mutes and blocks already applied on X in place.
 The Queue, Safelist, and MXGA pages let you remove their records. The queue
 retains actions with an uncertain outcome for your review. An exported file

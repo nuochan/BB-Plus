@@ -1,5 +1,5 @@
 import { api, DefaultOptions, logstr } from '../constants.js';
-import { abbreviate, commafy } from '../utilities.js';
+import { abbreviate, clearSafelist, commafy, exportSafelist } from '../utilities.js';
 import { QueueLength } from '../background/db.js';
 import { FixedIntervalSeconds, normalizeActionPacing } from '../models/pacing.js';
 import './style.css';
@@ -159,23 +159,6 @@ function sliderMirror(
 				)
 				.then(() => updateSavedStatus(target.name + '-status'));
 		});
-	});
-}
-
-function exportSafelist() {
-	api.storage.sync.get({ unblocked: {} }).then(items => {
-		// the unblocked list needs to be put into a different format for export
-		const safelist = items.unblocked as { [k: string]: string | undefined };
-		const content =
-			'user_id,screen_name\n' +
-			Object.entries(safelist)
-				.map(i => i[0] + ',' + (i[1] ?? "this user's @ is not stored"))
-				.join('\n');
-		const e = document.createElement('a');
-		e.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(content);
-		e.target = '_blank';
-		e.download = 'bb-plus-safelist.csv';
-		e.click();
 	});
 }
 
@@ -474,17 +457,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		document
 			.getElementsByName('export-safelist')
 			.forEach(e => e.addEventListener('click', exportSafelist));
-		document.getElementsByName('clear-safelist').forEach(e => {
-			e.addEventListener('click', () =>
-				api.storage.sync
-					.set({ unblocked: {} })
-					.then(() =>
-						document
-							.getElementsByName('safelist-status')
-							.forEach(s => (s.innerText = 'cleared safelist.')),
-					),
-			);
-		});
+		document.getElementsByName('clear-safelist').forEach(e => e.addEventListener('click', clearSafelist));
 	});
 
 	// set the block value immediately

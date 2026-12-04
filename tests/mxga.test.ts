@@ -6,7 +6,8 @@ import {
 	mergeIds,
 	parseMxgaApiList,
 	parseMxgaList,
-	prioritizeBlacklist,
+	recentUnavailableIds,
+	selectBlacklist,
 } from '../src/models/mxga.ts';
 
 const blacklist = {
@@ -94,7 +95,7 @@ test('rejects unknown schemas and malformed snapshots', () => {
 
 test('prioritises by confidence, reporters, then recency and drops missing ids', () => {
 	const parsed = parseMxgaList(blacklist);
-	const selected = prioritizeBlacklist(parsed.entries, 10);
+	const { candidates: selected } = selectBlacklist(parsed.entries, 10, new Set(), new Set(), new Set());
 
 	assert.deepEqual(
 		selected.map(entry => entry.handle),
@@ -104,8 +105,48 @@ test('prioritises by confidence, reporters, then recency and drops missing ids',
 
 test('respects the import limit', () => {
 	const parsed = parseMxgaList(blacklist);
-	assert.equal(prioritizeBlacklist(parsed.entries, 1).length, 1);
-	assert.equal(prioritizeBlacklist(parsed.entries, 0).length, 0);
+	assert.equal(selectBlacklist(parsed.entries, 1, new Set(), new Set(), new Set()).candidates.length, 1);
+	assert.equal(selectBlacklist(parsed.entries, 0, new Set(), new Set(), new Set()).candidates.length, 0);
+});
+
+test('fetched lists and snapshots fill the limit after excluding protected and duplicate IDs', () => {
+	const list = [
+		{ handle: 'manual', x_user_id: '1', confidence: 1 },
+		{ handle: 'imported', x_user_id: '2', confidence: 0.99 },
+		{ handle: 'gone', x_user_id: '3', confidence: 0.98 },
+		{ handle: 'duplicate', x_user_id: '4', confidence: 0.3 },
+		{ handle: 'first', x_user_id: '4', confidence: 0.95 },
+		{ handle: 'queued', x_user_id: '6', confidence: 0.96 },
+		{ handle: 'noid', x_user_id: null, confidence: 0.94 },
+		{ handle: 'padded', x_user_id: '0001', confidence: 0.93 },
+		{ handle: 'second', x_user_id: '5', confidence: 0.9 },
+	];
+	for (const source of [parseMxgaApiList('blacklist', { list }), parseMxgaList({ schema: 1, list })]) {
+		const queued = new Set(['6']);
+		const selection = selectBlacklist(source.entries, 2, new Set(['1', '2']), new Set(['3']), queued);
+		assert.deepEqual(selection.candidates.map(entry => entry.handle), ['first', 'second']);
+		assert.equal(selection.eligible, 2);
+		assert.equal(selectBlacklist(source.entries, 1, new Set(['1', '2']), new Set(['3']), queued).eligible, 2);
+		assert.deepEqual(selection.skipped, { duplicates: 1, safelisted: 2, unavailable: 1, queued: 1 });
+		assert.equal(source.withoutId, 2);
+	}
+});
+
+test('recognises recent unavailable results across legacy IDs and timestamp formats', () => {
+	const now = Date.UTC(2026, 11, 3);
+	const deadline = now - 7 * 86400000;
+	const gone = 2;
+	const ids = recentUnavailableIds([
+		{ user_id: 1, time: deadline, state: gone },
+		{ user_id: '2058678312587993088', time: new Date(now), state: gone },
+		{ user_id: '3', time: new Date(now - 1).toISOString(), state: gone },
+		{ user_id: '4', time: deadline - 1, state: gone },
+		{ user_id: '5', time: now, state: 0 },
+		{ user_id: '6', time: 'invalid', state: gone },
+		{ user_id: '7', time: now + 1, state: gone },
+		{ user_id: Number.MAX_SAFE_INTEGER + 1, time: now, state: gone },
+	], gone, now);
+	assert.deepEqual([...ids], ['1', '2058678312587993088', '3']);
 });
 
 test('formats a reason line without losing the verdict', () => {
