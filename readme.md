@@ -132,10 +132,16 @@ accounts that BB-Plus has not blocked yet.
 
 ## Install from a release
 
-When a release is published, download the Chrome or Firefox ZIP from the
-[Releases page](https://github.com/nuochan/BB-Plus/releases), unpack it, and load it
-with the steps below. Edge uses the same build as Chrome. The releases also include
-an experimental unsigned macOS Safari app ZIP for beta testing.
+Download the Chromium or Firefox ZIP from the
+[Releases page](https://github.com/nuochan/BB-Plus/releases).
+
+- Chrome and Edge use the same Chromium ZIP. Extract it, then select the extracted
+  folder with **Load unpacked** on the browser's extensions page. For older
+  releases, either the Chrome or Edge ZIP works in both browsers.
+- In Firefox, select the Firefox ZIP with **Load Temporary Add-on** in
+  `about:debugging#/runtime/this-firefox`.
+
+The releases also include an experimental unsigned macOS Safari app ZIP for beta testing.
 
 ## Install from source
 

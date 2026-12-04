@@ -9,6 +9,11 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.7.0 [2026.12.03]
+
+-   update: give the Block History summary, controls and account cards more space at narrow widths
+-   update: distribute a shared Chromium ZIP for Chrome and Microsoft Edge alongside the Firefox ZIP
+
 # v0.6.0 [2026.12.03]
 
 -   fix: require acceptance of the current disclosure before X processing, support withdrawal, and disable private-window access

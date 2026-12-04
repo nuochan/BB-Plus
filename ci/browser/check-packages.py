@@ -18,7 +18,7 @@ def check_png(archive, path, size):
     assert struct.unpack(">II", data[16:24]) == (size, size), f"{path}: incorrect dimensions"
     assert data[25] in (4, 6), f"{path}: missing alpha channel"
 
-for browser in ("chrome", "edge", "firefox"):
+for browser in ("chromium", "firefox"):
     path = Path(f"bb-plus-{browser}-{version}.zip")
     with ZipFile(path) as archive:
         assert archive.testzip() is None, f"{path}: corrupt archive"
@@ -60,7 +60,3 @@ for browser in ("chrome", "edge", "firefox"):
             assert "<title>BB-Plus" in html, f"{page}: incorrect page branding"
         assert not any("node_modules" in Path(n).parts for n in names)
     print(f"{browser}: package structure verified")
-
-chrome = Path(f"bb-plus-chrome-{version}.zip").read_bytes()
-edge = Path(f"bb-plus-edge-{version}.zip").read_bytes()
-assert chrome == edge, "Edge and Chrome must use the same MV3 package"
