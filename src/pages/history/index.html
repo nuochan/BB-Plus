@@ -9,16 +9,20 @@
 	</head>
 	<!-- ♀ -->
 	<body>
-		<main>
-			<h1>Block History</h1>
-			<p class="subtitle">Accounts may be handled while this page is open, refresh to update</p>
-			<p class="blocked-users-count">
-				handled <span name="blocked-users-count"></span> accounts so far!
-			</p>
-			<p id="detailed-counts" class="subtitle"></p>
-			<p>History entries expire after 30 days.</p>
-			<button id="clear-history" type="button" disabled>Clear History</button>
-			<p id="history-status" role="status"></p>
+		<main class="history-page">
+			<header class="history-header">
+				<h1>Block History</h1>
+				<p class="subtitle">Refresh to see accounts handled since you opened this page.</p>
+			</header>
+			<div class="history-summary">
+				<p class="blocked-users-count">Accounts handled: <span name="blocked-users-count"></span></p>
+				<p id="detailed-counts" class="subtitle"></p>
+			</div>
+			<div class="history-controls">
+				<p>History entries expire after 30 days.</p>
+				<button id="clear-history" type="button" disabled>Clear History</button>
+				<p id="history-status" role="status"></p>
+			</div>
 			<p id="reset-counter">
 				The toolbar count is <span id="block-counter-current-value"></span>.
 				<button>Match History count</button> sets it to <span name="blocked-users-count"></span>.
