@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.8.1 [2026.12.04]
+
+-   chore: pause Safari CI and release packaging through v1.0.0
+
 # v0.8.0 [2026.12.04]
 
 -   fix: fill MXGA blacklist previews from eligible entries and skip accounts recently marked unavailable in local History

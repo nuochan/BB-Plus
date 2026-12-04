@@ -146,7 +146,8 @@ Download the Chromium or Firefox ZIP from the
 - In Firefox, select the Firefox ZIP with **Load Temporary Add-on** in
   `about:debugging#/runtime/this-firefox`.
 
-The releases also include an experimental unsigned macOS Safari app ZIP for beta testing.
+Safari builds are paused through `1.0.0`. The experimental unsigned Safari ZIP remains
+available on the [`0.8.0` release](https://github.com/nuochan/BB-Plus/releases/tag/v0.8.0).
 
 ## Install from source
 
@@ -193,15 +194,13 @@ Safari 17 or later.
 4. In Safari, open **Settings > Extensions**, enable **BB-Plus**, and while
    testing allow unsigned extensions from the **Develop** menu if Safari asks.
 
-Alternatively, download `bb-plus-safari-macos-unsigned-<version>.zip` from
-GitHub Releases, extract the app and try launching it on macOS. In Safari 17 or
+For the experimental `0.8.0` Safari build, download `bb-plus-safari-macos-unsigned-0.8.0.zip`
+from the `0.8.0` release, extract the app and try launching it on macOS. In Safari 17 or
 later, enable web developer features in Settings > Advanced, then use Settings >
 Developer > Allow unsigned extensions for beta testing. Safari resets that option
 when it quits. See [Apple's testing instructions](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension).
-The app is unsigned and not notarized; macOS may refuse to launch it. The build
-is checked by CI, but actual Safari runtime and installation from the archive have
-not been verified by the maintainers. Do not treat it as a production-ready
-installation. Please report failures with the console output.
+The app is unsigned and not notarized, and macOS may refuse to launch it. Safari
+runtime validation is deferred until after `1.0.0`.
 
 ## Development
 
@@ -237,9 +236,7 @@ marketplace targets.
 ## Roadmap
 
 - Improve database and queue reliability, import/export correctness, and parser resilience.
-- Safari App Store publication: defer Apple Developer Program enrollment, signing,
-  and store submission. Experimental unsigned macOS builds remain available through
-  GitHub Releases; actual Safari runtime validation is still needed.
+- Revisit Safari CI, packaging, runtime validation and App Store distribution after `1.0.0`.
 
 ## Notes and limitations
 
