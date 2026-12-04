@@ -20,13 +20,13 @@
 ## Packages
 
 ```shell
-make edge  # produces both Chrome and Edge ZIPs
+make chromium
 make firefox
 python3 ci/browser/check-packages.py
 ```
 
-Inspect the three marketplace ZIPs (`bb-plus-chrome-<version>.zip`,
-`bb-plus-edge-<version>.zip`, `bb-plus-firefox-<version>.zip`):
+Inspect the Chromium and Firefox ZIPs (`bb-plus-chromium-<version>.zip` and
+`bb-plus-firefox-<version>.zip`). Chrome and Microsoft Edge use the Chromium ZIP.
 
 -   `manifest.json` has the right version and name.
 -   Firefox has `browser_specific_settings.gecko.id` and
@@ -37,13 +37,16 @@ Inspect the three marketplace ZIPs (`bb-plus-chrome-<version>.zip`,
 
 After the PR merges to `main`, publish a GitHub release from the signed version
 tag at the merge commit. Verify that the release workflow attaches the versioned
-Chrome, Edge and Firefox ZIPs. Share the release link and the scenarios to test.
+Chromium and Firefox ZIPs. Include this line in the release notes and share the
+release link and the scenarios to test.
+
+> Chrome and Microsoft Edge use the same file. Download the Chromium ZIP for either browser.
 
 ## Manual browser acceptance before store submission
 
 PR CI runs the unpacked MV3 extension in Playwright Chromium and branded Edge
 on Windows, installs the packaged Firefox MV2 add-on temporarily in Firefox
-on Linux, verifies Chrome/Edge/Firefox ZIP structure, and builds an unsigned
+on Linux, verifies the Chromium and Firefox ZIP structure, and builds an unsigned
 macOS Safari app with Xcode. The Edge and Firefox tests exercise extension
 pages, sync storage, background messaging, a synthetic IndexedDB queue round
 trip, and integration consent persistence and revocation. Safari runtime,
@@ -60,8 +63,8 @@ release version, package digest and result with the release. Verify:
 - For parser, blocking, scheduling or permission changes, one reversible mute
   or block on live X using a dedicated test account.
 
-For Edge on Windows, load the unpacked Edge ZIP via edge://extensions in
-developer mode. The separate Selenium Edge job uses the actual Microsoft Edge browser.
+For Chrome and Edge, extract the Chromium ZIP and select the folder using
+**Load unpacked**. The separate Selenium Edge job uses the actual Microsoft Edge browser.
 For Firefox, load the converted MV2 package as a temporary add-on.
 
 ## Safari experimental download and App Store roadmap
@@ -77,7 +80,7 @@ membership and signing/distribution preparation.
 
 ## Submit to the stores
 
-1. Upload the Chrome ZIP; complete the Privacy practices tab from
+1. Upload the Chromium ZIP to the Chrome Web Store. Complete the Privacy practices tab from
    `chrome-privacy-practices.md`.
 2. Upload the same ZIP to Edge Add-ons; the listing text is shared.
 3. Upload the Firefox ZIP to AMO; complete the data-collection declaration and attach

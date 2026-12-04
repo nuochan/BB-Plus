@@ -30,16 +30,16 @@ jobs:
           retention-days: 7
       - name: Package browser zips
         run: |
-          make edge
+          make chromium
           make firefox
           python3 ci/browser/check-packages.py
       - name: Attach zips to the release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           files: |
-            bb-plus-chrome-*.zip
-            bb-plus-edge-*.zip
+            bb-plus-chromium-*.zip
             bb-plus-firefox-*.zip
+          fail_on_unmatched_files: true
 
   safari-macos:
     name: Experimental unsigned Safari release

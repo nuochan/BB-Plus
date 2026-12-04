@@ -66,9 +66,9 @@ jobs:
         with:
           name: bb-plus-build
           path: build
-      - name: Package Chrome, Edge and Firefox
+      - name: Package Chromium and Firefox
         run: |
-          make edge
+          make chromium
           make firefox
       - name: Verify browser packages
         run: |
@@ -77,7 +77,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bb-plus-release-zips
-          path: "bb-plus-*.zip"
+          path: |
+            bb-plus-chromium-*.zip
+            bb-plus-firefox-*.zip
           if-no-files-found: error
 
   browser-runtime:

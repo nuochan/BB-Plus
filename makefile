@@ -43,20 +43,12 @@ firefox:
 	cd build; zip "bb-plus-firefox-${VERSION}.zip" -r *
 	mv "build/bb-plus-firefox-${VERSION}.zip" "bb-plus-firefox-${VERSION}.zip"
 
-.PHONY: chrome
-chrome:
-# ifneq (,$(wildcard bb-plus-chrome-$(VERSION).zip))
-# 	rm "bb-plus-chrome-${VERSION}.zip"
-# endif
-
+.PHONY: chromium
+chromium:
 	cp LICENSE build/LICENSE
 	cp readme.md build/readme.md
-	cd build; zip "bb-plus-chrome-${VERSION}.zip" -r *
-	mv "build/bb-plus-chrome-${VERSION}.zip" "bb-plus-chrome-${VERSION}.zip"
-
-.PHONY: edge
-edge: chrome
-	cp "bb-plus-chrome-${VERSION}.zip" "bb-plus-edge-${VERSION}.zip"
+	cd build && zip "bb-plus-chromium-${VERSION}.zip" -r *
+	mv "build/bb-plus-chromium-${VERSION}.zip" "bb-plus-chromium-${VERSION}.zip"
 
 .PHONY: safari
 safari:
