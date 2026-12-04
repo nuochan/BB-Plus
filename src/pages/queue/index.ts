@@ -35,12 +35,17 @@ async function loadQueue() {
 
 		if (delivery) {
 			const status = document.createElement('p');
+			status.className = 'queue-status';
 			status.textContent = delivery === 'sending'
 				? 'Action in progress. Refresh the queue to check its outcome.'
 				: 'Outcome unknown. Check the account on X before retrying or removing it.';
 			div.appendChild(status);
 		}
 		if (delivery === 'sending') continue;
+
+		const actions = document.createElement('span');
+		actions.className = 'queue-actions';
+		div.appendChild(actions);
 
 		const addButton = (label: string, run: () => Promise<void>) => {
 			const button = document.createElement('button');
@@ -56,19 +61,21 @@ async function loadQueue() {
 					buttons.forEach(control => { control.disabled = false; });
 				}
 			};
-			div.appendChild(button);
+			actions.appendChild(button);
+			return button;
 		};
 		addButton('remove', () => unqueueUser(user_id, user.screen_name, false));
 		addButton('never block', () => unqueueUser(user_id, user.screen_name, true));
 
 		if (delivery === 'needs-review') {
-			addButton('retry', async () => {
+			const retry = addButton('retry', async () => {
 				if (!confirm('Retry this action? First check whether the account is already muted or blocked on X.')) return;
 				if (!await RetryHeldQueueUser(user_id)) {
 					throw new Error('This queued action changed. Refresh the queue and review its status.');
 				}
 				await notifyQueueReady();
 			});
+			retry.className = 'queue-retry';
 		}
 	}
 }
