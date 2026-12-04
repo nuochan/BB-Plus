@@ -578,7 +578,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 		const retryAt = consumer.cooldownUntil();
 		await finish({ kind: 'release', retryAt });
 		consumer.deferUntil(retryAt);
-		console.warn(logstr, `rate limited by x.com, retained ${FormatLegacyName(user.user)} in the queue.`);
+		console.warn(logstr, 'rate limited by x.com. Queue delivery has paused.');
 		return false;
 	}
 	if (!response.ok) {

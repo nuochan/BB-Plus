@@ -170,6 +170,7 @@ interface QueueUser {
 	reason: number;
 	external_reason?: string;
 	deliveryToken?: string;
+	discardOnRelease?: boolean;
 }
 
 type LegacyQueueUser = Omit<BlockUser, 'user_id'> & {
@@ -626,7 +627,13 @@ function recordQueuedOutcome(tx: IDBTransaction, store: IDBObjectStore, row: Que
 function releaseQueuedRow(store: IDBObjectStore, row: QueueUser) {
 	row.queue = -row.queue;
 	delete row.deliveryToken;
+	delete row.discardOnRelease;
 	store.put(row);
+}
+
+function releaseDispatchedRow(store: IDBObjectStore, row: QueueUser) {
+	if (row.discardOnRelease) store.delete(row.user_id);
+	else releaseQueuedRow(store, row);
 }
 
 export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
@@ -652,7 +659,7 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 						if (outcome.kind === 'record') {
 							recordQueuedOutcome(tx, store, row, outcome.state);
 						} else {
-							releaseQueuedRow(store, row);
+						releaseDispatchedRow(store, row);
 							if (retryAt !== undefined) {
 								control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
 								store.put(control);
@@ -686,7 +693,7 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 					store.delete(active.key);
 					break;
 				case 'release':
-					if (sent) releaseQueuedRow(store, row);
+					if (sent) releaseDispatchedRow(store, row);
 					if (retryAt !== undefined) {
 						control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
 					}
@@ -733,6 +740,34 @@ export function RemoveUsersFromQueue(userIds: string[]): Promise<boolean> {
 				if (!sending || key !== active.key) store.delete(key);
 			}
 			done(!sending);
+		};
+	});
+}
+
+export function ClearQueue(): Promise<{ inProgress: boolean }> {
+	return updateQueue((store, control, done) => {
+		const clear = (sending?: QueueUser) => {
+			store.clear();
+			if (sending) {
+				// Retain the correlation for History without allowing an automatic retry.
+				sending.discardOnRelease = true;
+				store.put(sending);
+			} else {
+				delete control.active;
+			}
+			store.put(control);
+			done({ inProgress: sending !== undefined });
+		};
+
+		const active = control.active;
+		if (!active || active.expiresAt <= Date.now()) {
+			clear();
+			return;
+		}
+		const request = store.get(active.key);
+		request.onsuccess = () => {
+			const row = request.result as QueueUser | undefined;
+			clear(row && row.queue < 0 ? row : undefined);
 		};
 	});
 }

@@ -55,9 +55,10 @@ History entries expire after 30 days and are removed during scheduled cleanup or
 when you open or export History or preview an MXGA blacklist. Choose
 **Clear History** to delete them sooner.
 Clearing local records leaves mutes and blocks already applied on X in place.
-The Queue, Safelist, and MXGA pages let you remove their records. The queue
-retains actions with an uncertain outcome for your review. An exported file
-stays wherever you save it.
+Use **Clear Queue** to remove queued accounts from this browser. A request already
+in progress can finish, and its result may appear in History or stay in the queue
+for review if its outcome is uncertain. The Safelist and MXGA pages have their own
+removal controls. An exported file stays wherever you save it.
 
 Uninstalling removes local extension data from that profile. Use the extension's
 safelist controls and your browser's sync controls to manage synced data across

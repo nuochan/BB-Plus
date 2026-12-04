@@ -352,11 +352,75 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       await db.ClearHistory();
       const cleared = (await db.WholeHistory()).length === 0;
       const queueAfterClear = await db.WholeQueue();
+
+      let bulkClear;
+      try {
+        now = originalNow() + 600_000;
+        Date.now = () => now;
+        const account = id => ({ user_id: id, user: { name: 'Clear fixture', screen_name: 'clear_' + id }, reason: 1 });
+        const dispatchNext = async () => {
+          const action = await second.ClaimUserFromQueue();
+          if (action.status !== 'claimed' || !await second.BeginQueuedAction(action.token)) {
+            throw new Error('Clear fixture needs a started action');
+          }
+          return action;
+        };
+        await db.AddUserToHistory({ ...account('6000'), state: 0, time: new Date(now) });
+        const reserved = await second.ClaimUserFromQueue();
+        if (reserved.status !== 'claimed') throw new Error('Clear fixture needs a pending reservation');
+        const withoutSend = await db.ClearQueue();
+        const cancelledBegin = await second.BeginQueuedAction(reserved.token);
+        const remainingAfterClear = await db.QueueLength();
+
+        await db.AddUserToQueue(account('6001'));
+        const started = await dispatchNext();
+        await db.AddUserToQueue(account('6002'));
+        const withSend = await db.ClearQueue();
+        const sendingRows = (await second.WholeQueue()).map(row => [row.user_id, row.delivery]);
+        const recorded = await second.FinishQueuedAction(started.token, { kind: 'record', state: 0 });
+        const clearHistoryIds = (await db.WholeHistory()).map(row => row.user_id);
+
+        now += 50_001;
+        await db.AddUserToQueue(account('6003'));
+        const limited = await dispatchNext();
+        await db.ClearQueue();
+        now += 60_001;
+        await db.ClaimUserFromQueue();
+        const retryAt = now + 120_000;
+        const acceptedRelease = await second.FinishQueuedAction(limited.token, { kind: 'release', retryAt }, '6003');
+        const remainingAfterRelease = await db.QueueLength();
+        await db.AddUserToQueue(account('6004'));
+        await db.ClearQueue();
+        await db.AddUserToQueue(account('6005'));
+        const cooldownAfterClear = await second.ClaimUserFromQueue();
+
+        now = retryAt;
+        const unknown = await dispatchNext();
+        await db.ClearQueue();
+        await second.FinishQueuedAction(unknown.token, { kind: 'hold' });
+        const rowsForReview = (await db.WholeQueue()).map(row => [row.user_id, row.delivery]);
+        await db.ClearQueue();
+        const remainingAfterReview = await db.QueueLength();
+
+        now += 50_001;
+        await db.AddUserToQueue(account('6006'));
+        const released = await dispatchNext();
+        await db.ClearQueue();
+        await second.FinishQueuedAction(released.token, { kind: 'release' });
+        const remainingAfterImmediateRelease = await db.QueueLength();
+        bulkClear = {
+          withoutSend, cancelledBegin, remainingAfterClear, withSend, sendingRows, recorded, clearHistoryIds,
+          acceptedRelease, remainingAfterRelease, retryAt, cooldownAfterClear, rowsForReview, remainingAfterReview,
+          remainingAfterImmediateRelease,
+        };
+      } finally {
+        Date.now = originalNow;
+      }
       const higherVersion = await openDb(3);
       higherVersion.close();
       const failedStart = await importDb();
       const openFailure = await settle(failedStart.ClaimUserFromQueue());
-      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, openFailure, retainedHistoryIds, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
+      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, bulkClear, openFailure, retainedHistoryIds, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
     });
 
     assert.equal(result.legacyVerification.downloadsBeforeConsent, 0, 'neither legacy entry point may fetch before acceptance');
@@ -418,8 +482,23 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
     assert.equal(delivery.late.acceptedResult, true, 'a late confirmed result may settle its unchanged held row');
     assert.ok(delivery.late.history.includes(delivery.late.lateUserId));
     assert.ok(Number.isFinite(delivery.late.owning), 'settling a held row must leave the successor reservation intact');
+    const bulkClear = result.bulkClear;
+    assert.deepEqual(bulkClear.withoutSend, { inProgress: false });
+    assert.equal(bulkClear.cancelledBegin, null, 'Clear Queue must cancel a pending reservation');
+    assert.equal(bulkClear.remainingAfterClear, 0, 'Clear Queue must remove queued and held accounts');
+    assert.deepEqual(bulkClear.withSend, { inProgress: true });
+    assert.deepEqual(bulkClear.sendingRows, [['6001', 'sending']], 'Clear Queue must retain only the active dispatch');
+    assert.equal(bulkClear.recorded, true);
+    assert.deepEqual(bulkClear.clearHistoryIds, ['6000', '6001'], 'confirmed results must still reach History');
+    assert.equal(bulkClear.acceptedRelease, true);
+    assert.equal(bulkClear.remainingAfterRelease, 0, 'a cleared dispatch must stay out of the queue after a late release');
+    assert.deepEqual(bulkClear.cooldownAfterClear, { status: 'waiting', retryAt: bulkClear.retryAt },
+      'Clear Queue must preserve a shared cooldown for later imports');
+    assert.deepEqual(bulkClear.rowsForReview, [['6005', 'needs-review']], 'an uncertain result must still be reviewed');
+    assert.equal(bulkClear.remainingAfterReview, 0, 'Clear Queue must allow explicit removal of held rows');
+    assert.equal(bulkClear.remainingAfterImmediateRelease, 0, 'an immediate release must also honour Clear Queue');
     assert.equal(result.openFailure.error, 'VersionError', 'database open failure must settle the queue claim');
-    console.log('Queue database smoke passed: legacy migration, cold start, reservation recovery, atomic History, review and shared cooldown');
+    console.log('Queue database smoke passed: migration, reservation recovery, atomic History, review, cooldown and bulk clear');
   } finally {
     await page.close();
   }

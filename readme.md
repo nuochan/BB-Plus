@@ -49,6 +49,10 @@ outcome is uncertain, the Queue page keeps the account available for review.
 Check the account on X before retrying or removing it. A rate-limit delay
 applies across all X tabs in the browser profile.
 
+Use **Clear Queue** to remove all queued accounts from this browser. A request
+already in progress can finish and report its result. It will be removed from
+the queue if X asks BB-Plus to retry it. Review any entry with an uncertain outcome.
+
 The default action is a **mute**, not a block. Blocking is one toggle away in the
 popup; muting is the safer starting point because it is easier to reverse and does
 not make the account mutually invisible.

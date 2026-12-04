@@ -19,8 +19,12 @@
 	text-align: start;
 }
 
-#db-limit-reached {
-	display: none;
+.queue-controls {
+	margin-block-end: 1.25rem;
+}
+
+#queue-clear-status:not(:empty) {
+	margin-block-start: 0.75rem;
 }
 
 #importer p {

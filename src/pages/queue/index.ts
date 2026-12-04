@@ -1,9 +1,15 @@
 import { commafy, importQueueAccounts, notifyQueueReady, updateSafelist, UsernameElement } from '../../utilities';
 import { parseQueueImport } from '../../models/import_lists';
 import { api, logstr } from '../../constants';
-import { RemoveUsersFromQueue, RetryHeldQueueUser, WholeQueue } from '../../background/db';
+import { ClearQueue, RemoveUsersFromQueue, RetryHeldQueueUser, WholeQueue } from '../../background/db';
 import '../style.css';
 import './style.css';
+
+const queueDiv = document.getElementById('block-queue') as HTMLElement;
+const clearQueueButton = document.querySelector<HTMLButtonElement>('#clear-queue')!;
+const clearStatus = document.getElementById('queue-clear-status') as HTMLElement;
+const dbLimitReached = document.getElementById('db-limit-reached') as HTMLElement;
+let clearingQueue = false;
 
 async function unqueueUser(userId: string, screenName: string, safelist: boolean) {
 	if (safelist) {
@@ -16,15 +22,12 @@ async function unqueueUser(userId: string, screenName: string, safelist: boolean
 }
 
 async function loadQueue() {
-	const queueDiv = document.getElementById('block-queue') as HTMLElement;
 	const items = await WholeQueue();
+	clearQueueButton.disabled = clearingQueue || items.length === 0;
+	dbLimitReached.hidden = items.length < 10_000;
 	if (items.length === 0) {
-		queueDiv.textContent = 'your block queue is empty';
+		queueDiv.textContent = 'Your block queue is empty.';
 		return;
-	}
-	if (items.length >= 10e3) {
-		const dbLimitReached = document.getElementById('db-limit-reached') as HTMLElement;
-		dbLimitReached.style.display = 'block';
 	}
 
 	queueDiv.replaceChildren();
@@ -79,6 +82,27 @@ async function loadQueue() {
 		}
 	}
 }
+
+clearQueueButton.addEventListener('click', async () => {
+	if (!confirm('Clear all queued accounts in this browser? An action already in progress can finish.')) return;
+	clearingQueue = true;
+	clearQueueButton.disabled = true;
+	clearStatus.textContent = '';
+	try {
+		const { inProgress } = await ClearQueue();
+		clearStatus.textContent = inProgress ? 'Queue cleared. One action was already in progress.' : 'Queue cleared.';
+		await loadQueue().catch(error => {
+			console.error(logstr, 'could not refresh the cleared queue', error);
+			clearStatus.textContent += ' Refresh the page to update the list.';
+		});
+	} catch (error) {
+		console.error(logstr, 'could not clear the queue', error);
+		clearStatus.textContent = 'BB-Plus could not clear the queue. Please try again.';
+	} finally {
+		clearingQueue = false;
+		clearQueueButton.disabled = queueDiv.childElementCount === 0;
+	}
+});
 
 loadQueue().catch(error => console.error(logstr, 'could not load the queue', error));
 
