@@ -30,6 +30,9 @@ the next breakage is easier to find.
 Licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE) and the
 [privacy policy](https://nuochan.github.io/BB-Plus/privacy.html).
 
+For support, email [bb-plus@nuochen.dev](mailto:bb-plus@nuochen.dev) or use the
+[GitHub issue tracker](https://github.com/nuochan/BB-Plus/issues).
+
 ## What it does
 
 The extension watches the X API responses that the page already loads, identifies

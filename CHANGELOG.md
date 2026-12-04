@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.8.2 [2026.12.04]
+
+-   docs: add the BB-Plus support email to the project website and listing guidance
+
 # v0.8.1 [2026.12.04]
 
 -   chore: pause Safari CI and release packaging through v1.0.0
