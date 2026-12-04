@@ -1,5 +1,5 @@
-import { api, logstr } from '../constants';
-import { MakeToast, RemoveUserBlockHistory } from '../utilities';
+import { logstr } from '../constants';
+import { MakeToast, RemoveUserBlockHistory, updateSafelist } from '../utilities';
 import { UnblockCache } from '../shared';
 
 export function HandleUnblock(e: CustomEvent<BlueBlockerEvent>, body: any, config: Config) {
@@ -16,9 +16,10 @@ export function HandleUnblock(e: CustomEvent<BlueBlockerEvent>, body: any, confi
 
 	RemoveUserBlockHistory(user_id).catch(console.error); // just log the error in case the user doesn't exist
 	UnblockCache.add(user_id);
-	const unblocked = config.unblocked;
-	unblocked[user_id] = body.screen_name;
-	api.storage.sync
-		.set({ unblocked })
-		.then(() => MakeToast(`okay, @${body.screen_name} won't be blocked again.`, config));
+	void updateSafelist({ kind: 'manual-add', entries: [[user_id, body.screen_name]] })
+		.then(() => MakeToast(`okay, @${body.screen_name} won't be blocked again.`, config))
+		.catch(() => {
+			UnblockCache.delete(user_id);
+			MakeToast('Could not save this account to the safelist.', config, { warn: true });
+		});
 }

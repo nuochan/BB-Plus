@@ -95,6 +95,8 @@ export const [
 	FinishQueueAction,
 	ConsentGranted,
 	ConsentWithdrawn,
+	ChangeSafelistAction,
+	ImportQueueAction,
 ] = [
 	'is_verified',
 	'add_user_to_history',
@@ -105,6 +107,8 @@ export const [
 	'finish_queued_action',
 	'consent_granted',
 	'consent_withdrawn',
+	'change_safelist',
+	'import_queue',
 ];
 export const SuccessStatus: SuccessStatus = 'SUCCESS';
 export const ErrorStatus: ErrorStatus = 'ERROR';

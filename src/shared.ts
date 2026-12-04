@@ -51,6 +51,7 @@ import {
 	getAffiliateLabelType,
 	exceedsFollowerThreshold,
 	isBlockableVerifiedType,
+	updateSafelist,
 } from './utilities';
 
 import { integrationAccount, isCurrentIntegrationConsent } from './models/integration_consent';
@@ -151,10 +152,12 @@ async function unblockUser(
 ) {
 	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) return;
 	UnblockCache.add(user_id);
-	api.storage.sync.get({ unblocked: {} }).then(items => {
-		items.unblocked[String(user_id)] = user.screen_name;
-		api.storage.sync.set(items);
-	});
+	void updateSafelist({ kind: 'manual-add', entries: [[String(user_id), user.screen_name]] })
+		.catch(async () => {
+			UnblockCache.delete(user_id);
+			const config = await api.storage.sync.get(DefaultOptions) as Config;
+			MakeToast('Could not save this account to the safelist.', config, { warn: true });
+		}).catch(error => console.error(logstr, 'could not show the safelist error', error));
 
 	const match = window.location.href.match(twitterWindowRegex);
 

@@ -22,6 +22,10 @@ const detailedCounts = document.getElementById('detailed-counts')!;
 const resetCounter = document.getElementById('reset-counter')!;
 let historyCleared = false;
 
+function countsAsHandled(item: BlockedUser): boolean {
+	return item.state === HistoryStateBlocked || item.state === HistoryStateUnblocked;
+}
+
 clearButton.addEventListener('click', async () => {
 	if (!confirm('Clear the records BB-Plus keeps in this browser? Actions already applied on X stay in place.')) return;
 	clearButton.disabled = true;
@@ -48,7 +52,7 @@ blockCounter
 		clearButton.disabled = false;
 
 		queueDiv.innerText = '';
-		let blockedCount: number = 0;
+		const blockedCount = users.filter(countsAsHandled).length;
 
 		const reasons: { [r: number]: number } = {};
 		users.sort((left, right) => new Date(right.time).getTime() - new Date(left.time).getTime()).forEach(item => {
@@ -70,13 +74,11 @@ blockCounter
 			switch (item.state) {
 				case HistoryStateBlocked:
 					state = 'blocked';
-					blockedCount++;
 					reasons[item.reason]++;
 					break;
 
 				case HistoryStateUnblocked:
 					state = 'unblocked';
-					blockedCount++;
 					reasons[item.reason]++;
 					break;
 
@@ -126,17 +128,31 @@ blockCounter
 				) as HTMLElement;
 				blockCounterCurrentValue.innerText = commafy(count);
 
-				const a = resetCounter.firstElementChild as HTMLElement;
-				a.addEventListener('click', () => {
-					const refid = RefId();
-					blockCounter
-						.getCriticalPoint(refid)
-						.then(() => blockCounter.storage.set({ BlockCounter: blockedCount }))
-						.then(() => {
-							console.log(logstr, 'reset block counter to', blockedCount);
-							resetCounter.style.display = '';
-						})
-						.finally(() => blockCounter.releaseCriticalPoint(refid));
+				const matchHistoryCount = document.querySelector<HTMLButtonElement>('#match-history-count')!;
+				matchHistoryCount.addEventListener('click', async () => {
+					const matchRefId = RefId();
+					matchHistoryCount.disabled = true;
+					status.textContent = '';
+					try {
+						await blockCounter.getCriticalPoint(matchRefId);
+						const [currentHistory, counter] = await Promise.all([
+							WholeHistory(),
+							blockCounter.storage.get({ BlockCounter: 0 }),
+						]);
+						if (historyCleared) return;
+						if (currentHistory.filter(countsAsHandled).length !== blockedCount || counter.BlockCounter !== count) {
+							status.textContent = 'The counts changed. Refresh History before matching the toolbar count.';
+							return;
+						}
+						await blockCounter.storage.set({ BlockCounter: blockedCount });
+						console.log(logstr, 'reset block counter to', blockedCount);
+						resetCounter.style.display = '';
+					} catch {
+						status.textContent = 'BB-Plus could not match the toolbar count. Please try again.';
+					} finally {
+						matchHistoryCount.disabled = false;
+						void blockCounter.releaseCriticalPoint(matchRefId).catch(error => console.error(logstr, error));
+					}
 				});
 
 				resetCounter.style.display = 'block';

@@ -12,7 +12,12 @@ import {
 	EventKey,
 	QueueReadyEvent,
 	HistoryStateBlocked,
+	ChangeSafelistAction,
+	ImportQueueAction,
 } from './constants';
+import type { SafelistChange } from './models/safelist';
+import { formatSafelistCsv } from './models/import_lists';
+import type { QueueImportResult } from './models/import_lists';
 
 export function abbreviate(value: number): string {
 	if (value >= 995e7) {
@@ -260,6 +265,61 @@ export async function notifyQueueReady(): Promise<void> {
 		await api.storage.local.set({ [EventKey]: { type: QueueReadyEvent, time: Date.now() } });
 	} catch (error) {
 		console.error(logstr, 'could not notify open X tabs about queued accounts', error);
+	}
+}
+
+export function updateSafelist(change: Extract<SafelistChange, { kind: 'mxga-add' }>): Promise<{
+	total: number;
+	added: number;
+	queueUpdate: 'complete' | 'in-progress' | 'failed';
+}>;
+export function updateSafelist(change: Exclude<SafelistChange, { kind: 'mxga-add' }>): Promise<null>;
+export async function updateSafelist(change: SafelistChange): Promise<unknown> {
+	const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
+		action: ChangeSafelistAction,
+		data: change,
+	});
+	if (!response || response.status !== SuccessStatus) {
+		throw new Error(response?.message ?? 'Could not save the safelist.');
+	}
+	return response.result;
+}
+
+export async function importQueueAccounts(users: BlockUser[]): Promise<QueueImportResult> {
+	const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
+		action: ImportQueueAction,
+		data: { users },
+	});
+	if (!response || response.status !== SuccessStatus) {
+		throw new Error(response?.message ?? 'Could not save the queue import.');
+	}
+	return response.result;
+}
+
+export function showSafelistStatus(message: string) {
+	document.getElementsByName('safelist-status').forEach(element => {
+		element.textContent = message;
+	});
+}
+
+export async function clearSafelist() {
+	try {
+		await updateSafelist({ kind: 'manual-clear' });
+		showSafelistStatus('Cleared the safelist.');
+	} catch (error) {
+		showSafelistStatus(`Could not clear the safelist. ${(error as Error).message}`);
+	}
+}
+
+export async function exportSafelist() {
+	try {
+		const { unblocked } = await api.storage.sync.get({ unblocked: {} });
+		const anchor = document.createElement('a');
+		anchor.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(formatSafelistCsv(unblocked));
+		anchor.download = 'bb-plus-safelist.csv';
+		anchor.click();
+	} catch (error) {
+		showSafelistStatus(`Could not export the safelist. ${(error as Error).message}`);
 	}
 }
 

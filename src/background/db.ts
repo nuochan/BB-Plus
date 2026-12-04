@@ -12,6 +12,8 @@ import {
 import { commafy, QueueId } from '../utilities';
 import { DefaultPacing } from '../models/pacing';
 import { hasStartupConsent, StartupConsentDefaults } from '../models/startup_consent';
+import { recentUnavailableIds } from '../models/mxga';
+import type { QueueImportResult } from '../models/import_lists';
 
 const expectedVerifiedUsersCount = 407520;
 const legacyDbName = 'legacy-verified-users';
@@ -474,6 +476,54 @@ function updateQueue<T>(
 	}));
 }
 
+export function AddImportedUsersToQueue(
+	users: BlockUser[],
+	safelisted: ReadonlySet<string>,
+	checkHistory: boolean,
+): Promise<QueueImportResult> {
+	return updateQueue((queue, _control, done, tx) => {
+		const result = { added: 0, safelisted: 0, unavailable: 0, duplicates: 0 };
+		done(result);
+		const enqueue = (unavailable: ReadonlySet<string>) => {
+			const seen = new Set<string>();
+			for (const user of users) {
+				if (safelisted.has(user.user_id)) {
+					result.safelisted++;
+				} else if (unavailable.has(user.user_id)) {
+					result.unavailable++;
+				} else if (seen.has(user.user_id)) {
+					result.duplicates++;
+				} else {
+					seen.add(user.user_id);
+					const keys = queueKeys(user.user_id);
+					let pending = keys.length;
+					let exists = false;
+					for (const key of keys) {
+						const lookup = queue.getKey(key);
+						lookup.onsuccess = () => {
+							exists ||= lookup.result !== undefined;
+							if (--pending !== 0) return;
+							if (exists) {
+								result.duplicates++;
+							} else {
+								queue.add(QueueRecord(user));
+								result.added++;
+							}
+						};
+					}
+				}
+			}
+		};
+
+		if (!checkHistory) {
+			enqueue(new Set());
+			return;
+		}
+		const history = tx.objectStore(historyDbStore).getAll();
+		history.onsuccess = () => enqueue(recentUnavailableIds(history.result, HistoryStateGone));
+	}, checkHistory);
+}
+
 export function ClaimUserFromQueue(): Promise<QueueClaim> {
 	return updateQueue((store, control, done) => {
 		const now = Date.now();
@@ -801,6 +851,16 @@ export function WholeQueue(): Promise<QueuedAccount[]> {
 			});
 		})
 		.catch(() => api.storage.local.get({ BlockQueue: [] }).then(items => items?.BlockQueue ?? []));
+}
+
+export async function QueuedAccountIds(): Promise<Set<string>> {
+	const db = await ConnectDb();
+	return new Promise((resolve, reject) => {
+		const transaction = db.transaction([queueDbStore], 'readonly');
+		const keys = transaction.objectStore(queueDbStore).index('queue').getAllKeys();
+		transaction.onabort = transaction.onerror = () => reject(transaction.error ?? keys.error);
+		keys.onsuccess = () => resolve(new Set(keys.result.map(String)));
+	});
 }
 
 export function QueueLength(): Promise<number> {

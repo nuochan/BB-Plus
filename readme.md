@@ -73,9 +73,10 @@ BB-Plus can read the public v1 snapshots published by
 
 -   **`blacklist/v1.json`** queues accounts for blocking or muting. BB-Plus keeps
     the X numeric ID and records the verdict, confidence, and first reasons as the
-    queue reason. Entries without an X numeric ID are skipped, because handles can
-    change. You choose how many accounts to take; the highest-confidence entries
-    are selected first.
+    queue reason. BB-Plus skips entries without a valid X numeric ID, duplicate IDs,
+    accounts already queued or on either safelist, and accounts marked unavailable
+    in Block History in the past seven days. The preview fills your requested count from the
+    remaining entries in rank order and shows when the loaded list falls short.
 -   **`whitelist/v1.json`** adds accounts to a local safelist. They are never
     blocked, and matching entries are removed from the queue.
 
@@ -86,6 +87,10 @@ latest lists directly from MXGA's public API (bounded to 500 blacklist and 2,000
 whitelist entries; the full list is far too large for a browser import). The page
 is under the popup's **Advanced** tab, next to the safelist tools and the
 block queue importer.
+
+The manual safelist accepts JSON and comma-separated CSV, including quoted values.
+The Block Queue importer accepts multiple JSON files and reports each malformed file
+separately.
 
 Importing is either a file you choose or an explicit fetch from `x.zuoluo.tv`;
 the request carries no account data and BB-Plus bundles no MXGA code or data.
