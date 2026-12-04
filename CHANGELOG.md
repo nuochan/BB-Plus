@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.8.6 [2026.12.04]
+
+-   test: supply the withdrawal confirmation in the headless Edge WebDriver check
+
 # v0.8.5 [2026.12.04]
 
 -   feat: clear local BB-Plus data after confirming consent withdrawal
