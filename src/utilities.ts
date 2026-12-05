@@ -126,11 +126,11 @@ export async function AddUserBlockHistory(
 	);
 }
 
-export async function RemoveUserBlockHistory(user_id: string): Promise<void> {
+export async function RemoveUserBlockHistory(user_id: string, action: HistoryAction): Promise<void> {
 	await sendMessage(
 		{
 			action: RemoveFromHistoryAction,
-			data: { user_id },
+			data: { user_id, action },
 		},
 		'unable to remove user from block history',
 	);

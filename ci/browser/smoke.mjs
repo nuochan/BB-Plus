@@ -289,28 +289,70 @@ try {
   await reviewPage.getByText('your block queue is empty').waitFor();
   await reviewPage.close();
 
-  // Advance the fixture clock past the held action's dispatch gap.
-  await worker.evaluate(() => {
-    const now = Date.now;
-    Date.now = () => now() + 60_000;
-  });
-  const confirmedDelivery = await page.evaluate(async () => {
-    const user = { user_id: '1011', user: { name: 'Confirmed fixture', screen_name: 'confirmed_fixture' }, reason: 1 };
-    const send = (action, data) => chrome.runtime.sendMessage({ action, data });
-    await send('add_user_to_queue', user);
-    const claim = await send('claim_user_from_queue');
-    if (claim.result?.user?.user_id !== user.user_id) throw new Error('Confirmed fixture could not reserve its account');
-    const token = claim.result.token;
-    const begin = await send('begin_queued_action', { token });
-    if (!Number.isFinite(begin.result)) throw new Error('Confirmed fixture could not start dispatch');
-    const data = { token, userId: user.user_id, outcome: { kind: 'record', state: 0 } };
-    return [await send('finish_queued_action', data), await send('finish_queued_action', data)];
-  });
-  assert.deepEqual(confirmedDelivery, [{ status: 'SUCCESS', result: true }, { status: 'SUCCESS', result: false }]);
+  for (const [userId, action] of [['1011', 'mute'], ['1012', 'block']]) {
+    // Advance the fixture clock past the preceding action's dispatch gap.
+    await worker.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() + 60_000;
+    });
+    const confirmedDelivery = await page.evaluate(async ({ userId, action }) => {
+      const user = { user_id: userId, user: { name: action + ' fixture', screen_name: action + '_fixture' }, reason: 1 };
+      const send = (action, data) => chrome.runtime.sendMessage({ action, data });
+      await send('add_user_to_queue', user);
+      const claim = await send('claim_user_from_queue');
+      if (claim.result?.user?.user_id !== userId) throw new Error('Confirmed fixture could not reserve its account');
+      const token = claim.result.token;
+      const begin = await send('begin_queued_action', { token });
+      if (!Number.isFinite(begin.result)) throw new Error('Confirmed fixture could not start dispatch');
+      const data = { token, userId, outcome: { kind: 'record', state: 0, action } };
+      return [await send('finish_queued_action', data), await send('finish_queued_action', data)];
+    }, { userId, action });
+    assert.deepEqual(confirmedDelivery, [{ status: 'SUCCESS', result: true }, { status: 'SUCCESS', result: false }]);
+  }
   await page.waitForFunction(async () => {
     const { BlockCounter, BlockCounterApplied } = await chrome.storage.local.get(['BlockCounter', 'BlockCounterApplied']);
-    return BlockCounter === 1 && BlockCounterApplied === 1;
+    return BlockCounter === 2 && BlockCounterApplied === 2;
   });
+
+  const legacyHistory = await page.evaluate(() => chrome.runtime.sendMessage({
+    action: 'add_user_to_history',
+    data: { user_id: '1013', user: { name: 'Legacy fixture', screen_name: 'legacy_fixture' }, reason: 1, state: 0, time: Date.now() },
+  }));
+  assert.equal(legacyHistory.status, 'SUCCESS');
+  const unavailableHistory = await page.evaluate(() => chrome.runtime.sendMessage({
+    action: 'add_user_to_history',
+    data: { user_id: '1014', user: { name: 'Unavailable fixture', screen_name: 'unavailable_fixture' }, reason: 1, state: 2, time: Date.now() },
+  }));
+  assert.equal(unavailableHistory.status, 'SUCCESS');
+  const actionHistoryPage = await context.newPage();
+  await actionHistoryPage.goto(origin + '/src/pages/history/index.html');
+  const historyState = (handle, description) => actionHistoryPage.locator('#block-history > div')
+    .filter({ hasText: '@' + handle }).getByText('current state: ' + description, { exact: true });
+  for (const [handle, description] of [['mute_fixture', 'muted'], ['block_fixture', 'blocked'], ['legacy_fixture', 'handled']]) {
+    await historyState(handle, description).waitFor();
+  }
+  const wrongReversal = await page.evaluate(() => chrome.runtime.sendMessage({
+    action: 'remove_user_from_history', data: { user_id: '1011', action: 'block' },
+  }));
+  assert.equal(wrongReversal.status, 'SUCCESS');
+  await actionHistoryPage.reload();
+  await historyState('mute_fixture', 'muted').waitFor();
+  const reversals = await page.evaluate(async () => {
+    const send = (action, data) => chrome.runtime.sendMessage({ action, data });
+    return Promise.all([
+      send('remove_user_from_history', { user_id: '1011', action: 'mute' }),
+      send('remove_user_from_history', { user_id: '1012', action: 'block' }),
+      send('remove_user_from_history', { user_id: '1013', action: 'mute' }),
+      send('remove_user_from_history', { user_id: '1014', action: 'mute' }),
+    ]);
+  });
+  assert.ok(reversals.every(result => result.status === 'SUCCESS'));
+  await actionHistoryPage.reload();
+  for (const [handle, description] of [['mute_fixture', 'unmuted'], ['block_fixture', 'unblocked'], ['legacy_fixture', 'action reversed']]) {
+    await historyState(handle, description).waitFor();
+  }
+  await historyState('unavailable_fixture', 'user no longer exists').waitFor();
+  await actionHistoryPage.close();
 
   await page.goto('chrome-extension://' + id + '/src/pages/consent/index.html');
   await page.locator('body').waitFor({ state: 'visible' });

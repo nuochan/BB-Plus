@@ -258,8 +258,8 @@ api.runtime.onMessage.addListener((m, s, r) => {
 
 				case RemoveFromHistoryAction:
 					// A successful undo can finish after the user withdraws consent.
-					const removeMessage = message.data as { user_id: string };
-					await RemoveUserFromHistory(removeMessage.user_id);
+					const { user_id, action } = message.data as { user_id: string; action?: HistoryAction };
+					await RemoveUserFromHistory(user_id, action);
 					response = { status: SuccessStatus, result: null } as SuccessResponse;
 					break;
 

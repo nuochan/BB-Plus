@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.8.8 [2026.12.04]
+
+-   fix: distinguish mutes, blocks, and their reversals in Block History
+
 # v0.8.7 [2026.12.04]
 
 -   fix: resume queue delivery after a connection interruption while retaining the affected account for review

@@ -152,6 +152,7 @@ async function unblockUser(
 	attempt: number = 1,
 ) {
 	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) return;
+	const action = mute ? 'mute' : 'block';
 	UnblockCache.add(user_id);
 	void updateSafelist({ kind: 'manual-add', entries: [[String(user_id), user.screen_name]] })
 		.catch(async () => {
@@ -210,7 +211,7 @@ async function unblockUser(
 					credentials: 'include',
 				};
 				fetch(url, options)
-					.then(response => {
+					.then(async response => {
 						if (response.status === 401 || response.status === 403) {
 							clearActionHeaders();
 							// user has been logged out, we need to stop queue and re-add
@@ -257,7 +258,12 @@ async function unblockUser(
 								response,
 							);
 						} else {
-							RemoveUserBlockHistory(user_id).catch(e => console.error(logstr, e));
+							const result: unknown = await response.json().catch(() => null);
+							if (confirmedActionAccount(result) !== user_id) {
+								MakeToast('X did not confirm Undo. Check the account on X.', config, { warn: true });
+								return;
+							}
+							RemoveUserBlockHistory(user_id, action).catch(e => console.error(logstr, e));
 							console.log(
 								logstr,
 								`un${mute ? 'mut' : 'block'}ed ${FormatLegacyName(user)}`,
@@ -492,6 +498,14 @@ wakeQueueConsumer();
 
 const RequestTimeoutMs = 30_000;
 
+function confirmedActionAccount(result: unknown): unknown {
+	if (!result || typeof result !== 'object' || Array.isArray(result) || 'error' in result || 'errors' in result) {
+		return undefined;
+	}
+	const { id_str, rest_id, id } = result as Record<string, unknown>;
+	return id_str ?? rest_id ?? (typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : id);
+}
+
 async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	const generation = localDataGeneration;
 	const match = window.location.href.match(twitterWindowRegex);
@@ -593,14 +607,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 		throw new Error(`The ${verb} returned HTTP ${response.status}. Its outcome requires review.`);
 	}
 	try {
-		const result: unknown = JSON.parse(body);
-		if (!result || typeof result !== 'object' || Array.isArray(result) ||
-			'error' in result || 'errors' in result) {
-			throw new Error('X returned an unconfirmed action result');
-		}
-		const { id_str, rest_id, id } = result as Record<string, unknown>;
-		const resultId = id_str ?? rest_id ?? (typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : id);
-		if (resultId !== user.user_id) {
+		if (confirmedActionAccount(JSON.parse(body)) !== user.user_id) {
 			throw new Error('X did not confirm the queued account ID');
 		}
 	} catch (error) {
@@ -608,7 +615,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 		throw error;
 	}
 
-	await finish({ kind: 'record', state: HistoryStateBlocked });
+	await finish({ kind: 'record', state: HistoryStateBlocked, action: verb });
 	if (generation !== localDataGeneration) return false;
 	console.log(
 		logstr,

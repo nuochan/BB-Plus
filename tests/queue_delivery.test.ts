@@ -236,7 +236,7 @@ for (const isMute of [true, false]) {
 		mute = isMute;
 		assert.equal(await consume(), true);
 		assert.deepEqual(requestPaths, [isMute ? '/i/api/1.1/mutes/users/create.json' : '/i/api/1.1/blocks/create.json']);
-		assert.deepEqual(lastOutcome(), { kind: 'record', state: 0 });
+		assert.deepEqual(lastOutcome(), { kind: 'record', state: 0, action: isMute ? 'mute' : 'block' });
 	});
 }
 
@@ -290,7 +290,12 @@ test('a request that never responds aborts and holds the row at the timeout', as
 	assert.deepEqual(pauses, [outcome.retryAt]);
 });
 
-test('Undo uses the original action and a toast error cannot repeat the request', async t => {
+for (const [name, originalMute, response] of [
+	['Undo uses the original mute and a toast error cannot repeat the request', true, null],
+	['Undo uses the original block and a toast error cannot repeat the request', false, null],
+	['an X application error leaves History unchanged after Undo', true, { errors: [{ message: 'fixture error' }] }],
+	['an Undo response for a different account leaves History unchanged', false, { id_str: 'another account' }],
+] as const) test(name, async t => {
 	const elements: Array<{ onclick?: () => void; remove: () => void }> = [];
 	const container = { appendChild() {} };
 	const getElementById = t.mock.method(Object.assign(document, { getElementById: () => container }), 'getElementById');
@@ -299,18 +304,23 @@ test('Undo uses the original action and a toast error cannot repeat the request'
 		elements.push(element);
 		return element;
 	} });
+	mute = originalMute;
 	showBlockPopups = true;
 	t.after(() => { showBlockPopups = false; });
 	assert.equal(await consume(), true);
 	const [undo, , , , close] = elements;
 	assert.ok(undo.onclick && close.onclick);
 	close.onclick();
-	mute = false;
+	mute = !originalMute;
+	reply = Response.json(response ?? { id_str: user.user_id });
 	getElementById.mock.mockImplementation(() => { throw new Error('fixture toast rendering failed'); });
 	undo.onclick();
 	await setImmediate();
-	assert.deepEqual(requestPaths, ['/i/api/1.1/mutes/users/create.json', '/i/api/1.1/mutes/users/destroy.json']);
-	assert.equal(messages.filter(message => message.action === 'remove_user_from_history').length, 1);
+	const endpoint = originalMute ? '/i/api/1.1/mutes/users' : '/i/api/1.1/blocks';
+	assert.deepEqual(requestPaths, [endpoint + '/create.json', endpoint + '/destroy.json']);
+	assert.deepEqual(messages.filter(message => message.action === 'remove_user_from_history'), response ? [] : [
+		{ action: 'remove_user_from_history', data: { user_id: user.user_id, action: originalMute ? 'mute' : 'block' } },
+	]);
 });
 
 test('a 429 returns the row and defers the consumer until the persisted deadline', async () => {

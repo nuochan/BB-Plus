@@ -363,12 +363,13 @@ export async function AddUserToHistory(user: BlockedUser): Promise<void> {
 	);
 }
 
-export function RemoveUserFromHistory(userId: string): Promise<void> {
+export function RemoveUserFromHistory(userId: string, action?: HistoryAction): Promise<void> {
 	return changeHistory(store => {
 		const request = store.get(userId);
 		request.onsuccess = () => {
 			const user = request.result as BlockedUser | undefined;
-			if (user) store.put({ ...user, state: HistoryStateUnblocked, time: new Date() });
+			if (user?.state !== HistoryStateBlocked || (user.action && user.action !== action)) return;
+			store.put({ ...user, state: HistoryStateUnblocked, time: new Date() });
 		};
 	});
 }
@@ -601,10 +602,14 @@ export function ReadConfirmedQueueCount(): Promise<number> {
 	return updateQueue((_store, control, done) => done(control.confirmedCount ?? 0));
 }
 
-function recordQueuedOutcome(tx: IDBTransaction, store: IDBObjectStore, control: QueueControl, row: QueueUser, state: number) {
+function recordQueuedOutcome(
+	tx: IDBTransaction, store: IDBObjectStore, control: QueueControl, row: QueueUser,
+	{ state, action }: Extract<QueueOutcome, { kind: 'record' }>,
+) {
 	tx.objectStore(historyDbStore).put({
 		...queueAccount(row),
 		state,
+		...(state === HistoryStateBlocked && (action === 'mute' || action === 'block') ? { action } : {}),
 		time: new Date(),
 	} satisfies BlockedUser);
 	store.delete(row.user_id);
@@ -645,7 +650,7 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 					const row = request.result as QueueUser | undefined;
 					if (row && row.queue < 0 && row.deliveryToken === token) {
 						if (outcome.kind === 'record') {
-							recordQueuedOutcome(tx, store, control, row, outcome.state);
+							recordQueuedOutcome(tx, store, control, row, outcome);
 						} else if (outcome.kind === 'release') {
 							releaseDispatchedRow(store, row);
 						}
@@ -675,7 +680,7 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 
 			switch (outcome.kind) {
 				case 'record':
-					recordQueuedOutcome(tx, store, control, row, outcome.state);
+					recordQueuedOutcome(tx, store, control, row, outcome);
 					break;
 				case 'discard':
 					store.delete(active.key);

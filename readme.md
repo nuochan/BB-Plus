@@ -67,7 +67,9 @@ not updated and that is expected; there are no new legacy accounts to add. Accou
 that later lost verification may remain on the snapshot. Turn
 **skip legacy verified users** off for indiscriminate muting.
 
-The queue and block history live in IndexedDB. The toolbar count is also stored
+The queue and block history live in IndexedDB. Block History identifies newer
+mutes, blocks and reversals by action. Older entries without an action type use
+the labels **handled** and **action reversed**. The toolbar count is also stored
 locally and can be matched to retained records from Block History. Preferences
 and the manual safelist use browser sync. History expires after 30 days or can be
 cleared from the History page. To pause X processing and clear local BB-Plus data, open **Advanced**, choose

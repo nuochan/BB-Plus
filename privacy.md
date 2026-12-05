@@ -21,7 +21,8 @@ This policy describes what BB-Plus handles when you use it.
 - **Settings and local state.** User settings are stored in browser extension
   synchronized storage and may be synchronized by the browser across devices
   using the browser's sync service. The manually maintained safelist is also synchronized.
-  The queue, block history, aggregate toolbar count, and imported Make X Great Again account IDs are kept
+  The queue, block history (including the action type when recorded), aggregate
+  toolbar count, and imported Make X Great Again account IDs are kept
   in extension local storage and IndexedDB. When you import an MXGA blacklist,
   BB-Plus checks the safelists and recent unavailable results in local History
   before adding accounts to the queue.

@@ -308,13 +308,12 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
           const later = await second.ClaimUserFromQueue();
           if (later.status !== 'claimed') throw new Error('Missing claim after interrupted action');
           const acceptedResult = await olderProfile.FinishQueuedAction(
-            claimed.token, { kind: 'record', state: 0 }, claimed.user.user_id,
+            claimed.token, { kind: 'record', state: 0, action: 'mute' }, claimed.user.user_id,
           );
-          const history = (await restarted.WholeHistory()).map(row => row.user_id);
+          const historyAction = (await restarted.WholeHistory()).find(row => row.user_id === claimed.user.user_id)?.action;
           const owning = await second.BeginQueuedAction(later.token);
           return {
-            acceptedRateLimit, duringRateLimit, lateWait, lateRetryAt, acceptedResult, history,
-            lateUserId: claimed.user.user_id, owning,
+            acceptedRateLimit, duringRateLimit, lateWait, lateRetryAt, acceptedResult, historyAction, owning,
           };
         })();
         delivery = {
@@ -513,7 +512,7 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
     assert.equal(delivery.late.duringRateLimit, null, 'a reserved successor must check the shared cooldown');
     assert.deepEqual(delivery.late.lateWait, { status: 'waiting', retryAt: delivery.late.lateRetryAt });
     assert.equal(delivery.late.acceptedResult, true, 'a late confirmed result may settle its unchanged held row');
-    assert.ok(delivery.late.history.includes(delivery.late.lateUserId));
+    assert.equal(delivery.late.historyAction, 'mute', 'the late completion must keep its action type in History');
     assert.ok(Number.isFinite(delivery.late.owning), 'settling a held row must leave the successor reservation intact');
     const bulkClear = result.bulkClear;
     assert.deepEqual(bulkClear.withoutSend, { inProgress: false });

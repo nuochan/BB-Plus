@@ -7,19 +7,25 @@ import test from 'node:test';
 // startup and the side effect at the rule engine boundary.
 const users: BlueBlockerUser[] = [];
 const headers: unknown[] = [];
+const messages: RuntimeMessage[] = [];
 let startupConsentVersion = 1;
 let skipFollowingQrts = false;
 Object.assign(globalThis, {
 	document: new EventTarget(),
 	window: new EventTarget(),
 	chrome: {
-		runtime: {},
+		runtime: {
+			sendMessage: async (message: RuntimeMessage) => {
+				messages.push(message);
+				return { status: 'SUCCESS' };
+			},
+		},
 		storage: {
 			local: {
 				get: async () => ({ startupConsentVersion, canLoad: true }),
 				set: async (items: unknown) => assert.fail(JSON.stringify(items)),
 			},
-			sync: { get: async (defaults: Config) => ({ ...defaults, skipFollowingQrts }) },
+			sync: { get: async (defaults: Config) => ({ ...defaults, skipFollowingQrts, silentMode: true }) },
 		},
 	},
 	recordTimelineUser: (user: BlueBlockerUser) => users.push(user),
@@ -328,4 +334,15 @@ test('consent gates all timeline parser routes and header handling', async () =>
 	} finally {
 		startupConsentVersion = 1;
 	}
+});
+
+test('native reversals report the endpoint action even for an already safelisted fixture', async () => {
+	const user = { id_str: '812', screen_name: 'reversal_fixture' };
+	await receive('mutes/users/destroy.json', user);
+	await receive('blocks/destroy.json', user);
+	assert.deepEqual(messages.filter(message => message.action === 'remove_user_from_history'), [
+		{ action: 'remove_user_from_history', data: { user_id: '812', action: 'mute' } },
+		{ action: 'remove_user_from_history', data: { user_id: '812', action: 'block' } },
+	]);
+	assert.equal(messages.filter(message => message.action === 'change_safelist').length, 1);
 });

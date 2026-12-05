@@ -69,12 +69,12 @@ WholeHistory()
 			let state: string;
 			switch (item.state) {
 				case HistoryStateBlocked:
-					state = 'blocked';
+					state = item.action === 'mute' ? 'muted' : item.action === 'block' ? 'blocked' : 'handled';
 					reasons[item.reason]++;
 					break;
 
 				case HistoryStateUnblocked:
-					state = 'unblocked';
+					state = item.action === 'mute' ? 'unmuted' : item.action === 'block' ? 'unblocked' : 'action reversed';
 					reasons[item.reason]++;
 					break;
 
