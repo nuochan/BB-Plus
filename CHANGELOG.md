@@ -9,6 +9,14 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.9.0 [2026.12.05]
+
+-   fix: preserve the ranked account order within each Queue import
+-   fix: recover interrupted delivery and retry saved toolbar counts after storage or worker failures
+-   fix: distinguish mutes, blocks, and reversals in History
+-   feat: clear pending Queue entries and clear local data on confirmed consent withdrawal
+-   update: improve Queue and consent page spacing and pause automated Safari builds through 1.0.0
+
 # v0.8.9 [2026.12.04]
 
 -   fix: improve spacing on the consent disclosure and withdrawal confirmation

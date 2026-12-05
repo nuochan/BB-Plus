@@ -223,12 +223,13 @@ function OpenDb(): Promise<IDBDatabase> {
 	});
 }
 
-function QueueRecord(blockUser: BlockUser, user = blockUser.user): QueueUser {
+function QueueRecord(blockUser: BlockUser, order = QueueId()): QueueUser {
+	const { user } = blockUser;
 	const record: QueueUser = {
 		user_id: blockUser.user_id,
 		user: { name: user.name, screen_name: user.screen_name },
 		reason: blockUser.reason,
-		queue: QueueId(),
+		queue: order,
 	};
 	if (blockUser.external_reason) {
 		record.external_reason = blockUser.external_reason;
@@ -265,7 +266,7 @@ async function MigrateLegacyQueue(database: IDBDatabase): Promise<void> {
 				malformed.push(item);
 				continue;
 			}
-			records.push(QueueRecord({ ...item, user_id: userId }, user));
+			records.push(QueueRecord({ ...item, user_id: userId, user }));
 		}
 		if (!records.length) {
 			return;
@@ -470,6 +471,9 @@ export function AddImportedUsersToQueue(
 		done(result);
 		const enqueue = (unavailable: ReadonlySet<string>) => {
 			const seen = new Set<string>();
+			// Keep the batch close to its queue position and use a step the index can distinguish.
+			let nextOrder = QueueId();
+			const orderStep = Math.max(1 / (users.length + 1), Math.abs(nextOrder) * Number.EPSILON);
 			for (const user of users) {
 				if (safelisted.has(user.user_id)) {
 					result.safelisted++;
@@ -479,6 +483,8 @@ export function AddImportedUsersToQueue(
 					result.duplicates++;
 				} else {
 					seen.add(user.user_id);
+					const order = nextOrder;
+					nextOrder += orderStep;
 					const keys = queueKeys(user.user_id);
 					let pending = keys.length;
 					let exists = false;
@@ -490,7 +496,7 @@ export function AddImportedUsersToQueue(
 							if (exists) {
 								result.duplicates++;
 							} else {
-								queue.add(QueueRecord(user));
+								queue.add(QueueRecord(user, order));
 								result.added++;
 							}
 						};

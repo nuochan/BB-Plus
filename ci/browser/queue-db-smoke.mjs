@@ -446,11 +446,44 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       } finally {
         Date.now = originalNow;
       }
+      await db.ClearQueue();
+      const RealDate = Date;
+      const originalRandom = Math.random;
+      let importTime = originalNow() + 3_600_000;
+      let rankedImport;
+      try {
+        globalThis.Date = class extends RealDate {
+          constructor(...args) { super(...(args.length ? args : [importTime])); }
+          static now() { return importTime; }
+        };
+        Math.random = () => 0.5;
+        const existing = { user_id: '7100', user: { name: 'Live fixture', screen_name: 'live_fixture' }, reason: 1 };
+        await db.AddUserToQueue(existing);
+        importTime += 2;
+        // Rank differs from both ascending and descending order of account IDs.
+        const ranked = ['7102', '7103', '7101'].map(user_id => ({
+          user_id, user: { name: 'Ranked fixture', screen_name: 'ranked_' + user_id }, reason: 1,
+        }));
+        const inserted = await db.AddImportedUsersToQueue([...ranked, ranked[1]], new Set(), true);
+        const repeated = await second.AddImportedUsersToQueue(ranked, new Set(), true);
+        const displayed = (await db.WholeQueue()).map(row => row.user_id);
+        const claimed = [];
+        for (let index = 0; index < ranked.length + 1; index++) {
+          const claim = await second.ClaimUserFromQueue();
+          if (claim.status !== 'claimed') throw new Error('Ranked fixture needs a ready account');
+          claimed.push(claim.user.user_id);
+          await second.FinishQueuedAction(claim.token, { kind: 'discard' });
+        }
+        rankedImport = { displayed, claimed, inserted, repeated };
+      } finally {
+        globalThis.Date = RealDate;
+        Math.random = originalRandom;
+      }
       const higherVersion = await openDb(3);
       higherVersion.close();
       const failedStart = await importDb();
       const openFailure = await settle(failedStart.ClaimUserFromQueue());
-      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, bulkClear, openFailure, retainedHistoryIds, undoneState, undoRefreshedTime, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
+      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, bulkClear, rankedImport, openFailure, retainedHistoryIds, undoneState, undoRefreshedTime, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
     });
 
     assert.equal(result.legacyVerification.downloadsBeforeConsent, 0, 'neither legacy entry point may fetch before acceptance');
@@ -538,6 +571,10 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
     assert.equal(bulkClear.interruptedDelivery, 'needs-review', 'the interrupted account must remain held');
     assert.equal(bulkClear.liveHeld, true, 'an interruption with an active token must hold its row');
     assert.deepEqual(bulkClear.liveCooldown, { status: 'waiting', retryAt: bulkClear.liveResumeAt }, 'an active interruption must persist the cooldown');
+    assert.deepEqual(result.rankedImport.displayed, ['7102', '7103', '7101', '7100'], 'the Queue must display the import ranking');
+    assert.deepEqual(result.rankedImport.claimed, ['7102', '7103', '7101', '7100'], 'claims must preserve the import ranking');
+    assert.deepEqual(result.rankedImport.inserted, { added: 3, safelisted: 0, unavailable: 0, duplicates: 1 });
+    assert.deepEqual(result.rankedImport.repeated, { added: 0, safelisted: 0, unavailable: 0, duplicates: 3 });
     assert.equal(result.openFailure.error, 'VersionError', 'database open failure must settle the queue claim');
     console.log('Queue database smoke passed: migration, reservation recovery, atomic History, review, cooldown and bulk clear');
   } finally {
