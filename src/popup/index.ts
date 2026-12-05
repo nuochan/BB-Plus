@@ -2,6 +2,7 @@ import { api, DefaultOptions, logstr } from '../constants.js';
 import { abbreviate, clearSafelist, commafy, exportSafelist } from '../utilities.js';
 import { QueueLength } from '../background/db.js';
 import { FixedIntervalSeconds, normalizeActionPacing } from '../models/pacing.js';
+import { LocalResetPendingKey } from '../models/startup_consent.js';
 import './style.css';
 
 function checkHandler(
@@ -467,9 +468,9 @@ document.addEventListener('DOMContentLoaded', () => {
 	api.storage.local.onChanged.addListener(items => {
 		const counterChanged = items.hasOwnProperty('BlockCounter');
 		if (counterChanged) {
-			blockedUsersCount.textContent = commafy(items.BlockCounter.newValue);
+			blockedUsersCount.textContent = commafy(items.BlockCounter.newValue ?? 0);
 		}
-		if (counterChanged || items.hasOwnProperty('BlockQueue')) {
+		if (counterChanged || items.hasOwnProperty('BlockQueue') || items[LocalResetPendingKey]?.oldValue === true) {
 			QueueLength().then(count => {
 				blockedUserQueueLength.textContent = commafy(count);
 			});

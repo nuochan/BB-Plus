@@ -50,6 +50,7 @@ export class QueueConsumer {
 		let cpRefId = null;
 		do {
 			const cp = (await this.storage.get({ [criticalPointKey]: null }))[criticalPointKey];
+			if (!this._running) return false;
 			// cp === null: the lock is up for grabs
 			// cp.refId === this._refId: we hold the lock; renew the lease
 			// cp.refId !== this._refId && cp.time > now: another tab is active
@@ -82,7 +83,7 @@ export class QueueConsumer {
 	// meantime (possible if this tab was throttled long enough to lapse).
 	private async renewLease(): Promise<boolean> {
 		const cp = (await this.storage.get({ [criticalPointKey]: null }))[criticalPointKey];
-		if (cp && cp.refId !== this._refId && cp.time > new Date().valueOf()) {
+		if (!this._running || (cp && cp.refId !== this._refId && cp.time > Date.now())) {
 			return false;
 		}
 		await this.storage.set({

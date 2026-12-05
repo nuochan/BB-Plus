@@ -60,10 +60,11 @@ under MPL-2.0 and is not affiliated with X Corp. or the Blue Blocker maintainers
 
 Social & Communication.
 
-## URLs
+## Links and contact
 
 -   Homepage: `https://github.com/nuochan/BB-Plus`
 -   Support: `https://github.com/nuochan/BB-Plus/issues`
+-   Email support at [bb-plus@nuochen.dev](mailto:bb-plus@nuochen.dev).
 -   Privacy policy: `https://nuochan.github.io/BB-Plus/privacy.html`
 
 ## Languages

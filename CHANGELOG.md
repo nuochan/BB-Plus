@@ -9,6 +9,44 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.8.9 [2026.12.04]
+
+-   fix: improve spacing on the consent disclosure and withdrawal confirmation
+
+# v0.8.8 [2026.12.04]
+
+-   fix: distinguish mutes, blocks, and their reversals in Block History
+
+# v0.8.7 [2026.12.04]
+
+-   fix: resume queue delivery after a connection interruption while retaining the affected account for review
+-   fix: retry toolbar counter writes without counting entries twice after matching History
+-   fix: Undo the original action when settings change and handle expired History or missing notifications
+
+# v0.8.6 [2026.12.04]
+
+-   test: supply the withdrawal confirmation in the headless Edge WebDriver check
+
+# v0.8.5 [2026.12.04]
+
+-   feat: clear local BB-Plus data after confirming consent withdrawal
+
+# v0.8.4 [2026.12.04]
+
+-   feat: clear queued accounts in one operation while preserving in-progress results
+
+# v0.8.3 [2026.12.04]
+
+-   fix: align Block Queue action buttons across rows and wrap long account names
+
+# v0.8.2 [2026.12.04]
+
+-   docs: add the BB-Plus support email to the project website and listing guidance
+
+# v0.8.1 [2026.12.04]
+
+-   chore: pause Safari CI and release packaging through v1.0.0
+
 # v0.8.0 [2026.12.04]
 
 -   fix: fill MXGA blacklist previews from eligible entries and skip accounts recently marked unavailable in local History

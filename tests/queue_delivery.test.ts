@@ -12,11 +12,11 @@ let beforeFinalConsentRead: () => void;
 let stopped: number;
 let started: number;
 let deadline: number | null;
-let reply: Response | Error;
+let reply: Response | Error | ((signal: RequestInit['signal']) => Promise<Response>);
 let mute: boolean;
+let showBlockPopups = false;
 let allowed: boolean;
 let safelist: string[];
-let counter: number;
 const messages: RuntimeMessage[] = [];
 const requestPaths: string[] = [];
 const pauses: number[] = [];
@@ -30,7 +30,6 @@ Object.assign(globalThis, {
 	document: { get cookie() { return cookie; } },
 	setQueueCycle: (cycle: () => Promise<boolean>) => { consume = cycle; },
 	pauseFixture: (time: number) => { pauses.push(time); },
-	countFixture: () => { counter++; },
 	stopQueueFixture: () => { stopped++; },
 	startQueueFixture: () => { started++; },
 	chrome: {
@@ -43,7 +42,7 @@ Object.assign(globalThis, {
 				},
 				set: async (items: object) => { storageWrites.push(items); },
 			},
-			sync: { get: async (defaults: object) => ({ ...defaults, mute, showBlockPopups: false }) },
+			sync: { get: async (defaults: object) => ({ ...defaults, mute, showBlockPopups }) },
 		},
 		runtime: {
 			sendMessage: async (message: RuntimeMessage) => {
@@ -58,6 +57,9 @@ Object.assign(globalThis, {
 						return { status: 'SUCCESS', result: deadline };
 					case 'finish_queued_action':
 						return { status: 'SUCCESS', result: true };
+					case 'change_safelist':
+					case 'remove_user_from_history':
+						return { status: 'SUCCESS' };
 					default:
 						return assert.fail('Unexpected message ' + message.action);
 				}
@@ -68,8 +70,9 @@ Object.assign(globalThis, {
 		requestPaths.push(new URL(url).pathname);
 		assert.equal(options.method, 'POST');
 		assert.equal(new URLSearchParams(options.body as URLSearchParams).get('user_id'), user.user_id);
-		assert.equal(options.redirect, 'error');
+		if (url.endsWith('/create.json')) assert.equal(options.redirect, 'error');
 		if (reply instanceof Error) throw reply;
+		if (typeof reply === 'function') return reply(options.signal);
 		return reply;
 	},
 });
@@ -82,10 +85,6 @@ const mocks: Record<string, string> = {
 			stop() { globalThis.stopQueueFixture(); }
 			deferUntil(time) { globalThis.pauseFixture(time); }
 			cooldownUntil() { return Date.now() + 120000; }
-		}`,
-	'./models/block_counter': `
-		export class BlockCounter {
-			increment() { globalThis.countFixture(); }
 		}`,
 };
 const hooks = registerHooks({
@@ -124,7 +123,6 @@ test.beforeEach(async () => {
 	mute = true;
 	allowed = true;
 	safelist = [];
-	counter = 0;
 	messages.length = 0;
 	requestPaths.length = 0;
 	pauses.length = 0;
@@ -149,7 +147,6 @@ test('an expired send grant releases the reservation without posting', async () 
 	assert.equal(await consume(), false);
 	assert.deepEqual(requestPaths, []);
 	assert.deepEqual(lastOutcome(), { kind: 'release' });
-	assert.equal(counter, 0);
 });
 
 test('credentials remain in the tab and a changed session releases the row', async () => {
@@ -213,7 +210,6 @@ test('a transient claim error allows the next cycle to succeed', async () => {
 	assert.deepEqual(requestPaths, []);
 	claim = recovered;
 	assert.equal(await consume(), true);
-	assert.equal(counter, 1);
 });
 
 test('an idle queue stops after an empty claim with no new entries', async () => {
@@ -233,16 +229,14 @@ test('an import notification received before an empty claim reply keeps the queu
 	assert.equal(stopped, 0);
 	beforeClaimReply = () => {};
 	assert.equal(await consume(), true);
-	assert.equal(counter, 1);
 });
 
 for (const isMute of [true, false]) {
-	test('a confirmed ' + (isMute ? 'mute' : 'block') + ' reaches History before counting a success', async () => {
+	test('a confirmed ' + (isMute ? 'mute' : 'block') + ' records the successful outcome in History', async () => {
 		mute = isMute;
 		assert.equal(await consume(), true);
 		assert.deepEqual(requestPaths, [isMute ? '/i/api/1.1/mutes/users/create.json' : '/i/api/1.1/blocks/create.json']);
-		assert.deepEqual(lastOutcome(), { kind: 'record', state: 0 });
-		assert.equal(counter, 1);
+		assert.deepEqual(lastOutcome(), { kind: 'record', state: 0, action: isMute ? 'mute' : 'block' });
 	});
 }
 
@@ -252,16 +246,81 @@ for (const result of [{ errors: [{ message: 'fixture rejected' }] }, { id_str: '
 		assert.equal(await consume(), false);
 		assert.equal(requestPaths.length, 1);
 		assert.deepEqual(lastOutcome(), { kind: 'hold' });
-		assert.equal(counter, 0);
 	});
 }
 
-test('a transport failure holds the row after a single attempted request', async () => {
-	reply = new Error('fixture connection was lost');
-	assert.equal(await consume(), false);
+for (const stage of ['before headers', 'while reading the body']) {
+	test(`a connection loss ${stage} holds the row and schedules the rest of the queue`, async () => {
+		const error = new TypeError('fixture connection was lost');
+		reply = stage === 'before headers' ? error : new Response(new ReadableStream({
+			start(controller) { controller.error(error); },
+		}));
+		const earliestRetry = Date.now() + 240_000;
+		assert.equal(await consume(), false);
+		assert.equal(requestPaths.length, 1);
+		const outcome = lastOutcome();
+		assert.equal(outcome.kind, 'hold');
+		assert.ok(outcome.retryAt !== undefined && outcome.retryAt >= earliestRetry);
+		assert.deepEqual(pauses, [outcome.retryAt]);
+		assert.equal(stopped, 0);
+	});
+}
+
+test('a request that never responds aborts and holds the row at the timeout', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	let aborted = false;
+	reply = signal => new Promise((_resolve, reject) => {
+		assert.ok(signal);
+		signal.addEventListener('abort', () => {
+			aborted = true;
+			reject(signal.reason);
+		}, { once: true });
+	});
+	const pending = consume();
+	await setImmediate();
 	assert.equal(requestPaths.length, 1);
-	assert.deepEqual(lastOutcome(), { kind: 'hold' });
-	assert.equal(counter, 0);
+	t.mock.timers.tick(29_999);
+	assert.equal(aborted, false);
+	t.mock.timers.tick(1);
+	assert.equal(aborted, true);
+	assert.equal(await pending, false);
+	const outcome = lastOutcome();
+	assert.equal(outcome.kind, 'hold');
+	assert.ok(outcome.retryAt);
+	assert.deepEqual(pauses, [outcome.retryAt]);
+});
+
+for (const [name, originalMute, response] of [
+	['Undo uses the original mute and a toast error cannot repeat the request', true, null],
+	['Undo uses the original block and a toast error cannot repeat the request', false, null],
+	['an X application error leaves History unchanged after Undo', true, { errors: [{ message: 'fixture error' }] }],
+	['an Undo response for a different account leaves History unchanged', false, { id_str: 'another account' }],
+] as const) test(name, async t => {
+	const elements: Array<{ onclick?: () => void; remove: () => void }> = [];
+	const container = { appendChild() {} };
+	const getElementById = t.mock.method(Object.assign(document, { getElementById: () => container }), 'getElementById');
+	Object.assign(document, { createElement: () => {
+		const element = { append() {}, appendChild() {}, remove() {} };
+		elements.push(element);
+		return element;
+	} });
+	mute = originalMute;
+	showBlockPopups = true;
+	t.after(() => { showBlockPopups = false; });
+	assert.equal(await consume(), true);
+	const [undo, , , , close] = elements;
+	assert.ok(undo.onclick && close.onclick);
+	close.onclick();
+	mute = !originalMute;
+	reply = Response.json(response ?? { id_str: user.user_id });
+	getElementById.mock.mockImplementation(() => { throw new Error('fixture toast rendering failed'); });
+	undo.onclick();
+	await setImmediate();
+	const endpoint = originalMute ? '/i/api/1.1/mutes/users' : '/i/api/1.1/blocks';
+	assert.deepEqual(requestPaths, [endpoint + '/create.json', endpoint + '/destroy.json']);
+	assert.deepEqual(messages.filter(message => message.action === 'remove_user_from_history'), response ? [] : [
+		{ action: 'remove_user_from_history', data: { user_id: user.user_id, action: originalMute ? 'mute' : 'block' } },
+	]);
 });
 
 test('a 429 returns the row and defers the consumer until the persisted deadline', async () => {
@@ -270,5 +329,4 @@ test('a 429 returns the row and defers the consumer until the persisted deadline
 	const outcome = lastOutcome();
 	assert.equal(outcome.kind, 'release');
 	assert.deepEqual(pauses, [(outcome as { retryAt: number }).retryAt]);
-	assert.equal(counter, 0);
 });

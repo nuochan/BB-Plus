@@ -1,4 +1,4 @@
-import { BlockCounter } from './models/block_counter';
+import { DefaultPacing } from './models/pacing';
 import { QueueConsumer } from './models/queue_consumer';
 import { hasStartupConsent, StartupConsentDefaults, StartupConsentVersion } from './models/startup_consent';
 import {
@@ -60,9 +60,9 @@ import { integrationAccount, isCurrentIntegrationConsent } from './models/integr
 // split between content/startup.ts and utilities.ts
 
 // Define constants that shouldn't be exported to the rest of the addon
-const blockCounter = new BlockCounter(api.storage.local);
 const blockCache: Set<string> = new Set();
 let queueChangedDuringClaim = false;
+let localDataGeneration = 0;
 export const UnblockCache: Set<string> = new Set();
 
 // MXGA whitelist imported by the user, kept in local storage because the sync
@@ -118,8 +118,9 @@ function getActionHeaders(): Record<string, string> | undefined {
 // Keep one complete set from this tab, so a partial result cannot combine
 // credentials from different sessions. The browser supplies the cookies.
 export async function SetHeaders(headers: { [k: string]: string }) {
+	const generation = localDataGeneration;
 	const items = await api.storage.local.get(StartupConsentDefaults);
-	if (!hasStartupConsent(items)) return;
+	if (!hasStartupConsent(items) || generation !== localDataGeneration) return;
 	const allowed = ['authorization', 'x-csrf-token', 'x-twitter-active-user', 'x-twitter-auth-type'];
 	const filtered: Record<string, string> = {};
 	for (const [header, value] of Object.entries(headers ?? {})) {
@@ -147,10 +148,11 @@ const twitterWindowRegex = /^https?:\/\/(?:\w+\.)?(?:twitter|x)\.com(?=$|\/)/;
 async function unblockUser(
 	user: { name: string; screen_name: string },
 	user_id: string,
-	reason: number,
+	mute: boolean,
 	attempt: number = 1,
 ) {
 	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) return;
+	const action = mute ? 'mute' : 'block';
 	UnblockCache.add(user_id);
 	void updateSafelist({ kind: 'manual-add', entries: [[String(user_id), user.screen_name]] })
 		.catch(async () => {
@@ -176,7 +178,7 @@ async function unblockUser(
 
 	api.storage.sync.get(DefaultOptions).then(_config => {
 		const config = _config as Config;
-		if (config.mute) {
+		if (mute) {
 			url += 'mutes/users/destroy.json';
 		} else {
 			url += 'blocks/destroy.json';
@@ -209,12 +211,12 @@ async function unblockUser(
 					credentials: 'include',
 				};
 				fetch(url, options)
-					.then(response => {
+					.then(async response => {
 						if (response.status === 401 || response.status === 403) {
 							clearActionHeaders();
 							// user has been logged out, we need to stop queue and re-add
 							MakeToast(
-								`could not un${config.mute ? 'mute' : 'block'} @${
+								`could not un${mute ? 'mute' : 'block'} @${
 									user.screen_name
 								}, you may have been logged out.`,
 								config,
@@ -222,77 +224,81 @@ async function unblockUser(
 							console.log(
 								logstr,
 								`user is logged out, failed to un${
-									config.mute ? 'mute' : 'block'
+									mute ? 'mute' : 'block'
 								} user.`,
 							);
 						} else if (response.status === 404) {
 							// notice the wording here is different than the blocked 404. the difference is that if the user
 							// is unbanned, they will still be blocked and we want the user to know about that
 							MakeToast(
-								`could not un${config.mute ? 'mute' : 'block'} @${
+								`could not un${mute ? 'mute' : 'block'} @${
 									user.screen_name
 								}, user has been suspended or no longer exists.`,
 								config,
 							);
 							console.log(
 								logstr,
-								`failed to un${config.mute ? 'mute' : 'block'} ${FormatLegacyName(
+								`failed to un${mute ? 'mute' : 'block'} ${FormatLegacyName(
 									user,
 								)}, user no longer exists`,
 							);
 						} else if (response.status >= 300) {
 							MakeToast(
-								`could not un${config.mute ? 'mute' : 'block'} @${
+								`could not un${mute ? 'mute' : 'block'} @${
 									user.screen_name
 								}, twitter gave an unfamiliar response code.`,
 								config,
 							);
 							console.error(
 								logstr,
-								`failed to un${config.mute ? 'mute' : 'block'} ${FormatLegacyName(
+								`failed to un${mute ? 'mute' : 'block'} ${FormatLegacyName(
 									user,
 								)}:`,
 								user,
 								response,
 							);
 						} else {
-							RemoveUserBlockHistory(user_id).catch(e => console.error(logstr, e));
+							const result: unknown = await response.json().catch(() => null);
+							if (confirmedActionAccount(result) !== user_id) {
+								MakeToast('X did not confirm Undo. Check the account on X.', config, { warn: true });
+								return;
+							}
+							RemoveUserBlockHistory(user_id, action).catch(e => console.error(logstr, e));
 							console.log(
 								logstr,
-								`un${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(user)}`,
+								`un${mute ? 'mut' : 'block'}ed ${FormatLegacyName(user)}`,
 							);
 							MakeToast(
-								`un${config.mute ? 'mut' : 'block'}ed @${
+								`un${mute ? 'mut' : 'block'}ed @${
 									user.screen_name
-								}, they won't be ${config.mute ? 'mut' : 'block'}ed again.`,
+								}, they won't be ${mute ? 'mut' : 'block'}ed again.`,
 								config,
 							);
 						}
-					})
-					.catch(error => {
+					}, error => {
 						if (attempt < 3) {
-							unblockUser(user, user_id, reason, attempt + 1).catch(() => console.error(logstr, 'unblock retry failed'));
+							unblockUser(user, user_id, mute, attempt + 1).catch(() => console.error(logstr, 'unblock retry failed'));
 						} else {
 							console.error(
 								logstr,
-								`failed to un${config.mute ? 'mute' : 'block'} ${FormatLegacyName(
+								`failed to un${mute ? 'mute' : 'block'} ${FormatLegacyName(
 									user,
 								)}:`,
 								user,
 								error,
 							);
 						}
-					});
+					}).catch(error => console.error(logstr, 'could not handle the Undo response', error));
 			});
 	});
 }
 
-function showCompletedAction({ user, user_id, reason }: BlockUser, config: Config) {
+function showCompletedAction({ user, user_id }: BlockUser, config: Config) {
 	const name = user.name.length > 25 ? user.name.substring(0, 23).trim() + '...' : user.name;
 	const undo = document.createElement('button');
 	undo.innerText = 'undo';
 	undo.onclick = () => {
-		unblockUser(user, user_id, reason).catch(() => console.error(logstr, 'unblock failed'));
+		unblockUser(user, user_id, config.mute).catch(() => console.error(logstr, 'unblock failed'));
 		undo.remove();
 	};
 	const account = document.createElement('a');
@@ -314,7 +320,12 @@ api.storage.local.onChanged.addListener(items => {
 	// row and then release it as an "unexpected url".
 	if (items.startupConsentVersion && twitterWindowRegex.test(window.location.href)) {
 		if (items.startupConsentVersion.newValue === StartupConsentVersion) wakeQueueConsumer();
-		else clearActionHeaders();
+		else {
+			localDataGeneration++;
+			clearActionHeaders();
+			blockCache.clear();
+			UnblockCache.clear();
+		}
 	}
 
 	if (!items.hasOwnProperty(EventKey)) {
@@ -441,6 +452,7 @@ function queueBlockUser(
 }
 
 async function checkBlockQueue(): Promise<boolean> {
+	const generation = localDataGeneration;
 	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
 		throw new Error('startup consent required');
 	}
@@ -454,6 +466,7 @@ async function checkBlockQueue(): Promise<boolean> {
 		console.error(logstr, 'could not claim a queued action. The consumer will retry.', error);
 		return false;
 	}
+	if (generation !== localDataGeneration) return false;
 	if (claim.status === 'empty') {
 		// The queue may have changed after the worker observed it was empty.
 		if (!queueChangedDuringClaim) consumer.stop();
@@ -468,6 +481,7 @@ async function checkBlockQueue(): Promise<boolean> {
 		return await blockUser(claim.user, claim.token);
 	} catch (error) {
 		console.error(logstr, 'unexpected error while processing the queue', error);
+		if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== localDataGeneration) return false;
 		await api.storage.local.set({
 			[EventKey]: {
 				type: ErrorEvent,
@@ -484,7 +498,16 @@ wakeQueueConsumer();
 
 const RequestTimeoutMs = 30_000;
 
+function confirmedActionAccount(result: unknown): unknown {
+	if (!result || typeof result !== 'object' || Array.isArray(result) || 'error' in result || 'errors' in result) {
+		return undefined;
+	}
+	const { id_str, rest_id, id } = result as Record<string, unknown>;
+	return id_str ?? rest_id ?? (typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : id);
+}
+
 async function blockUser(user: BlockUser, token: string): Promise<boolean> {
+	const generation = localDataGeneration;
 	const match = window.location.href.match(twitterWindowRegex);
 	if (!match) {
 		await QueueFinish(token, { kind: 'release' });
@@ -495,6 +518,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 		api.storage.sync.get(DefaultOptions),
 		api.storage.local.get({ ...StartupConsentDefaults, mxgaWhitelist: [] }),
 	]);
+	if (generation !== localDataGeneration) return false;
 	const config = settings as Config;
 	if (!hasStartupConsent(local)) {
 		await QueueFinish(token, { kind: 'release' });
@@ -520,6 +544,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	const sendBy = await QueueBegin(token);
 	const allowed = await api.storage.local.get(StartupConsentDefaults).then(hasStartupConsent, () => false);
 	const sessionHeaders = getActionHeaders();
+	if (generation !== localDataGeneration) return false;
 	if (!allowed || !sessionHeaders || sendBy === null || Date.now() >= sendBy) {
 		await QueueFinish(token, { kind: 'release' }, user.user_id);
 		return false;
@@ -533,6 +558,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	const abort = new AbortController();
 	const timeout = setTimeout(() => abort.abort(), RequestTimeoutMs);
 	let response: Response;
+	let body = '';
 	try {
 		response = await fetch(url, {
 			body: new URLSearchParams({ user_id: user.user_id }),
@@ -542,24 +568,19 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 			redirect: 'error',
 			signal: abort.signal,
 		});
-		if (response.ok) {
-			const result: unknown = await response.json();
-			if (!result || typeof result !== 'object' || Array.isArray(result) ||
-				'error' in result || 'errors' in result) {
-				throw new Error('X returned an unconfirmed action result');
-			}
-			const { id_str, rest_id, id } = result as Record<string, unknown>;
-			const resultId = id_str ?? rest_id ?? (typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : id);
-			if (resultId !== user.user_id) {
-				throw new Error('X did not confirm the queued account ID');
-			}
-		}
-	} catch (error) {
-		await finish({ kind: 'hold' });
-		throw error;
+		if (response.ok) body = await response.text();
+	} catch {
+		if (generation !== localDataGeneration) return false;
+		const retryAt = Date.now() + DefaultPacing.perBlockMaxMs;
+		await finish({ kind: 'hold', retryAt });
+		if (generation !== localDataGeneration) return false;
+		consumer.deferUntil(retryAt);
+		console.warn(logstr, 'The queued request was interrupted. Review the held account in Block Queue.');
+		return false;
 	} finally {
 		clearTimeout(timeout);
 	}
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== localDataGeneration) return false;
 
 	if (response.status === 403 || response.status === 401) {
 		clearActionHeaders();
@@ -578,16 +599,24 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 		const retryAt = consumer.cooldownUntil();
 		await finish({ kind: 'release', retryAt });
 		consumer.deferUntil(retryAt);
-		console.warn(logstr, `rate limited by x.com, retained ${FormatLegacyName(user.user)} in the queue.`);
+		console.warn(logstr, 'rate limited by x.com. Queue delivery has paused.');
 		return false;
 	}
 	if (!response.ok) {
 		await finish({ kind: 'hold' });
 		throw new Error(`The ${verb} returned HTTP ${response.status}. Its outcome requires review.`);
 	}
+	try {
+		if (confirmedActionAccount(JSON.parse(body)) !== user.user_id) {
+			throw new Error('X did not confirm the queued account ID');
+		}
+	} catch (error) {
+		await finish({ kind: 'hold' });
+		throw error;
+	}
 
-	await finish({ kind: 'record', state: HistoryStateBlocked });
-	blockCounter.increment();
+	await finish({ kind: 'record', state: HistoryStateBlocked, action: verb });
+	if (generation !== localDataGeneration) return false;
 	console.log(
 		logstr,
 		`${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(user.user)} due to ${
@@ -616,7 +645,8 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 		return;
 	}
 
-	if (await isMxgaWhitelisted(String(user.rest_id))) {
+	const generation = localDataGeneration;
+	if (await isMxgaWhitelisted(String(user.rest_id)) || generation !== localDataGeneration) {
 		// An imported MXGA whitelist outranks every other rule: the community
 		// has confirmed this account as legitimate.
 		return;
@@ -687,11 +717,9 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 					hasBlockableAffiliateLabels ||
 					hasBlockableGovernment)
 			) {
-				if (
-					// group for skip-verified option
-					config.skipVerified &&
-					(await IsUserLegacyVerified(user.rest_id, getScreenName(user)))
-				) {
+				const legacyVerified = config.skipVerified && await IsUserLegacyVerified(user.rest_id, getScreenName(user));
+				if (generation !== localDataGeneration) return true;
+				if (legacyVerified) {
 					console.log(
 						logstr,
 						`did not ${
@@ -739,7 +767,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 		return false;
 	})();
 
-	if (done) {
+	if (done || generation !== localDataGeneration) {
 		return;
 	}
 
@@ -789,7 +817,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 				},
 		)
 		.then(async items => {
-			if (!hasStartupConsent(items)) return;
+			if (!hasStartupConsent(items) || generation !== localDataGeneration) return;
 			const integrations = items.integrations;
 			if (config.soupcanIntegration) {
 				// Migrate Soupcan into the new system as DISABLED: consent to the
@@ -827,7 +855,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 				const refid = RefId();
 				try {
 					const current = await api.storage.local.get({ integrations: {}, integrationConsent: null, ...StartupConsentDefaults });
-					if (!hasStartupConsent(current) || !isCurrentIntegrationConsent(current.integrationConsent)) return;
+					if (!hasStartupConsent(current) || !isCurrentIntegrationConsent(current.integrationConsent) || generation !== localDataGeneration) return;
 					const state = (current.integrations as typeof integrations)[extensionId]?.state;
 					if (state !== IntegrationStateSendOnly && state !== IntegrationStateSendAndReceive) continue;
 					const handle = getScreenName(user);
@@ -838,6 +866,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 						extensionId,
 						message,
 					)) as MessageResponse;
+					if (generation !== localDataGeneration) return;
 					console.debug(logstr, refid, 'integration response status', response?.status);
 
 					if (response?.status !== SuccessStatus) {
@@ -858,6 +887,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 						return;
 					}
 				} catch (_e) {
+					if (generation !== localDataGeneration) return;
 					const e = _e as Error;
 					if (
 						e.message ===
@@ -883,7 +913,7 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 				}
 			}
 
-			if (updateIntegrations) {
+			if (updateIntegrations && generation === localDataGeneration) {
 				api.storage.local.set({ integrations });
 			}
 		})

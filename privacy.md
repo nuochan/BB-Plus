@@ -21,7 +21,8 @@ This policy describes what BB-Plus handles when you use it.
 - **Settings and local state.** User settings are stored in browser extension
   synchronized storage and may be synchronized by the browser across devices
   using the browser's sync service. The manually maintained safelist is also synchronized.
-  The queue, block history, and imported Make X Great Again account IDs are kept
+  The queue, block history (including the action type when recorded), aggregate
+  toolbar count, and imported Make X Great Again account IDs are kept
   in extension local storage and IndexedDB. When you import an MXGA blacklist,
   BB-Plus checks the safelists and recent unavailable results in local History
   before adding accounts to the queue.
@@ -55,9 +56,10 @@ History entries expire after 30 days and are removed during scheduled cleanup or
 when you open or export History or preview an MXGA blacklist. Choose
 **Clear History** to delete them sooner.
 Clearing local records leaves mutes and blocks already applied on X in place.
-The Queue, Safelist, and MXGA pages let you remove their records. The queue
-retains actions with an uncertain outcome for your review. An exported file
-stays wherever you save it.
+Use **Clear Queue** to remove queued accounts from this browser. A request already
+in progress can finish, and its result may appear in History or stay in the queue
+for review if its outcome is uncertain. The Safelist and MXGA pages have their own
+removal controls. An exported file stays wherever you save it.
 
 Uninstalling removes local extension data from that profile. Use the extension's
 safelist controls and your browser's sync controls to manage synced data across
@@ -66,10 +68,13 @@ devices before uninstalling.
 ## Your choices
 
 The startup disclosure explains processing needed to apply the rules and actions
-you choose. You can withdraw startup consent in **Advanced** to pause X
-processing and queue delivery. Requests already started can finish. Private
-windows are excluded. Third-party integration sharing has a separate opt-in
-that you can revoke from the Integrations page.
+you choose. Withdrawing consent in **Advanced** pauses X processing and queue
+delivery and clears local BB-Plus records after confirmation. The reset includes
+the queue, block history, imported MXGA IDs, cached legacy-verified list and local
+integration settings. Use **Advanced → Safelist → Clear** to erase the separate
+browser-synced manual safelist. Browser-synced settings are retained. Requests
+already started can finish on X. Private windows are excluded. Third-party
+integration sharing also has a separate opt-in in the Integrations page.
 
 ## Third parties
 

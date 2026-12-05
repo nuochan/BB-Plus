@@ -126,11 +126,11 @@ export async function AddUserBlockHistory(
 	);
 }
 
-export async function RemoveUserBlockHistory(user_id: string): Promise<void> {
+export async function RemoveUserBlockHistory(user_id: string, action: HistoryAction): Promise<void> {
 	await sendMessage(
 		{
 			action: RemoveFromHistoryAction,
-			data: { user_id },
+			data: { user_id, action },
 		},
 		'unable to remove user from block history',
 	);
@@ -167,9 +167,7 @@ export function MakeToast(
 	}
 
 	const ele = document.getElementById('injected-blue-block-toasts');
-	if (!ele) {
-		throw new Error('BB-Plus was unable to create or find toasts div.');
-	}
+	if (!ele) return;
 
 	const t = document.createElement('div');
 	let popupTimer: number = 60e3;
@@ -190,9 +188,9 @@ export function MakeToast(
 	close.innerText = '✕';
 	close.className = 'close';
 
-	const timeout = setTimeout(() => ele.removeChild(t), popupTimer);
+	const timeout = setTimeout(() => t.remove(), popupTimer);
 	close.onclick = () => {
-		ele.removeChild(t);
+		t.remove();
 		clearTimeout(timeout);
 	};
 
