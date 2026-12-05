@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.8.9 [2026.12.04]
+
+-   fix: improve spacing on the consent disclosure and withdrawal confirmation
+
 # v0.8.8 [2026.12.04]
 
 -   fix: distinguish mutes, blocks, and their reversals in Block History
