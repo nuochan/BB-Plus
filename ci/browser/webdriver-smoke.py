@@ -142,8 +142,19 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     assert async_call(driver, claim) == empty
 
     open_page(driver, origin + "/src/pages/consent/index.html", firefox)
+    if not firefox:
+        # Edge's headless WebDriver does not expose this extension-page dialog.
+        # The Chromium Playwright smoke handles the native dialog separately.
+        driver.execute_script("""
+            window.confirm = () => { window.withdrawalConfirmed = true; return true; };
+        """)
     wait.until(EC.element_to_be_clickable((By.ID, "withdraw"))).click()
+    if firefox:
+        wait.until(EC.alert_is_present()).accept()
+    else:
+        assert driver.execute_script("return window.withdrawalConfirmed"), "withdrawal must request confirmation"
     assert wait.until(EC.element_to_be_clickable((By.ID, "accept")))
+    assert driver.find_element(By.ID, "consent-status").text == "Consent withdrawn. Local BB-Plus data cleared."
     assert async_call(driver, claim)["status"] == "ERROR", "withdrawal must pause the queue"
 
     open_page(driver, origin + "/src/pages/integrations/index.html", firefox)

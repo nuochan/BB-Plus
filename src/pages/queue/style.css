@@ -3,8 +3,13 @@
 	cursor: pointer;
 }
 
+.queue-timing,
+#block-queue {
+	box-sizing: border-box;
+	max-inline-size: 36rem;
+}
+
 .queue-timing {
-	max-inline-size: 34rem;
 	margin: 0 auto 1.25rem;
 	padding: 0.75rem 1rem;
 	border: var(--border-size) solid var(--bordercolor);
@@ -14,8 +19,12 @@
 	text-align: start;
 }
 
-#db-limit-reached {
-	display: none;
+.queue-controls {
+	margin-block-end: 1.25rem;
+}
+
+#queue-clear-status:not(:empty) {
+	margin-block-start: 0.75rem;
 }
 
 #importer p {
@@ -56,8 +65,47 @@ input {
 	font-size: 1.25em;
 }
 
-.toasts button,
-.toasts button:active,
-.toasts button:focus {
-	margin-left: 1em;
+#block-queue {
+	display: flex;
+	align-items: stretch;
+	margin-inline: auto;
+}
+
+#block-queue > div {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 0.75em 1em;
+	text-align: start;
+	overflow-wrap: anywhere;
+}
+
+.queue-status {
+	grid-column: 1 / -1;
+}
+
+.queue-actions {
+	display: grid;
+	grid-template-columns: repeat(2, max-content);
+	gap: 0.75em;
+	grid-column: 2;
+	grid-row: 1;
+	justify-self: end;
+}
+
+.queue-retry {
+	grid-column: 1 / -1;
+	justify-self: end;
+}
+
+@media (max-width: 28rem) {
+	#block-queue > div {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.queue-actions {
+		max-inline-size: 100%;
+		grid-template-columns: repeat(2, minmax(0, max-content));
+		grid-column: 1;
+		grid-row: auto;
+	}
 }

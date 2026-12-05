@@ -1,6 +1,11 @@
 p {
     font-size: 1rem;
+    line-height: 1.4;
     width: auto;
+}
+
+.center > p + p {
+    margin-block-start: 0.3em;
 }
 
 .center {
@@ -21,6 +26,7 @@ img {
     margin: 0 auto;
     padding-inline-start: 1.25em;
     text-align: start;
+    line-height: 1.4;
 }
 
 button, button:active, button:focus {
@@ -29,10 +35,10 @@ button, button:active, button:focus {
 
 .inputs {
     margin-top: 1.1em;
-    
-    & div {
-        margin-top: 5px;
-    }
+}
+
+#consent-status:not(:empty) {
+    margin-block-start: 0.75rem;
 }
 
 .main {

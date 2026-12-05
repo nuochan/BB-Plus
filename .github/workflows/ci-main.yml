@@ -117,6 +117,8 @@ jobs:
         run: python ci/browser/webdriver-smoke.py ${{ matrix.browser }}
 
   safari-macos:
+    # Resume Safari CI after the 1.0.0 release.
+    if: ${{ false }}
     name: Safari macOS package and build
     needs: build-and-test
     runs-on: macos-latest

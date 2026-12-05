@@ -177,7 +177,65 @@ try {
 
   const privacyPage = await context.newPage();
   await privacyPage.goto(origin + '/src/pages/consent/index.html');
+  const resetFixture = { user_id: '1008', user: { name: 'Reset fixture', screen_name: 'reset_fixture' }, reason: 0 };
+  const seeded = await page.evaluate(async user => {
+    await chrome.storage.sync.set({ unblocked: { 1009: 'synced_fixture' } });
+    await chrome.storage.local.set({ mxgaWhitelist: ['1010'], BlockCounter: 3, resetFixture: true });
+    return Promise.all([
+      chrome.runtime.sendMessage({ action: 'add_user_to_queue', data: user }),
+      chrome.runtime.sendMessage({ action: 'add_user_to_history', data: { ...user, state: 0, time: Date.now() } }),
+    ]);
+  }, resetFixture);
+  assert.ok(seeded.every(result => result.status === 'SUCCESS'));
+  const historyPage = await context.newPage();
+  await historyPage.goto(origin + '/src/pages/history/index.html');
+  await historyPage.getByRole('button', { name: 'Match History count' }).click();
+  await page.waitForFunction(async () => (await chrome.storage.local.get('BlockCounter')).BlockCounter === 1);
+  const wrongSenderMatch = await page.evaluate(() => chrome.runtime.sendMessage({
+    action: 'match_history_count', data: { toolbar: 1, history: 1 },
+  }));
+  assert.equal(wrongSenderMatch.status, 'ERROR', 'only the History page may match the toolbar count');
+  await historyPage.close();
+  const lateImport = await context.newPage();
+  await lateImport.goto(origin + '/src/pages/queue/index.html#importer');
+  await lateImport.evaluate(user => {
+    const read = File.prototype.text;
+    File.prototype.text = function() {
+      if (this.name !== 'delayed.json') return read.call(this);
+      return new Promise(resolve => { window.finishFixtureImport = () => resolve(JSON.stringify([user])); });
+    };
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([], 'delayed.json'));
+    const input = document.querySelector('#block-import');
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('input'));
+  }, resetFixture);
+  await lateImport.waitForFunction(() => typeof window.finishFixtureImport === 'function');
+  privacyPage.once('dialog', dialog => dialog.dismiss());
   await privacyPage.locator('#withdraw').click();
+  assert.equal(await page.evaluate(async () => (await chrome.storage.local.get('resetFixture')).resetFixture), true,
+    'dismissal must retain data');
+  privacyPage.once('dialog', dialog => dialog.accept());
+  await privacyPage.locator('#withdraw').click();
+  await privacyPage.getByText('Consent withdrawn. Local BB-Plus data cleared.').waitFor();
+  await lateImport.evaluate(() => window.finishFixtureImport());
+  await lateImport.getByText('Import interrupted by the local data reset.').waitFor();
+  await lateImport.close();
+  assert.deepEqual(await page.evaluate(() => chrome.storage.local.get(['resetFixture', 'mxgaWhitelist', 'BlockCounter'])), {});
+  assert.deepEqual(await page.evaluate(async () => (await chrome.storage.sync.get('unblocked')).unblocked), { 1009: 'synced_fixture' });
+  const cleared = await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('blue-blocker-db');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction(['block_queue', 'blocked_users']);
+      const queue = tx.objectStore('block_queue').index('queue').count();
+      const history = tx.objectStore('blocked_users').count();
+      tx.onabort = () => { db.close(); reject(tx.error); };
+      tx.oncomplete = () => { db.close(); resolve([queue.result, history.result]); };
+    };
+  }));
+  assert.deepEqual(cleared, [0, 0], 'withdrawal must erase queued accounts and History in IndexedDB');
   await xPage.locator('#injected-blue-block-xhr[data-active="false"]').waitFor({ state: 'attached' });
   assert.equal(await probeInterception(xPage), 0, 'the hook stops cloning traffic after withdrawal');
   const withdrawn = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
@@ -230,6 +288,71 @@ try {
   await reviewPage.getByRole('button', { name: 'remove', exact: true }).click();
   await reviewPage.getByText('your block queue is empty').waitFor();
   await reviewPage.close();
+
+  for (const [userId, action] of [['1011', 'mute'], ['1012', 'block']]) {
+    // Advance the fixture clock past the preceding action's dispatch gap.
+    await worker.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() + 60_000;
+    });
+    const confirmedDelivery = await page.evaluate(async ({ userId, action }) => {
+      const user = { user_id: userId, user: { name: action + ' fixture', screen_name: action + '_fixture' }, reason: 1 };
+      const send = (action, data) => chrome.runtime.sendMessage({ action, data });
+      await send('add_user_to_queue', user);
+      const claim = await send('claim_user_from_queue');
+      if (claim.result?.user?.user_id !== userId) throw new Error('Confirmed fixture could not reserve its account');
+      const token = claim.result.token;
+      const begin = await send('begin_queued_action', { token });
+      if (!Number.isFinite(begin.result)) throw new Error('Confirmed fixture could not start dispatch');
+      const data = { token, userId, outcome: { kind: 'record', state: 0, action } };
+      return [await send('finish_queued_action', data), await send('finish_queued_action', data)];
+    }, { userId, action });
+    assert.deepEqual(confirmedDelivery, [{ status: 'SUCCESS', result: true }, { status: 'SUCCESS', result: false }]);
+  }
+  await page.waitForFunction(async () => {
+    const { BlockCounter, BlockCounterApplied } = await chrome.storage.local.get(['BlockCounter', 'BlockCounterApplied']);
+    return BlockCounter === 2 && BlockCounterApplied === 2;
+  });
+
+  const legacyHistory = await page.evaluate(() => chrome.runtime.sendMessage({
+    action: 'add_user_to_history',
+    data: { user_id: '1013', user: { name: 'Legacy fixture', screen_name: 'legacy_fixture' }, reason: 1, state: 0, time: Date.now() },
+  }));
+  assert.equal(legacyHistory.status, 'SUCCESS');
+  const unavailableHistory = await page.evaluate(() => chrome.runtime.sendMessage({
+    action: 'add_user_to_history',
+    data: { user_id: '1014', user: { name: 'Unavailable fixture', screen_name: 'unavailable_fixture' }, reason: 1, state: 2, time: Date.now() },
+  }));
+  assert.equal(unavailableHistory.status, 'SUCCESS');
+  const actionHistoryPage = await context.newPage();
+  await actionHistoryPage.goto(origin + '/src/pages/history/index.html');
+  const historyState = (handle, description) => actionHistoryPage.locator('#block-history > div')
+    .filter({ hasText: '@' + handle }).getByText('current state: ' + description, { exact: true });
+  for (const [handle, description] of [['mute_fixture', 'muted'], ['block_fixture', 'blocked'], ['legacy_fixture', 'handled']]) {
+    await historyState(handle, description).waitFor();
+  }
+  const wrongReversal = await page.evaluate(() => chrome.runtime.sendMessage({
+    action: 'remove_user_from_history', data: { user_id: '1011', action: 'block' },
+  }));
+  assert.equal(wrongReversal.status, 'SUCCESS');
+  await actionHistoryPage.reload();
+  await historyState('mute_fixture', 'muted').waitFor();
+  const reversals = await page.evaluate(async () => {
+    const send = (action, data) => chrome.runtime.sendMessage({ action, data });
+    return Promise.all([
+      send('remove_user_from_history', { user_id: '1011', action: 'mute' }),
+      send('remove_user_from_history', { user_id: '1012', action: 'block' }),
+      send('remove_user_from_history', { user_id: '1013', action: 'mute' }),
+      send('remove_user_from_history', { user_id: '1014', action: 'mute' }),
+    ]);
+  });
+  assert.ok(reversals.every(result => result.status === 'SUCCESS'));
+  await actionHistoryPage.reload();
+  for (const [handle, description] of [['mute_fixture', 'unmuted'], ['block_fixture', 'unblocked'], ['legacy_fixture', 'action reversed']]) {
+    await historyState(handle, description).waitFor();
+  }
+  await historyState('unavailable_fixture', 'user no longer exists').waitFor();
+  await actionHistoryPage.close();
 
   await page.goto('chrome-extension://' + id + '/src/pages/consent/index.html');
   await page.locator('body').waitFor({ state: 'visible' });

@@ -46,11 +46,11 @@ release link and the scenarios to test.
 
 PR CI runs the unpacked MV3 extension in Playwright Chromium and branded Edge
 on Windows, installs the packaged Firefox MV2 add-on temporarily in Firefox
-on Linux, verifies the Chromium and Firefox ZIP structure, and builds an unsigned
-macOS Safari app with Xcode. The Edge and Firefox tests exercise extension
-pages, sync storage, background messaging, a synthetic IndexedDB queue round
-trip, and integration consent persistence and revocation. Safari runtime,
-live X behavior, and full startup consent enforcement remain separate checks.
+on Linux, and verifies the Chromium and Firefox ZIP structure. The Edge and
+Firefox tests exercise extension pages, sync storage, background messaging, a
+synthetic IndexedDB queue round trip, and integration consent persistence and
+revocation. Live X behaviour and full startup consent enforcement remain separate
+checks.
 
 For each current release target (Chrome, Edge and Firefox), install the ZIP
 from the GitHub release in a clean test profile. Record the OS, browser version,
@@ -69,14 +69,12 @@ For Firefox, load the converted MV2 package as a temporary add-on.
 
 ## Safari experimental download and App Store roadmap
 
-The release workflow builds and attaches a versioned unsigned macOS app ZIP for
-beta testing. Verify installation, consent, settings, queue/history/safelist and
-reversible live mute/block behavior on Safari when a test Mac is available.
-Label the archive experimental until runtime validation succeeds. Apple's unsigned
-extension testing option must be enabled again after Safari restarts. The unsigned
-app is not notarized and macOS may refuse to launch it. It is not a marketplace
-package. Only App Store publication is deferred, pending Apple Developer Program
-membership and signing/distribution preparation.
+Safari CI and release packaging are paused through `1.0.0`. To resume them after the
+release, remove the Safari job guards from `ci-main.yml` and `release.yml`, and the
+Safari build upload guard in `release.yml`. Verify installation, consent, settings,
+Queue, History, Safelist and a reversible live action on Safari before advancing
+from experimental builds. App Store distribution also requires signing and
+distribution preparation.
 
 ## Submit to the stores
 

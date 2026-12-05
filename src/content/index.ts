@@ -106,8 +106,9 @@ async function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 
 			switch (e.detail.parsedUrl[1]) {
 				case 'blocks/destroy.json':
+					return HandleUnblock('block', parsed_body, config);
 				case 'mutes/users/destroy.json':
-					return HandleUnblock(e, parsed_body, config);
+					return HandleUnblock('mute', parsed_body, config);
 				case 'HomeLatestTimeline':
 				case 'HomeTimeline':
 				case 'SearchTimeline':

@@ -1,5 +1,5 @@
 import { isCurrentIntegrationConsent } from '../models/integration_consent';
-import { hasStartupConsent, StartupConsentDefaults, StartupConsentVersion } from '../models/startup_consent';
+import { hasStartupConsent, LocalResetPendingKey, StartupConsentDefaults, StartupConsentVersion } from '../models/startup_consent';
 import {
 	api,
 	logstr,
@@ -21,7 +21,11 @@ import {
 	ConsentWithdrawn,
 	ChangeSafelistAction,
 	ImportQueueAction,
+	MatchHistoryCountAction,
+	HistoryStateBlocked,
+	HistoryStateUnblocked,
 } from '../constants';
+import { BlockCounter } from '../models/block_counter';
 import { mergeIds, normalizeXUserId } from '../models/mxga';
 import { validateQueueAccounts } from '../models/import_lists';
 import { mergeManualSafelist, serializeListChanges } from '../models/safelist';
@@ -32,13 +36,16 @@ import {
 	AddUserToQueue,
 	AddImportedUsersToQueue,
 	CheckDbIsUserLegacyVerified,
+	ClearLocalData,
 	ClaimUserFromQueue,
 	BeginQueuedAction,
 	FinishQueuedAction,
 	PopulateVerifiedDb,
 	PruneHistory,
+	ReadConfirmedQueueCount,
 	RemoveUserFromHistory,
 	RemoveUsersFromQueue,
+	WholeHistory,
 } from './db';
 
 const action = api.action as typeof chrome.action | undefined;
@@ -57,7 +64,7 @@ if (!action) {
 api.storage.local.onChanged.addListener(items => {
 	if (items.hasOwnProperty('BlockCounter')) {
 		action?.setBadgeText({
-			text: abbreviate(items.BlockCounter.newValue),
+			text: items.BlockCounter.newValue ? abbreviate(items.BlockCounter.newValue) : '',
 		});
 	}
 });
@@ -139,11 +146,11 @@ api.runtime.onInstalled.addListener(async ({ reason }) => {
 	}
 });
 
-const changeImportLists = serializeListChanges(async (change: SafelistChange | {
+async function changeImportLists(change: SafelistChange | {
 	kind: 'queue-import';
 	users: unknown;
 	checkHistory: boolean;
-}) => {
+}) {
 	switch (change.kind) {
 		case 'queue-import': {
 			const users = validateQueueAccounts(change.users);
@@ -189,14 +196,18 @@ const changeImportLists = serializeListChanges(async (change: SafelistChange | {
 		default:
 			throw new Error('Invalid safelist change.');
 	}
-});
+}
 
 const mxgaImportPage = api.runtime.getURL('src/pages/import/index.html');
 const queueImportPage = api.runtime.getURL('src/pages/queue/index.html');
+const historyPage = api.runtime.getURL('src/pages/history/index.html');
+const writeLocalData = serializeListChanges((operation: () => Promise<void>) => operation());
+const blockCounter = new BlockCounter(api.storage.local, ReadConfirmedQueueCount, writeLocalData);
+blockCounter.refresh();
 
 api.runtime.onMessage.addListener((m, s, r) => {
 	let response: MessageResponse;
-	(async (message: RuntimeMessage, sender) => {
+	const handle = async (message: RuntimeMessage, sender: typeof s) => {
 		const refid = RefId();
 		console.debug(logstr, refid, 'internal action received', message?.action);
 		// messages are ALWAYS expected to be:
@@ -247,8 +258,8 @@ api.runtime.onMessage.addListener((m, s, r) => {
 
 				case RemoveFromHistoryAction:
 					// A successful undo can finish after the user withdraws consent.
-					const removeMessage = message.data as { user_id: string };
-					await RemoveUserFromHistory(removeMessage.user_id);
+					const { user_id, action } = message.data as { user_id: string; action?: HistoryAction };
+					await RemoveUserFromHistory(user_id, action);
 					response = { status: SuccessStatus, result: null } as SuccessResponse;
 					break;
 
@@ -273,7 +284,22 @@ api.runtime.onMessage.addListener((m, s, r) => {
 
 				case FinishQueueAction: {
 					const { token, outcome, userId } = message.data as { token: string; outcome: QueueOutcome; userId?: string };
-					response = { status: SuccessStatus, result: await FinishQueuedAction(token, outcome, userId) };
+					const finished = await FinishQueuedAction(token, outcome, userId);
+					if (finished && outcome.kind === 'record' && outcome.state === HistoryStateBlocked) blockCounter.refresh();
+					response = { status: SuccessStatus, result: finished };
+					break;
+				}
+
+				case MatchHistoryCountAction: {
+					if (sender.id !== api.runtime.id || sender.url?.split(/[?#]/)[0] !== historyPage) {
+						throw new Error('Invalid History sender.');
+					}
+					await requireStartupConsent();
+					const [history, counter] = await Promise.all([WholeHistory(), api.storage.local.get({ BlockCounter: 0 })]);
+					const handled = history.filter(row => row.state === HistoryStateBlocked || row.state === HistoryStateUnblocked).length;
+					const current = handled === message.data?.history && counter.BlockCounter === message.data?.toolbar;
+					if (current) await blockCounter.match(handled);
+					response = { status: SuccessStatus, result: current };
 					break;
 				}
 
@@ -306,7 +332,12 @@ api.runtime.onMessage.addListener((m, s, r) => {
 			} as ErrorResponse;
 		}
 		console.debug(logstr, refid, 'internal response status:', response.status);
-	})(m, s).finally(() => r(response));
+	};
+	// List lookups can wait for a download. Account writes and the reset share a lock.
+	const pending = m?.action === IsVerifiedAction
+		? handle(m, s)
+		: writeLocalData(() => handle(m, s));
+	void pending.finally(() => r(response));
 	return true;
 });
 
@@ -316,18 +347,18 @@ async function requireStartupConsent() {
 	}
 }
 
-let consentTransition = Promise.resolve();
-function updateStartupConsent(granted: boolean): Promise<void> {
-	consentTransition = consentTransition.catch(() => undefined).then(async () => {
-		if (granted) {
-			await registerContentScript();
-			await api.storage.local.set({ startupConsentVersion: StartupConsentVersion });
-			void PopulateVerifiedDb().catch(() => console.error(logstr, 'unable to enable legacy verification'));
-		} else {
-			await api.storage.local.set({ ...StartupConsentDefaults, canLoad: false });
-		}
-	});
-	return consentTransition;
+async function updateStartupConsent(granted: boolean): Promise<void> {
+	if (granted) {
+		const state = await api.storage.local.get({ [LocalResetPendingKey]: false });
+		if (state[LocalResetPendingKey]) throw new Error('Finish clearing local data before accepting again');
+		await registerContentScript();
+		await api.storage.local.set({ startupConsentVersion: StartupConsentVersion });
+		void PopulateVerifiedDb().catch(() => console.error(logstr, 'unable to enable legacy verification'));
+	} else {
+		await api.storage.local.set({ ...StartupConsentDefaults, canLoad: false, [LocalResetPendingKey]: true });
+		blockCounter.cancelRefresh();
+		await ClearLocalData();
+	}
 }
 
 function isValidUserId(value: unknown): value is string {
@@ -368,7 +399,9 @@ const [blockActionV1, blockAction, registerAction] = ['BLOCK', 'block_user', 're
 
 api.runtime.onMessageExternal.addListener((m, s, r) => {
 	let response: MessageResponse;
-	(async (message, sender) => {
+	void writeLocalData(async () => {
+		const message = m;
+		const sender = s;
 		const refid = RefId();
 		console.debug(logstr, refid, 'external message received', sender.id);
 		try {
@@ -475,6 +508,6 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 			} as ErrorResponse;
 		}
 		console.debug(logstr, refid, 'external response status:', response.status);
-	})(m, s).finally(() => r(response));
+	}).finally(() => r(response));
 	return true;
 });

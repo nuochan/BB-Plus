@@ -27,6 +27,7 @@ interface LegacyVerifiedUser {
 }
 
 let legacyDbReady: Promise<IDBDatabase> | undefined;
+let legacyLoadGeneration = 0;
 
 function OpenLegacyDb(): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
@@ -60,7 +61,7 @@ function reportLegacyDbStatus(message: string, type = MessageEvent): void {
 	});
 }
 
-async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
+async function EnsureLegacySnapshot(database: IDBDatabase, generation: number): Promise<void> {
 	const count = await new Promise<number>((resolve, reject) => {
 		const request = database.transaction(legacyDbStore).objectStore(legacyDbStore).count();
 		request.onsuccess = () => resolve(request.result);
@@ -70,7 +71,7 @@ async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
 		console.log(logstr, 'loaded', count, 'legacy verified users');
 		return;
 	}
-	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== legacyLoadGeneration) {
 		throw new Error('Startup disclosure acceptance is required');
 	}
 
@@ -82,6 +83,9 @@ async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
 	const [header, ...rows] = (await response.text()).split(/\r?\n/);
 	if (header !== legacyCsvHeader || rows.length !== expectedVerifiedUsersCount) {
 		throw new Error('The legacy verified user list did not match the pinned snapshot format and row count');
+	}
+	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== legacyLoadGeneration) {
+		throw new Error('Legacy verification was reset');
 	}
 
 	await new Promise<void>((resolve, reject) => {
@@ -103,11 +107,12 @@ async function EnsureLegacySnapshot(database: IDBDatabase): Promise<void> {
 			reject(error);
 		}
 	});
-	reportLegacyDbStatus(`Loaded ${commafy(rows.length)} legacy verified users.`);
+	if (generation === legacyLoadGeneration) reportLegacyDbStatus(`Loaded ${commafy(rows.length)} legacy verified users.`);
 }
 
 function ConnectLegacyDb(): Promise<IDBDatabase> {
 	if (!legacyDbReady) {
+		const generation = legacyLoadGeneration;
 		const clearConnection = () => {
 			if (legacyDbReady === connection) {
 				legacyDbReady = undefined;
@@ -120,7 +125,7 @@ function ConnectLegacyDb(): Promise<IDBDatabase> {
 				clearConnection();
 			};
 			try {
-				await EnsureLegacySnapshot(database);
+				await EnsureLegacySnapshot(database, generation);
 				return database;
 			} catch (error) {
 				database.close();
@@ -128,7 +133,9 @@ function ConnectLegacyDb(): Promise<IDBDatabase> {
 			}
 		}).catch(error => {
 			clearConnection();
-			reportLegacyDbStatus('The legacy verified user list is unavailable. Legacy verification checks are paused.', ErrorEvent);
+			if (generation === legacyLoadGeneration) {
+				reportLegacyDbStatus('The legacy verified user list is unavailable. Legacy verification checks are paused.', ErrorEvent);
+			}
 			throw error;
 		});
 		legacyDbReady = connection;
@@ -159,6 +166,7 @@ export async function CheckDbIsUserLegacyVerified(user_id: string, handle: strin
 }
 
 const dbName = 'blue-blocker-db';
+const legacyQueueLock = dbName + ':legacy-queue';
 export const historyDbStore = 'blocked_users';
 export const queueDbStore = 'block_queue';
 const dbVersion = 2;
@@ -170,6 +178,7 @@ interface QueueUser {
 	reason: number;
 	external_reason?: string;
 	deliveryToken?: string;
+	discardOnRelease?: boolean;
 }
 
 type LegacyQueueUser = Omit<BlockUser, 'user_id'> & {
@@ -214,12 +223,13 @@ function OpenDb(): Promise<IDBDatabase> {
 	});
 }
 
-function QueueRecord(blockUser: BlockUser, user = blockUser.user): QueueUser {
+function QueueRecord(blockUser: BlockUser, order = QueueId()): QueueUser {
+	const { user } = blockUser;
 	const record: QueueUser = {
 		user_id: blockUser.user_id,
 		user: { name: user.name, screen_name: user.screen_name },
 		reason: blockUser.reason,
-		queue: QueueId(),
+		queue: order,
 	};
 	if (blockUser.external_reason) {
 		record.external_reason = blockUser.external_reason;
@@ -234,7 +244,7 @@ async function MigrateLegacyQueue(database: IDBDatabase): Promise<void> {
 	}
 
 	// The worker and extension pages can open the database at the same time.
-	await navigator.locks.request(dbName + ':legacy-queue', async () => {
+	await navigator.locks.request(legacyQueueLock, async () => {
 		const { BlockQueue } = await api.storage.local.get({ BlockQueue: [] });
 		if (!BlockQueue?.length) {
 			return;
@@ -256,7 +266,7 @@ async function MigrateLegacyQueue(database: IDBDatabase): Promise<void> {
 				malformed.push(item);
 				continue;
 			}
-			records.push(QueueRecord({ ...item, user_id: userId }, user));
+			records.push(QueueRecord({ ...item, user_id: userId, user }));
 		}
 		if (!records.length) {
 			return;
@@ -354,41 +364,15 @@ export async function AddUserToHistory(user: BlockedUser): Promise<void> {
 	);
 }
 
-export async function RemoveUserFromHistory(user_id: string): Promise<void> {
-	const db = await ConnectDb();
-	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throw
-	return new Promise<void>(async (resolve, reject) => {
-		try {
-			const transaction = db.transaction([historyDbStore], 'readwrite');
-			transaction.onabort = transaction.onerror = reject;
-			transaction.oncomplete = () => resolve();
-
-			const store = transaction.objectStore(historyDbStore);
-			const user = await new Promise<BlockedUser>((res, rej) => {
-				const req = store.get(user_id);
-				req.onerror = rej;
-				req.onsuccess = () => {
-					const user = req.result as BlockedUser;
-					res(user);
-				};
-			}).catch(e => {
-				throw e;
-			});
-
-			user.state = HistoryStateUnblocked;
-			user.time = new Date();
-			store.put(user);
-
-			transaction.commit();
-		} catch (e) {
-			reject(e);
-		}
-	}).catch(e =>
-		// attempt to reconnect to the db
-		ConnectDb().finally(() => {
-			throw e; // re-throw error to retry
-		}),
-	);
+export function RemoveUserFromHistory(userId: string, action?: HistoryAction): Promise<void> {
+	return changeHistory(store => {
+		const request = store.get(userId);
+		request.onsuccess = () => {
+			const user = request.result as BlockedUser | undefined;
+			if (user?.state !== HistoryStateBlocked || (user.action && user.action !== action)) return;
+			store.put({ ...user, state: HistoryStateUnblocked, time: new Date() });
+		};
+	});
 }
 
 export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
@@ -441,6 +425,7 @@ interface QueueControl {
 	user_id: string[];
 	active?: QueueReservation;
 	notBefore?: number;
+	confirmedCount?: number;
 }
 
 function queueAccount(row: QueueUser): BlockUser {
@@ -486,6 +471,9 @@ export function AddImportedUsersToQueue(
 		done(result);
 		const enqueue = (unavailable: ReadonlySet<string>) => {
 			const seen = new Set<string>();
+			// Keep the batch close to its queue position and use a step the index can distinguish.
+			let nextOrder = QueueId();
+			const orderStep = Math.max(1 / (users.length + 1), Math.abs(nextOrder) * Number.EPSILON);
 			for (const user of users) {
 				if (safelisted.has(user.user_id)) {
 					result.safelisted++;
@@ -495,6 +483,8 @@ export function AddImportedUsersToQueue(
 					result.duplicates++;
 				} else {
 					seen.add(user.user_id);
+					const order = nextOrder;
+					nextOrder += orderStep;
 					const keys = queueKeys(user.user_id);
 					let pending = keys.length;
 					let exists = false;
@@ -506,7 +496,7 @@ export function AddImportedUsersToQueue(
 							if (exists) {
 								result.duplicates++;
 							} else {
-								queue.add(QueueRecord(user));
+								queue.add(QueueRecord(user, order));
 								result.added++;
 							}
 						};
@@ -614,19 +604,34 @@ export function BeginQueuedAction(token: string): Promise<number | null> {
 	});
 }
 
-function recordQueuedOutcome(tx: IDBTransaction, store: IDBObjectStore, row: QueueUser, state: number) {
+export function ReadConfirmedQueueCount(): Promise<number> {
+	return updateQueue((_store, control, done) => done(control.confirmedCount ?? 0));
+}
+
+function recordQueuedOutcome(
+	tx: IDBTransaction, store: IDBObjectStore, control: QueueControl, row: QueueUser,
+	{ state, action }: Extract<QueueOutcome, { kind: 'record' }>,
+) {
 	tx.objectStore(historyDbStore).put({
 		...queueAccount(row),
 		state,
+		...(state === HistoryStateBlocked && (action === 'mute' || action === 'block') ? { action } : {}),
 		time: new Date(),
 	} satisfies BlockedUser);
 	store.delete(row.user_id);
+	if (state === HistoryStateBlocked) control.confirmedCount = (control.confirmedCount ?? 0) + 1;
 }
 
 function releaseQueuedRow(store: IDBObjectStore, row: QueueUser) {
 	row.queue = -row.queue;
 	delete row.deliveryToken;
+	delete row.discardOnRelease;
 	store.put(row);
+}
+
+function releaseDispatchedRow(store: IDBObjectStore, row: QueueUser) {
+	if (row.discardOnRelease) store.delete(row.user_id);
+	else releaseQueuedRow(store, row);
 }
 
 export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
@@ -635,14 +640,15 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 	}
 	return updateQueue((store, control, done, tx) => {
 		const active = control.active;
-		const retryAt = outcome.kind === 'release' && Number.isFinite(outcome.retryAt) ? outcome.retryAt : undefined;
+		const retryAt = (outcome.kind === 'release' || outcome.kind === 'hold') && Number.isFinite(outcome.retryAt)
+			? outcome.retryAt : undefined;
 		if (!active || active.token !== token) {
-			if ((outcome.kind !== 'record' && outcome.kind !== 'release') || typeof userId !== 'string') {
+			const lateHold = outcome.kind === 'hold' && retryAt !== undefined;
+			if ((outcome.kind !== 'record' && outcome.kind !== 'release' && !lateHold) || typeof userId !== 'string') {
 				done(false);
 				return;
 			}
-			// Late confirmed outcomes can settle their own held row.
-			// An explicit retry clears the old token.
+			// A late result can affect the queue only while its held row still owns the token.
 			const lookup = (keys: Array<string | number>) => {
 				const [key, ...remaining] = keys;
 				const request = store.get(key);
@@ -650,14 +656,14 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 					const row = request.result as QueueUser | undefined;
 					if (row && row.queue < 0 && row.deliveryToken === token) {
 						if (outcome.kind === 'record') {
-							recordQueuedOutcome(tx, store, row, outcome.state);
-						} else {
-							releaseQueuedRow(store, row);
-							if (retryAt !== undefined) {
-								control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
-								store.put(control);
-							}
+							recordQueuedOutcome(tx, store, control, row, outcome);
+						} else if (outcome.kind === 'release') {
+							releaseDispatchedRow(store, row);
 						}
+						if (retryAt !== undefined) {
+							control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
+						}
+						if (outcome.kind === 'record' || retryAt !== undefined) store.put(control);
 						done(true);
 					} else if (remaining.length) {
 						lookup(remaining);
@@ -680,16 +686,13 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 
 			switch (outcome.kind) {
 				case 'record':
-					recordQueuedOutcome(tx, store, row, outcome.state);
+					recordQueuedOutcome(tx, store, control, row, outcome);
 					break;
 				case 'discard':
 					store.delete(active.key);
 					break;
 				case 'release':
-					if (sent) releaseQueuedRow(store, row);
-					if (retryAt !== undefined) {
-						control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
-					}
+					if (sent) releaseDispatchedRow(store, row);
 					break;
 				case 'hold':
 					break;
@@ -698,6 +701,7 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 					return;
 			}
 
+			if (retryAt !== undefined) control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
 			delete control.active;
 			store.put(control);
 			done(true);
@@ -733,6 +737,34 @@ export function RemoveUsersFromQueue(userIds: string[]): Promise<boolean> {
 				if (!sending || key !== active.key) store.delete(key);
 			}
 			done(!sending);
+		};
+	});
+}
+
+export function ClearQueue(): Promise<{ inProgress: boolean }> {
+	return updateQueue((store, control, done) => {
+		const clear = (sending?: QueueUser) => {
+			store.clear();
+			if (sending) {
+				// Retain the correlation for History without allowing an automatic retry.
+				sending.discardOnRelease = true;
+				store.put(sending);
+			} else {
+				delete control.active;
+			}
+			store.put(control);
+			done({ inProgress: sending !== undefined });
+		};
+
+		const active = control.active;
+		if (!active || active.expiresAt <= Date.now()) {
+			clear();
+			return;
+		}
+		const request = store.get(active.key);
+		request.onsuccess = () => {
+			const row = request.result as QueueUser | undefined;
+			clear(row && row.queue < 0 ? row : undefined);
 		};
 	});
 }
@@ -788,6 +820,46 @@ async function clearLegacyHistoryEvent(): Promise<void> {
 export async function ClearHistory(): Promise<void> {
 	await changeHistory(store => { store.clear(); });
 	await clearLegacyHistoryEvent();
+}
+
+export async function ClearLocalData(): Promise<void> {
+	legacyLoadGeneration++;
+	const previous = legacyDbReady;
+	legacyDbReady = undefined;
+	void previous?.then(database => database.close(), () => undefined);
+	const legacyDatabase = await OpenLegacyDb();
+	try {
+		await new Promise<void>((resolve, reject) => {
+			const transaction = legacyDatabase.transaction(legacyDbStore, 'readwrite');
+			transaction.oncomplete = () => resolve();
+			transaction.onabort = () => reject(transaction.error ?? new Error('Legacy list reset was interrupted'));
+			transaction.objectStore(legacyDbStore).clear();
+		});
+	} finally {
+		legacyDatabase.close();
+	}
+
+	const database = await OpenDb();
+	try {
+		await navigator.locks.request(legacyQueueLock, async () => {
+			await new Promise<void>((resolve, reject) => {
+				const transaction = database.transaction([queueDbStore, historyDbStore], 'readwrite', { durability: 'strict' });
+				transaction.oncomplete = () => resolve();
+				transaction.onabort = () => reject(transaction.error ?? new Error('Local data reset was interrupted'));
+				const queue = transaction.objectStore(queueDbStore);
+				const control = queue.get(QueueControlKey);
+				control.onsuccess = () => {
+					queue.clear();
+					const notBefore = (control.result as QueueControl | undefined)?.notBefore ?? 0;
+					if (notBefore > Date.now()) queue.put({ user_id: QueueControlKey, notBefore } satisfies QueueControl);
+				};
+				transaction.objectStore(historyDbStore).clear();
+			});
+			await api.storage.local.clear();
+		});
+	} finally {
+		database.close();
+	}
 }
 
 export async function PruneHistory(now = Date.now()): Promise<void> {

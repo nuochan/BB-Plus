@@ -182,11 +182,13 @@ type QueueClaim =
 	| { status: 'waiting'; retryAt: number }
 	| { status: 'claimed'; token: string; user: BlockUser };
 
+type HistoryAction = 'mute' | 'block';
+
 type QueueOutcome =
 	| { kind: 'release'; retryAt?: number }
 	| { kind: 'discard' }
-	| { kind: 'hold' }
-	| { kind: 'record'; state: number };
+	| { kind: 'hold'; retryAt?: number }
+	| { kind: 'record'; state: number; action?: HistoryAction };
 
 interface QueuedAccount extends BlockUser {
 	delivery?: 'sending' | 'needs-review';
@@ -198,6 +200,7 @@ interface BlockedUser {
 	reason: number;
 	external_reason?: string;
 	state: number;
+	action?: HistoryAction;
 	time: Date | number | string;
 }
 
