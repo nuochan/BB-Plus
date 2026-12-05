@@ -72,9 +72,10 @@ mutes, blocks and reversals by action. Older entries without an action type use
 the labels **handled** and **action reversed**. The toolbar count is also stored
 locally and can be matched to retained records from Block History. Preferences
 and the manual safelist use browser sync. History expires after 30 days or can be
-cleared from the History page. To pause X processing and clear local BB-Plus data, open **Advanced**, choose
-**Review or withdraw consent**, and confirm withdrawal. See the [privacy policy](privacy.md) for requests,
-optional integrations, and public list downloads.
+cleared from the History page. To pause X processing and clear local BB-Plus data,
+open **General → Privacy**, choose **Review or withdraw consent**, and confirm
+withdrawal. See the [privacy policy](privacy.md) for requests, optional integrations,
+and public list downloads.
 
 ## Make X Great Again lists
 
@@ -86,9 +87,9 @@ BB-Plus can read the public v1 snapshots published by
     queue reason. BB-Plus skips entries without a valid X numeric ID, duplicate IDs,
     accounts already queued or on either safelist, and accounts marked unavailable
     in Block History in the past seven days. The preview shows the first ten eligible
-    candidates in rank order and reports when the loaded list falls short. Block Queue
-    shows pending positions and the recorded reason for each account, including MXGA
-    verdicts and confidence when available.
+    candidates in rank order and reports when the loaded list falls short. Each MXGA
+    batch joins the end of Block Queue in that order. Queue rows show pending positions
+    and recorded reasons, including MXGA verdicts and confidence when available.
 -   **`whitelist/v1.json`** adds accounts to a local safelist. They are never
     blocked, and matching entries are removed from the queue.
 

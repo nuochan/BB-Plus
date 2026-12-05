@@ -9,6 +9,11 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.9.2 [2026.12.05]
+
+-   fix: append ranked MXGA imports behind accounts already in Block Queue
+-   update: move privacy controls to General and tighten popup spacing
+
 # v0.9.1 [2026.12.05]
 
 -   update: move third-party integrations to Advanced

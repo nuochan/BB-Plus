@@ -149,7 +149,7 @@ api.runtime.onInstalled.addListener(async ({ reason }) => {
 async function changeImportLists(change: SafelistChange | {
 	kind: 'queue-import';
 	users: unknown;
-	checkHistory: boolean;
+	fromMxga: boolean;
 }) {
 	switch (change.kind) {
 		case 'queue-import': {
@@ -159,7 +159,7 @@ async function changeImportLists(change: SafelistChange | {
 				api.storage.local.get({ mxgaWhitelist: [] as string[] }),
 			]);
 			const safelisted = new Set([...Object.keys(unblocked), ...mxgaWhitelist]);
-			return AddImportedUsersToQueue(users, safelisted, change.checkHistory);
+			return AddImportedUsersToQueue(users, safelisted, change.fromMxga);
 		}
 		case 'manual-add': {
 			if (!Array.isArray(change.entries) || !change.entries.every(entry =>
@@ -234,7 +234,7 @@ api.runtime.onMessage.addListener((m, s, r) => {
 						result: await changeImportLists({
 							kind: 'queue-import',
 							users: message.data.users,
-							checkHistory: page === mxgaImportPage,
+							fromMxga: page === mxgaImportPage,
 						}),
 					};
 					break;
