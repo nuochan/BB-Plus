@@ -9,6 +9,12 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.9.1 [2026.12.05]
+
+-   update: move third-party integrations to Advanced
+-   update: show pending positions and recorded reasons in Block Queue
+-   update: preview the first ten ranked candidates before queueing an MXGA import
+
 # v0.9.0 [2026.12.05]
 
 -   fix: preserve the ranked account order within each Queue import

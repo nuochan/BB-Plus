@@ -109,6 +109,15 @@ main :focus-visible {
 	background: var(--bg1color);
 }
 
+#ranked-candidates summary {
+	cursor: pointer;
+}
+
+#ranked-candidate-list {
+	margin: 0.5rem 0 0;
+	padding-inline-start: 2rem;
+}
+
 .status {
 	margin: 0;
 }

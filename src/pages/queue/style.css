@@ -83,12 +83,26 @@ input {
 	grid-column: 1 / -1;
 }
 
+.queue-position {
+	font-weight: bold;
+	font-variant-numeric: tabular-nums;
+	margin-inline-end: 0.35em;
+}
+
+.queue-reason {
+	display: block;
+	margin-block-start: 0.35em;
+	font-size: 0.9em;
+	line-height: 1.4;
+}
+
 .queue-actions {
 	display: grid;
 	grid-template-columns: repeat(2, max-content);
 	gap: 0.75em;
 	grid-column: 2;
 	grid-row: 1;
+	align-self: center;
 	justify-self: end;
 }
 
