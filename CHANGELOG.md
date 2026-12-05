@@ -9,6 +9,12 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v0.8.7 [2026.12.04]
+
+-   fix: resume queue delivery after a connection interruption while retaining the affected account for review
+-   fix: retry toolbar counter writes without counting entries twice after matching History
+-   fix: Undo the original action when settings change and handle expired History or missing notifications
+
 # v0.8.6 [2026.12.04]
 
 -   test: supply the withdrawal confirmation in the headless Edge WebDriver check

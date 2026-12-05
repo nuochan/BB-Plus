@@ -1,4 +1,4 @@
-import { BlockCounter } from './models/block_counter';
+import { DefaultPacing } from './models/pacing';
 import { QueueConsumer } from './models/queue_consumer';
 import { hasStartupConsent, StartupConsentDefaults, StartupConsentVersion } from './models/startup_consent';
 import {
@@ -60,7 +60,6 @@ import { integrationAccount, isCurrentIntegrationConsent } from './models/integr
 // split between content/startup.ts and utilities.ts
 
 // Define constants that shouldn't be exported to the rest of the addon
-const blockCounter = new BlockCounter(api.storage.local);
 const blockCache: Set<string> = new Set();
 let queueChangedDuringClaim = false;
 let localDataGeneration = 0;
@@ -149,7 +148,7 @@ const twitterWindowRegex = /^https?:\/\/(?:\w+\.)?(?:twitter|x)\.com(?=$|\/)/;
 async function unblockUser(
 	user: { name: string; screen_name: string },
 	user_id: string,
-	reason: number,
+	mute: boolean,
 	attempt: number = 1,
 ) {
 	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) return;
@@ -178,7 +177,7 @@ async function unblockUser(
 
 	api.storage.sync.get(DefaultOptions).then(_config => {
 		const config = _config as Config;
-		if (config.mute) {
+		if (mute) {
 			url += 'mutes/users/destroy.json';
 		} else {
 			url += 'blocks/destroy.json';
@@ -216,7 +215,7 @@ async function unblockUser(
 							clearActionHeaders();
 							// user has been logged out, we need to stop queue and re-add
 							MakeToast(
-								`could not un${config.mute ? 'mute' : 'block'} @${
+								`could not un${mute ? 'mute' : 'block'} @${
 									user.screen_name
 								}, you may have been logged out.`,
 								config,
@@ -224,34 +223,34 @@ async function unblockUser(
 							console.log(
 								logstr,
 								`user is logged out, failed to un${
-									config.mute ? 'mute' : 'block'
+									mute ? 'mute' : 'block'
 								} user.`,
 							);
 						} else if (response.status === 404) {
 							// notice the wording here is different than the blocked 404. the difference is that if the user
 							// is unbanned, they will still be blocked and we want the user to know about that
 							MakeToast(
-								`could not un${config.mute ? 'mute' : 'block'} @${
+								`could not un${mute ? 'mute' : 'block'} @${
 									user.screen_name
 								}, user has been suspended or no longer exists.`,
 								config,
 							);
 							console.log(
 								logstr,
-								`failed to un${config.mute ? 'mute' : 'block'} ${FormatLegacyName(
+								`failed to un${mute ? 'mute' : 'block'} ${FormatLegacyName(
 									user,
 								)}, user no longer exists`,
 							);
 						} else if (response.status >= 300) {
 							MakeToast(
-								`could not un${config.mute ? 'mute' : 'block'} @${
+								`could not un${mute ? 'mute' : 'block'} @${
 									user.screen_name
 								}, twitter gave an unfamiliar response code.`,
 								config,
 							);
 							console.error(
 								logstr,
-								`failed to un${config.mute ? 'mute' : 'block'} ${FormatLegacyName(
+								`failed to un${mute ? 'mute' : 'block'} ${FormatLegacyName(
 									user,
 								)}:`,
 								user,
@@ -261,40 +260,39 @@ async function unblockUser(
 							RemoveUserBlockHistory(user_id).catch(e => console.error(logstr, e));
 							console.log(
 								logstr,
-								`un${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(user)}`,
+								`un${mute ? 'mut' : 'block'}ed ${FormatLegacyName(user)}`,
 							);
 							MakeToast(
-								`un${config.mute ? 'mut' : 'block'}ed @${
+								`un${mute ? 'mut' : 'block'}ed @${
 									user.screen_name
-								}, they won't be ${config.mute ? 'mut' : 'block'}ed again.`,
+								}, they won't be ${mute ? 'mut' : 'block'}ed again.`,
 								config,
 							);
 						}
-					})
-					.catch(error => {
+					}, error => {
 						if (attempt < 3) {
-							unblockUser(user, user_id, reason, attempt + 1).catch(() => console.error(logstr, 'unblock retry failed'));
+							unblockUser(user, user_id, mute, attempt + 1).catch(() => console.error(logstr, 'unblock retry failed'));
 						} else {
 							console.error(
 								logstr,
-								`failed to un${config.mute ? 'mute' : 'block'} ${FormatLegacyName(
+								`failed to un${mute ? 'mute' : 'block'} ${FormatLegacyName(
 									user,
 								)}:`,
 								user,
 								error,
 							);
 						}
-					});
+					}).catch(error => console.error(logstr, 'could not handle the Undo response', error));
 			});
 	});
 }
 
-function showCompletedAction({ user, user_id, reason }: BlockUser, config: Config) {
+function showCompletedAction({ user, user_id }: BlockUser, config: Config) {
 	const name = user.name.length > 25 ? user.name.substring(0, 23).trim() + '...' : user.name;
 	const undo = document.createElement('button');
 	undo.innerText = 'undo';
 	undo.onclick = () => {
-		unblockUser(user, user_id, reason).catch(() => console.error(logstr, 'unblock failed'));
+		unblockUser(user, user_id, config.mute).catch(() => console.error(logstr, 'unblock failed'));
 		undo.remove();
 	};
 	const account = document.createElement('a');
@@ -321,7 +319,6 @@ api.storage.local.onChanged.addListener(items => {
 			clearActionHeaders();
 			blockCache.clear();
 			UnblockCache.clear();
-			blockCounter.discardPending();
 		}
 	}
 
@@ -547,6 +544,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	const abort = new AbortController();
 	const timeout = setTimeout(() => abort.abort(), RequestTimeoutMs);
 	let response: Response;
+	let body = '';
 	try {
 		response = await fetch(url, {
 			body: new URLSearchParams({ user_id: user.user_id }),
@@ -556,22 +554,15 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 			redirect: 'error',
 			signal: abort.signal,
 		});
-		if (response.ok) {
-			const result: unknown = await response.json();
-			if (!result || typeof result !== 'object' || Array.isArray(result) ||
-				'error' in result || 'errors' in result) {
-				throw new Error('X returned an unconfirmed action result');
-			}
-			const { id_str, rest_id, id } = result as Record<string, unknown>;
-			const resultId = id_str ?? rest_id ?? (typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : id);
-			if (resultId !== user.user_id) {
-				throw new Error('X did not confirm the queued account ID');
-			}
-		}
-	} catch (error) {
+		if (response.ok) body = await response.text();
+	} catch {
 		if (generation !== localDataGeneration) return false;
-		await finish({ kind: 'hold' });
-		throw error;
+		const retryAt = Date.now() + DefaultPacing.perBlockMaxMs;
+		await finish({ kind: 'hold', retryAt });
+		if (generation !== localDataGeneration) return false;
+		consumer.deferUntil(retryAt);
+		console.warn(logstr, 'The queued request was interrupted. Review the held account in Block Queue.');
+		return false;
 	} finally {
 		clearTimeout(timeout);
 	}
@@ -601,10 +592,24 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 		await finish({ kind: 'hold' });
 		throw new Error(`The ${verb} returned HTTP ${response.status}. Its outcome requires review.`);
 	}
+	try {
+		const result: unknown = JSON.parse(body);
+		if (!result || typeof result !== 'object' || Array.isArray(result) ||
+			'error' in result || 'errors' in result) {
+			throw new Error('X returned an unconfirmed action result');
+		}
+		const { id_str, rest_id, id } = result as Record<string, unknown>;
+		const resultId = id_str ?? rest_id ?? (typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : id);
+		if (resultId !== user.user_id) {
+			throw new Error('X did not confirm the queued account ID');
+		}
+	} catch (error) {
+		await finish({ kind: 'hold' });
+		throw error;
+	}
 
 	await finish({ kind: 'record', state: HistoryStateBlocked });
 	if (generation !== localDataGeneration) return false;
-	blockCounter.increment();
 	console.log(
 		logstr,
 		`${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(user.user)} due to ${

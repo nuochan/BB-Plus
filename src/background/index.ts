@@ -21,7 +21,11 @@ import {
 	ConsentWithdrawn,
 	ChangeSafelistAction,
 	ImportQueueAction,
+	MatchHistoryCountAction,
+	HistoryStateBlocked,
+	HistoryStateUnblocked,
 } from '../constants';
+import { BlockCounter } from '../models/block_counter';
 import { mergeIds, normalizeXUserId } from '../models/mxga';
 import { validateQueueAccounts } from '../models/import_lists';
 import { mergeManualSafelist, serializeListChanges } from '../models/safelist';
@@ -38,8 +42,10 @@ import {
 	FinishQueuedAction,
 	PopulateVerifiedDb,
 	PruneHistory,
+	ReadConfirmedQueueCount,
 	RemoveUserFromHistory,
 	RemoveUsersFromQueue,
+	WholeHistory,
 } from './db';
 
 const action = api.action as typeof chrome.action | undefined;
@@ -194,7 +200,10 @@ async function changeImportLists(change: SafelistChange | {
 
 const mxgaImportPage = api.runtime.getURL('src/pages/import/index.html');
 const queueImportPage = api.runtime.getURL('src/pages/queue/index.html');
+const historyPage = api.runtime.getURL('src/pages/history/index.html');
 const writeLocalData = serializeListChanges((operation: () => Promise<void>) => operation());
+const blockCounter = new BlockCounter(api.storage.local, ReadConfirmedQueueCount, writeLocalData);
+blockCounter.refresh();
 
 api.runtime.onMessage.addListener((m, s, r) => {
 	let response: MessageResponse;
@@ -275,7 +284,22 @@ api.runtime.onMessage.addListener((m, s, r) => {
 
 				case FinishQueueAction: {
 					const { token, outcome, userId } = message.data as { token: string; outcome: QueueOutcome; userId?: string };
-					response = { status: SuccessStatus, result: await FinishQueuedAction(token, outcome, userId) };
+					const finished = await FinishQueuedAction(token, outcome, userId);
+					if (finished && outcome.kind === 'record' && outcome.state === HistoryStateBlocked) blockCounter.refresh();
+					response = { status: SuccessStatus, result: finished };
+					break;
+				}
+
+				case MatchHistoryCountAction: {
+					if (sender.id !== api.runtime.id || sender.url?.split(/[?#]/)[0] !== historyPage) {
+						throw new Error('Invalid History sender.');
+					}
+					await requireStartupConsent();
+					const [history, counter] = await Promise.all([WholeHistory(), api.storage.local.get({ BlockCounter: 0 })]);
+					const handled = history.filter(row => row.state === HistoryStateBlocked || row.state === HistoryStateUnblocked).length;
+					const current = handled === message.data?.history && counter.BlockCounter === message.data?.toolbar;
+					if (current) await blockCounter.match(handled);
+					response = { status: SuccessStatus, result: current };
 					break;
 				}
 
@@ -332,6 +356,7 @@ async function updateStartupConsent(granted: boolean): Promise<void> {
 		void PopulateVerifiedDb().catch(() => console.error(logstr, 'unable to enable legacy verification'));
 	} else {
 		await api.storage.local.set({ ...StartupConsentDefaults, canLoad: false, [LocalResetPendingKey]: true });
+		blockCounter.cancelRefresh();
 		await ClearLocalData();
 	}
 }

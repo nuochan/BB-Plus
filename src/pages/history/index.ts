@@ -1,4 +1,4 @@
-import { commafy, RefId, UsernameElement } from '../../utilities';
+import { commafy, UsernameElement } from '../../utilities';
 import {
 	api,
 	logstr,
@@ -7,14 +7,13 @@ import {
 	ReasonExternal,
 	HistoryStateUnblocked,
 	HistoryStateGone,
+	MatchHistoryCountAction,
+	SuccessStatus,
 } from '../../constants';
 import { ClearHistory, WholeHistory } from '../../background/db';
-import { BlockCounter } from '../../models/block_counter';
 import '../style.css';
 import './style.css';
 
-const blockCounter = new BlockCounter(api.storage.local);
-const refid = RefId();
 const clearButton = document.querySelector<HTMLButtonElement>('#clear-history')!;
 const status = document.getElementById('history-status')!;
 const queueDiv = document.getElementById('block-history')!;
@@ -44,10 +43,7 @@ clearButton.addEventListener('click', async () => {
 	}
 });
 
-// grab block counter critical point to compare counters safely
-blockCounter
-	.getCriticalPoint(refid)
-	.then(WholeHistory)
+WholeHistory()
 	.then(users => {
 		clearButton.disabled = false;
 
@@ -114,9 +110,7 @@ blockCounter
 			.getElementsByName('blocked-users-count')
 			.forEach(e => (e.innerText = commafy(blockedCount)));
 
-		blockCounter
-			.getCriticalPoint(refid)
-			.then(() => blockCounter.storage.get({ BlockCounter: 0 }))
+		void api.storage.local.get({ BlockCounter: 0 })
 			.then(items => items.BlockCounter as number)
 			.then(count => {
 				if (historyCleared || blockedCount === count) {
@@ -130,34 +124,31 @@ blockCounter
 
 				const matchHistoryCount = document.querySelector<HTMLButtonElement>('#match-history-count')!;
 				matchHistoryCount.addEventListener('click', async () => {
-					const matchRefId = RefId();
 					matchHistoryCount.disabled = true;
 					status.textContent = '';
 					try {
-						await blockCounter.getCriticalPoint(matchRefId);
-						const [currentHistory, counter] = await Promise.all([
-							WholeHistory(),
-							blockCounter.storage.get({ BlockCounter: 0 }),
-						]);
 						if (historyCleared) return;
-						if (currentHistory.filter(countsAsHandled).length !== blockedCount || counter.BlockCounter !== count) {
+						const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
+							action: MatchHistoryCountAction,
+							data: { history: blockedCount, toolbar: count },
+						});
+						if (response?.status !== SuccessStatus) throw new Error('Could not match the toolbar count');
+						if (!response.result) {
 							status.textContent = 'The counts changed. Refresh History before matching the toolbar count.';
 							return;
 						}
-						await blockCounter.storage.set({ BlockCounter: blockedCount });
 						console.log(logstr, 'reset block counter to', blockedCount);
 						resetCounter.style.display = '';
 					} catch {
 						status.textContent = 'BB-Plus could not match the toolbar count. Please try again.';
 					} finally {
 						matchHistoryCount.disabled = false;
-						void blockCounter.releaseCriticalPoint(matchRefId).catch(error => console.error(logstr, error));
 					}
 				});
 
 				resetCounter.style.display = 'block';
 			})
-			.finally(() => blockCounter.releaseCriticalPoint(refid));
+			.catch(error => console.error(logstr, 'could not read the toolbar count', error));
 
 		if (users.length === 0) {
 			queueDiv.textContent = 'your block history is empty';
@@ -175,7 +166,6 @@ blockCounter
 				.join(', ') +
 			')';
 	}).catch(() => {
-		void blockCounter.releaseCriticalPoint(refid);
 		clearButton.disabled = false;
 		queueDiv.textContent = 'BB-Plus could not load History.';
 	});

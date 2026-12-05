@@ -187,6 +187,15 @@ try {
     ]);
   }, resetFixture);
   assert.ok(seeded.every(result => result.status === 'SUCCESS'));
+  const historyPage = await context.newPage();
+  await historyPage.goto(origin + '/src/pages/history/index.html');
+  await historyPage.getByRole('button', { name: 'Match History count' }).click();
+  await page.waitForFunction(async () => (await chrome.storage.local.get('BlockCounter')).BlockCounter === 1);
+  const wrongSenderMatch = await page.evaluate(() => chrome.runtime.sendMessage({
+    action: 'match_history_count', data: { toolbar: 1, history: 1 },
+  }));
+  assert.equal(wrongSenderMatch.status, 'ERROR', 'only the History page may match the toolbar count');
+  await historyPage.close();
   const lateImport = await context.newPage();
   await lateImport.goto(origin + '/src/pages/queue/index.html#importer');
   await lateImport.evaluate(user => {
@@ -279,6 +288,29 @@ try {
   await reviewPage.getByRole('button', { name: 'remove', exact: true }).click();
   await reviewPage.getByText('your block queue is empty').waitFor();
   await reviewPage.close();
+
+  // Advance the fixture clock past the held action's dispatch gap.
+  await worker.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 60_000;
+  });
+  const confirmedDelivery = await page.evaluate(async () => {
+    const user = { user_id: '1011', user: { name: 'Confirmed fixture', screen_name: 'confirmed_fixture' }, reason: 1 };
+    const send = (action, data) => chrome.runtime.sendMessage({ action, data });
+    await send('add_user_to_queue', user);
+    const claim = await send('claim_user_from_queue');
+    if (claim.result?.user?.user_id !== user.user_id) throw new Error('Confirmed fixture could not reserve its account');
+    const token = claim.result.token;
+    const begin = await send('begin_queued_action', { token });
+    if (!Number.isFinite(begin.result)) throw new Error('Confirmed fixture could not start dispatch');
+    const data = { token, userId: user.user_id, outcome: { kind: 'record', state: 0 } };
+    return [await send('finish_queued_action', data), await send('finish_queued_action', data)];
+  });
+  assert.deepEqual(confirmedDelivery, [{ status: 'SUCCESS', result: true }, { status: 'SUCCESS', result: false }]);
+  await page.waitForFunction(async () => {
+    const { BlockCounter, BlockCounterApplied } = await chrome.storage.local.get(['BlockCounter', 'BlockCounterApplied']);
+    return BlockCounter === 1 && BlockCounterApplied === 1;
+  });
 
   await page.goto('chrome-extension://' + id + '/src/pages/consent/index.html');
   await page.locator('body').waitFor({ state: 'visible' });

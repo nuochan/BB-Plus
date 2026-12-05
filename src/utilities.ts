@@ -167,9 +167,7 @@ export function MakeToast(
 	}
 
 	const ele = document.getElementById('injected-blue-block-toasts');
-	if (!ele) {
-		throw new Error('BB-Plus was unable to create or find toasts div.');
-	}
+	if (!ele) return;
 
 	const t = document.createElement('div');
 	let popupTimer: number = 60e3;
@@ -190,9 +188,9 @@ export function MakeToast(
 	close.innerText = '✕';
 	close.className = 'close';
 
-	const timeout = setTimeout(() => ele.removeChild(t), popupTimer);
+	const timeout = setTimeout(() => t.remove(), popupTimer);
 	close.onclick = () => {
-		ele.removeChild(t);
+		t.remove();
 		clearTimeout(timeout);
 	};
 

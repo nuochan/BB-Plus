@@ -1,76 +1,63 @@
-import { RefId } from '../utilities';
 import { hasStartupConsent, StartupConsentDefaults } from './startup_consent';
 
-const criticalPointKey = 'BlockCounterCriticalPoint';
-const interval = 1000;
-export class BlockCounter {
-	storage: typeof chrome.storage.local | typeof browser.storage.local;
-	value: number;
-	timeout: number | null;
+const flushDelay = 100;
+const initialRetryDelay = 1_000;
+const maxRetryDelay = 30_000;
 
-	// this class provides functionality to update and maintain a counter on badge text in an accurate way via async functions
-	constructor(storage: typeof chrome.storage.local | typeof browser.storage.local) {
+// The background writer serializes projection and manual matching with Queue and History writes.
+export class BlockCounter {
+	private readonly storage: typeof chrome.storage.local | typeof browser.storage.local;
+	private readonly readConfirmedCount: () => Promise<number>;
+	private readonly writeLocalData: (operation: () => Promise<void>) => Promise<void>;
+	private timeout: number | null = null;
+	private retryDelay = flushDelay;
+
+	constructor(
+		storage: typeof chrome.storage.local | typeof browser.storage.local,
+		readConfirmedCount: () => Promise<number>,
+		writeLocalData: (operation: () => Promise<void>) => Promise<void>,
+	) {
 		this.storage = storage;
-		this.value = 0;
-		this.timeout = null;
+		this.readConfirmedCount = readConfirmedCount;
+		this.writeLocalData = writeLocalData;
 	}
-	async getCriticalPoint(refId: number) {
-		let cpRefId: number | null = null;
-		let sleep: number = 50;
-		do {
-			const cp = (await this.storage.get({ [criticalPointKey]: null }))[criticalPointKey];
-			// cp === null: the critical point is up for grabs
-			// cp.refId === this.refId: we have the critical point, so we should update the checkin time
-			// cp.refId !== this.refId: we do not have the critical point
-			// 	cp.refId !== this.refId && cp.time > now: another tab is running the consumer and is active
-			// 	cp.refId !== this.refId && cp.time <= now: another tab is running the consumer and is inactive
-			if (!cp || cp.refId === refId || cp.time <= new Date().valueOf()) {
-				// try to access the critical point
-				await this.storage.set({
-					[criticalPointKey]: { refId, time: new Date().valueOf() + interval * 1.5 },
-				});
-				await new Promise(r => setTimeout(r, 10)); // wait a second to make sure any other sets have resolved
-				cpRefId = (await this.storage.get({ [criticalPointKey]: null }))[criticalPointKey]
-					?.refId;
-			} else {
-				// sleep for a little bit to let the other tab(s) release the critical point
-				await new Promise(r => setTimeout(r, sleep));
-				sleep = Math.min(sleep ** 2, interval);
-			}
-		} while (cpRefId !== refId);
+
+	async match(historyCount: number) {
+		const applied = await this.readConfirmedCount();
+		await this.storage.set({ BlockCounter: historyCount, BlockCounterApplied: applied });
+		this.cancelRefresh();
 	}
-	async releaseCriticalPoint(refId: number) {
-		const cp = (await this.storage.get({ [criticalPointKey]: null }))[criticalPointKey];
-		if (cp?.refId === refId && cp.time > new Date().valueOf()) {
-			// critical point belongs to us, so we can safely release it
-			await this.storage.set({ [criticalPointKey]: null });
-		}
-	}
-	async sync() {
-		if (!hasStartupConsent(await this.storage.get(StartupConsentDefaults))) {
-			this.discardPending();
-			return;
-		}
-		const refId = RefId();
-		await this.getCriticalPoint(refId);
-		const { BlockCounter, startupConsentVersion } = await this.storage.get({ BlockCounter: 0, ...StartupConsentDefaults });
-		const value = this.value;
-		this.value = 0;
-		if (value && hasStartupConsent({ startupConsentVersion })) {
-			await this.storage.set({ BlockCounter: BlockCounter + value });
-		}
-		this.releaseCriticalPoint(refId);
-	}
-	discardPending() {
+
+	cancelRefresh() {
 		if (this.timeout !== null) clearTimeout(this.timeout);
 		this.timeout = null;
-		this.value = 0;
+		this.retryDelay = flushDelay;
 	}
-	async increment(value: number = 1) {
-		this.value += value;
-		if (this.timeout) {
-			clearTimeout(this.timeout);
-		}
-		this.timeout = setTimeout(() => this.sync(), 100);
+
+	refresh() {
+		if (this.timeout !== null) return;
+		const timeout = setTimeout(() => {
+			void this.writeLocalData(async () => {
+				// A reset can supersede this callback while it waits for the writer.
+				if (this.timeout !== timeout) return;
+				this.timeout = null;
+				try {
+					const stored = await this.storage.get({ BlockCounter: 0, BlockCounterApplied: 0, ...StartupConsentDefaults });
+					if (hasStartupConsent(stored)) {
+						const confirmed = await this.readConfirmedCount();
+						const pending = confirmed - stored.BlockCounterApplied;
+						if (pending > 0) {
+							await this.storage.set({ BlockCounter: stored.BlockCounter + pending, BlockCounterApplied: confirmed });
+						}
+					}
+					this.retryDelay = flushDelay;
+				} catch (error) {
+					console.warn('[BB-Plus] Could not update the toolbar counter.', error);
+					this.retryDelay = Math.min(Math.max(initialRetryDelay, this.retryDelay * 2), maxRetryDelay);
+					this.refresh();
+				}
+			});
+		}, this.retryDelay);
+		this.timeout = timeout;
 	}
 }

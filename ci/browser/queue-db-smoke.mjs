@@ -345,11 +345,17 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       await db.PruneHistory(historyFixtureTime);
       const removedLegacyEvent = legacyHistoryEvent === null;
       const retainedHistoryIds = (await db.WholeHistory()).map(row => row.user_id).filter(id => id.startsWith('500'));
+      const undoBegan = Date.now();
+      await db.RemoveUserFromHistory('5002');
+      const undone = (await db.WholeHistory()).find(row => row.user_id === '5002');
+      const undoneState = undone?.state;
+      const undoRefreshedTime = undone?.time instanceof Date && undone.time.valueOf() >= undoBegan;
       await db.AddUserToQueue({
         user_id: '5100', user: { name: 'Queue fixture', screen_name: 'queue_fixture' }, reason: 1,
       });
       const queueBeforeClear = await db.WholeQueue();
       await db.ClearHistory();
+      await db.RemoveUserFromHistory('5002');
       const cleared = (await db.WholeHistory()).length === 0;
       const queueAfterClear = await db.WholeQueue();
 
@@ -408,10 +414,35 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
         await db.ClearQueue();
         await second.FinishQueuedAction(released.token, { kind: 'release' });
         const remainingAfterImmediateRelease = await db.QueueLength();
+
+        now += 50_001;
+        await db.AddUserToQueue(account('6007'));
+        const interrupted = await dispatchNext();
+        await db.AddUserToQueue(account('6008'));
+        // Simulate a tab resuming after its dispatch lease expired.
+        now += 60_001;
+        const nextReservation = await db.ClaimUserFromQueue();
+        if (nextReservation.status !== 'claimed') throw new Error('Cooldown fixture needs a second reservation');
+        const resumeAt = now + 240_000;
+        const wrongTokenAccepted = await second.FinishQueuedAction('wrong-token', { kind: 'hold', retryAt: resumeAt }, '6007');
+        const interruptedHeld = await second.FinishQueuedAction(interrupted.token, { kind: 'hold', retryAt: resumeAt }, '6007');
+        const beganDuringCooldown = await db.BeginQueuedAction(nextReservation.token);
+        const releasedAfterInterruption = await db.FinishQueuedAction(nextReservation.token, { kind: 'release' });
+        const interruptionCooldown = await db.ClaimUserFromQueue();
+        now = resumeAt;
+        const resumed = await second.ClaimUserFromQueue();
+        const interruptedDelivery = (await db.WholeQueue()).find(row => row.user_id === '6007')?.delivery;
+        await db.ClearQueue();
+        await db.AddUserToQueue(account('6009'));
+        const liveInterruption = await dispatchNext();
+        const liveResumeAt = now + 240_000;
+        const liveHeld = await second.FinishQueuedAction(liveInterruption.token, { kind: 'hold', retryAt: liveResumeAt }, '6009');
+        const liveCooldown = await db.ClaimUserFromQueue();
         bulkClear = {
           withoutSend, cancelledBegin, remainingAfterClear, withSend, sendingRows, recorded, clearHistoryIds,
           acceptedRelease, remainingAfterRelease, retryAt, cooldownAfterClear, rowsForReview, remainingAfterReview,
-          remainingAfterImmediateRelease,
+          remainingAfterImmediateRelease, resumeAt, interruptedHeld, beganDuringCooldown, interruptionCooldown,
+          resumed, interruptedDelivery, wrongTokenAccepted, releasedAfterInterruption, liveHeld, liveCooldown, liveResumeAt,
         };
       } finally {
         Date.now = originalNow;
@@ -420,7 +451,7 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       higherVersion.close();
       const failedStart = await importDb();
       const openFailure = await settle(failedStart.ClaimUserFromQueue());
-      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, bulkClear, openFailure, retainedHistoryIds, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
+      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, bulkClear, openFailure, retainedHistoryIds, undoneState, undoRefreshedTime, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
     });
 
     assert.equal(result.legacyVerification.downloadsBeforeConsent, 0, 'neither legacy entry point may fetch before acceptance');
@@ -437,6 +468,8 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
     assert.equal(result.cleared, true, 'Clear History must remove the remaining records');
     assert.ok(result.queueBeforeClear.some(account => account.user_id === '5100'));
     assert.deepEqual(result.queueAfterClear, result.queueBeforeClear, 'clearing History must preserve the Queue');
+    assert.equal(result.undoneState, 1, 'Undo must update an existing History row');
+    assert.equal(result.undoRefreshedTime, true, 'Undo must refresh the History timestamp');
     assert.equal(result.abort.error, 'AbortError', 'migration must reject an aborted transaction');
     assert.deepEqual(result.afterAbort, [2, 0, 0], 'abort must preserve the source and roll back all writes');
     assert.equal(result.cleanupFailure.message, 'fixture storage write failed');
@@ -497,6 +530,15 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
     assert.deepEqual(bulkClear.rowsForReview, [['6005', 'needs-review']], 'an uncertain result must still be reviewed');
     assert.equal(bulkClear.remainingAfterReview, 0, 'Clear Queue must allow explicit removal of held rows');
     assert.equal(bulkClear.remainingAfterImmediateRelease, 0, 'an immediate release must also honour Clear Queue');
+    assert.equal(bulkClear.interruptedHeld, true, 'a late interruption must retain the matching held row');
+    assert.equal(bulkClear.wrongTokenAccepted, false, 'only the token that dispatched a held row may update its cooldown');
+    assert.equal(bulkClear.beganDuringCooldown, null, 'a prior reservation must respect the shared cooldown');
+    assert.equal(bulkClear.releasedAfterInterruption, true, 'a late interruption must preserve the successor reservation');
+    assert.deepEqual(bulkClear.interruptionCooldown, { status: 'waiting', retryAt: bulkClear.resumeAt });
+    assert.equal(bulkClear.resumed.user?.user_id, '6008', 'delivery should resume with another account');
+    assert.equal(bulkClear.interruptedDelivery, 'needs-review', 'the interrupted account must remain held');
+    assert.equal(bulkClear.liveHeld, true, 'an interruption with an active token must hold its row');
+    assert.deepEqual(bulkClear.liveCooldown, { status: 'waiting', retryAt: bulkClear.liveResumeAt }, 'an active interruption must persist the cooldown');
     assert.equal(result.openFailure.error, 'VersionError', 'database open failure must settle the queue claim');
     console.log('Queue database smoke passed: migration, reservation recovery, atomic History, review, cooldown and bulk clear');
   } finally {

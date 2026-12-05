@@ -363,41 +363,14 @@ export async function AddUserToHistory(user: BlockedUser): Promise<void> {
 	);
 }
 
-export async function RemoveUserFromHistory(user_id: string): Promise<void> {
-	const db = await ConnectDb();
-	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throw
-	return new Promise<void>(async (resolve, reject) => {
-		try {
-			const transaction = db.transaction([historyDbStore], 'readwrite');
-			transaction.onabort = transaction.onerror = reject;
-			transaction.oncomplete = () => resolve();
-
-			const store = transaction.objectStore(historyDbStore);
-			const user = await new Promise<BlockedUser>((res, rej) => {
-				const req = store.get(user_id);
-				req.onerror = rej;
-				req.onsuccess = () => {
-					const user = req.result as BlockedUser;
-					res(user);
-				};
-			}).catch(e => {
-				throw e;
-			});
-
-			user.state = HistoryStateUnblocked;
-			user.time = new Date();
-			store.put(user);
-
-			transaction.commit();
-		} catch (e) {
-			reject(e);
-		}
-	}).catch(e =>
-		// attempt to reconnect to the db
-		ConnectDb().finally(() => {
-			throw e; // re-throw error to retry
-		}),
-	);
+export function RemoveUserFromHistory(userId: string): Promise<void> {
+	return changeHistory(store => {
+		const request = store.get(userId);
+		request.onsuccess = () => {
+			const user = request.result as BlockedUser | undefined;
+			if (user) store.put({ ...user, state: HistoryStateUnblocked, time: new Date() });
+		};
+	});
 }
 
 export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
@@ -450,6 +423,7 @@ interface QueueControl {
 	user_id: string[];
 	active?: QueueReservation;
 	notBefore?: number;
+	confirmedCount?: number;
 }
 
 function queueAccount(row: QueueUser): BlockUser {
@@ -623,13 +597,18 @@ export function BeginQueuedAction(token: string): Promise<number | null> {
 	});
 }
 
-function recordQueuedOutcome(tx: IDBTransaction, store: IDBObjectStore, row: QueueUser, state: number) {
+export function ReadConfirmedQueueCount(): Promise<number> {
+	return updateQueue((_store, control, done) => done(control.confirmedCount ?? 0));
+}
+
+function recordQueuedOutcome(tx: IDBTransaction, store: IDBObjectStore, control: QueueControl, row: QueueUser, state: number) {
 	tx.objectStore(historyDbStore).put({
 		...queueAccount(row),
 		state,
 		time: new Date(),
 	} satisfies BlockedUser);
 	store.delete(row.user_id);
+	if (state === HistoryStateBlocked) control.confirmedCount = (control.confirmedCount ?? 0) + 1;
 }
 
 function releaseQueuedRow(store: IDBObjectStore, row: QueueUser) {
@@ -650,14 +629,15 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 	}
 	return updateQueue((store, control, done, tx) => {
 		const active = control.active;
-		const retryAt = outcome.kind === 'release' && Number.isFinite(outcome.retryAt) ? outcome.retryAt : undefined;
+		const retryAt = (outcome.kind === 'release' || outcome.kind === 'hold') && Number.isFinite(outcome.retryAt)
+			? outcome.retryAt : undefined;
 		if (!active || active.token !== token) {
-			if ((outcome.kind !== 'record' && outcome.kind !== 'release') || typeof userId !== 'string') {
+			const lateHold = outcome.kind === 'hold' && retryAt !== undefined;
+			if ((outcome.kind !== 'record' && outcome.kind !== 'release' && !lateHold) || typeof userId !== 'string') {
 				done(false);
 				return;
 			}
-			// Late confirmed outcomes can settle their own held row.
-			// An explicit retry clears the old token.
+			// A late result can affect the queue only while its held row still owns the token.
 			const lookup = (keys: Array<string | number>) => {
 				const [key, ...remaining] = keys;
 				const request = store.get(key);
@@ -665,14 +645,14 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 					const row = request.result as QueueUser | undefined;
 					if (row && row.queue < 0 && row.deliveryToken === token) {
 						if (outcome.kind === 'record') {
-							recordQueuedOutcome(tx, store, row, outcome.state);
-						} else {
-						releaseDispatchedRow(store, row);
-							if (retryAt !== undefined) {
-								control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
-								store.put(control);
-							}
+							recordQueuedOutcome(tx, store, control, row, outcome.state);
+						} else if (outcome.kind === 'release') {
+							releaseDispatchedRow(store, row);
 						}
+						if (retryAt !== undefined) {
+							control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
+						}
+						if (outcome.kind === 'record' || retryAt !== undefined) store.put(control);
 						done(true);
 					} else if (remaining.length) {
 						lookup(remaining);
@@ -695,16 +675,13 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 
 			switch (outcome.kind) {
 				case 'record':
-					recordQueuedOutcome(tx, store, row, outcome.state);
+					recordQueuedOutcome(tx, store, control, row, outcome.state);
 					break;
 				case 'discard':
 					store.delete(active.key);
 					break;
 				case 'release':
 					if (sent) releaseDispatchedRow(store, row);
-					if (retryAt !== undefined) {
-						control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
-					}
 					break;
 				case 'hold':
 					break;
@@ -713,6 +690,7 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 					return;
 			}
 
+			if (retryAt !== undefined) control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
 			delete control.active;
 			store.put(control);
 			done(true);

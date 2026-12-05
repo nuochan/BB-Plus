@@ -185,7 +185,7 @@ type QueueClaim =
 type QueueOutcome =
 	| { kind: 'release'; retryAt?: number }
 	| { kind: 'discard' }
-	| { kind: 'hold' }
+	| { kind: 'hold'; retryAt?: number }
 	| { kind: 'record'; state: number };
 
 interface QueuedAccount extends BlockUser {
