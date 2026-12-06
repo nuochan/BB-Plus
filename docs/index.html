@@ -3,60 +3,782 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			name="description"
+			content="BB-Plus is a maintained, open-source browser extension that mutes or blocks paid blue-check accounts on X. Local-only, reversible, safely paced, and free under MPL-2.0."
+		/>
+		<meta property="og:title" content="BB-Plus" />
+		<meta
+			property="og:description"
+			content="Mutes or blocks paid blue-check accounts on X. Local-only, reversible, safely paced, and open source."
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:url" content="https://bb-plus.nuochen.dev/" />
+		<meta property="og:image" content="https://bb-plus.nuochen.dev/icon.png" />
 		<link rel="icon" type="image/png" sizes="128x128" href="./icon.png" />
-		<title>BB-Plus</title>
+		<title>BB-Plus — Mute or block paid blue-check accounts on X</title>
 		<style>
 			:root {
 				color-scheme: light dark;
 				--bg: #ffffff;
+				--surface: #f8fafc;
+				--surface-hover: #f1f5f9;
 				--fg: #1f2937;
+				--muted: #4b5563;
+				--border: #e2e8f0;
 				--accent: #1d9bf0;
+				--accent-strong: #0c85d0;
+				--accent-soft: rgba(29, 155, 240, 0.12);
+				--detected-fg: #ffffff;
+				--live-bg: rgba(22, 163, 74, 0.12);
+				--live-fg: #15803d;
+				--pending-bg: rgba(217, 119, 6, 0.13);
+				--pending-fg: #b45309;
+				--radius: 12px;
 			}
 			@media (prefers-color-scheme: dark) {
 				:root {
 					--bg: #0f172a;
+					--surface: #1e293b;
+					--surface-hover: #26354d;
 					--fg: #e5e7eb;
+					--muted: #9ca3af;
+					--border: #334155;
+					--accent: #38bdf8;
+					--accent-strong: #0ea5e9;
+					--accent-soft: rgba(56, 189, 248, 0.15);
+					--detected-fg: #0f172a;
+					--live-bg: rgba(34, 197, 94, 0.16);
+					--live-fg: #4ade80;
+					--pending-bg: rgba(245, 158, 11, 0.18);
+					--pending-fg: #fbbf24;
 				}
+			}
+			*,
+			*::before,
+			*::after {
+				box-sizing: border-box;
 			}
 			body {
 				margin: 0;
 				background: var(--bg);
 				color: var(--fg);
-				font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif;
-			}
-			main {
-				max-width: 60ch;
-				margin: 0 auto;
-				padding: 4rem 1.25rem;
-			}
-			h1 {
-				font-size: 2.2rem;
-				margin-bottom: 0.25rem;
+				font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+				-webkit-font-smoothing: antialiased;
 			}
 			a {
 				color: var(--accent);
+				text-underline-offset: 2px;
+			}
+			a:focus-visible,
+			summary:focus-visible {
+				outline: 2px solid var(--accent);
+				outline-offset: 2px;
+				border-radius: 4px;
+			}
+			.wrap {
+				max-width: 880px;
+				margin: 0 auto;
+				padding: 0 1.25rem;
+			}
+			.topbar {
+				border-bottom: 1px solid var(--border);
+				background: var(--bg);
+			}
+			.topbar-inner {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 1rem;
+				padding: 0.9rem 0;
+				flex-wrap: wrap;
+			}
+			.brand {
+				display: inline-flex;
+				align-items: center;
+				gap: 0.6rem;
+				color: var(--fg);
+				text-decoration: none;
+				font-weight: 700;
+				font-size: 1.05rem;
+			}
+			.brand img {
+				width: 28px;
+				height: 28px;
+				border-radius: 6px;
+				display: block;
+			}
+			.topnav {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 1rem 1.25rem;
+				font-size: 0.94rem;
+			}
+			.topnav a {
+				color: var(--muted);
+				text-decoration: none;
+			}
+			.topnav a:hover {
+				color: var(--fg);
+			}
+			main {
+				padding: 3rem 0 4rem;
+			}
+			.hero {
+				display: flex;
+				flex-direction: column;
+				gap: 1.25rem;
+				padding-bottom: 2.5rem;
+				border-bottom: 1px solid var(--border);
+			}
+			.hero-head {
+				display: flex;
+				align-items: center;
+				gap: 1.25rem;
+			}
+			.hero-icon {
+				width: 76px;
+				height: 76px;
+				border-radius: 16px;
+				flex-shrink: 0;
+				display: block;
+			}
+			h1 {
+				margin: 0 0 0.25rem;
+				font-size: clamp(1.9rem, 4vw, 2.5rem);
+				line-height: 1.15;
+				letter-spacing: -0.02em;
+			}
+			.lead {
+				margin: 0;
+				font-size: 1.1rem;
+				color: var(--muted);
+				max-width: 60ch;
+			}
+			.pills {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.5rem;
+				list-style: none;
+				padding: 0;
+				margin: 0;
+			}
+			.pills li {
+				font-size: 0.85rem;
+				padding: 0.25rem 0.7rem;
+				border-radius: 999px;
+				background: var(--surface);
+				border: 1px solid var(--border);
+				color: var(--muted);
+			}
+			.install-grid {
+				display: grid;
+				grid-template-columns: repeat(3, minmax(0, 1fr));
+				gap: 0.9rem;
+				margin-top: 0.5rem;
+			}
+			.store-card {
+				display: flex;
+				flex-direction: column;
+				justify-content: space-between;
+				gap: 0.65rem;
+				padding: 1rem 1.1rem;
+				border-radius: var(--radius);
+				border: 1px solid var(--border);
+				background: var(--surface);
+				text-decoration: none;
+				color: var(--fg);
+				transition: border-color 120ms ease, background-color 120ms ease;
+			}
+			.store-card:hover {
+				border-color: var(--accent);
+				background: var(--surface-hover);
+			}
+			.store-card.recommended {
+				border-color: var(--accent);
+				box-shadow: 0 0 0 1px var(--accent);
+				background: var(--accent-soft);
+			}
+			.store-top {
+				display: flex;
+				align-items: flex-start;
+				justify-content: space-between;
+				flex-wrap: wrap;
+				gap: 0.4rem 0.5rem;
+			}
+			.store-name {
+				font-weight: 700;
+				font-size: 1rem;
+				line-height: 1.3;
+			}
+			.store-sub {
+				font-size: 0.86rem;
+				color: var(--muted);
+				line-height: 1.45;
+			}
+			.badge {
+				display: inline-block;
+				font-size: 0.74rem;
+				font-weight: 600;
+				padding: 0.16rem 0.5rem;
+				border-radius: 999px;
+				white-space: nowrap;
+			}
+			.badge-live {
+				background: var(--live-bg);
+				color: var(--live-fg);
+			}
+			.badge-pending {
+				background: var(--pending-bg);
+				color: var(--pending-fg);
+			}
+			.badge-detected {
+				display: none;
+				margin-top: 0.35rem;
+				background: var(--accent);
+				color: var(--detected-fg);
+			}
+			.store-card.recommended .badge-detected {
+				display: inline-block;
+			}
+			.store-cta {
+				font-size: 0.9rem;
+				font-weight: 600;
+				color: var(--accent);
+			}
+			.browser-banner {
+				display: none;
+				margin: 0;
+				padding: 0.75rem 1rem;
+				border-radius: 8px;
+				border: 1px solid var(--border);
+				background: var(--surface);
+				font-size: 0.92rem;
+				color: var(--fg);
+			}
+			.browser-banner.visible {
+				display: block;
+			}
+			.platform-note {
+				margin: 0;
+				font-size: 0.9rem;
+				color: var(--muted);
+			}
+			section {
+				padding: 2.25rem 0;
+				border-bottom: 1px solid var(--border);
+			}
+			section:last-of-type {
+				border-bottom: 0;
+			}
+			h2 {
+				margin: 0 0 0.75rem;
+				font-size: 1.4rem;
+				line-height: 1.25;
+				letter-spacing: -0.01em;
+			}
+			h3 {
+				margin: 0 0 0.35rem;
+				font-size: 1.02rem;
+				line-height: 1.3;
+			}
+			.section-intro {
+				margin: 0 0 1.25rem;
+				color: var(--muted);
+				max-width: 66ch;
+			}
+			.grid-2 {
+				display: grid;
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+				gap: 1rem;
+			}
+			.card {
+				padding: 1.15rem 1.25rem;
+				border-radius: var(--radius);
+				border: 1px solid var(--border);
+				background: var(--surface);
+			}
+			.card p {
+				margin: 0;
+				color: var(--muted);
+				font-size: 0.95rem;
+			}
+			.list-clean {
+				margin: 0;
+				padding-left: 1.25rem;
+				display: flex;
+				flex-direction: column;
+				gap: 0.7rem;
+				max-width: 72ch;
+			}
+			.list-clean strong {
+				color: var(--fg);
+			}
+			.callout {
+				margin-top: 1.25rem;
+				padding: 1rem 1.15rem;
+				border-left: 3px solid var(--accent);
+				background: var(--surface);
+				border-radius: 0 8px 8px 0;
+				font-size: 0.95rem;
+				max-width: 72ch;
+			}
+			.callout p {
+				margin: 0;
+			}
+			code {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				font-size: 0.88em;
+				padding: 0.1em 0.35em;
+				border-radius: 4px;
+				background: var(--surface);
+				border: 1px solid var(--border);
+			}
+			.faq-list {
+				display: flex;
+				flex-direction: column;
+				gap: 0.65rem;
+			}
+			details {
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				background: var(--surface);
+				padding: 0.85rem 1.1rem;
+			}
+			summary {
+				cursor: pointer;
+				font-weight: 600;
+				list-style: none;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 1rem;
+			}
+			summary::-webkit-details-marker {
+				display: none;
+			}
+			summary::after {
+				content: "+";
+				font-size: 1.2rem;
+				line-height: 1;
+				color: var(--muted);
+				flex-shrink: 0;
+			}
+			details[open] summary::after {
+				content: "−";
+			}
+			details p {
+				margin: 0.75rem 0 0;
+				color: var(--muted);
+				font-size: 0.95rem;
+				max-width: 70ch;
+			}
+			footer {
+				border-top: 1px solid var(--border);
+				padding: 2rem 0 3rem;
+				font-size: 0.9rem;
+				color: var(--muted);
+			}
+			.footer-links {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 0.75rem 1.35rem;
+				margin-bottom: 0.9rem;
+			}
+			.footer-links a {
+				color: var(--fg);
+				text-decoration: none;
+			}
+			.footer-links a:hover {
+				color: var(--accent);
+				text-decoration: underline;
+			}
+			footer p {
+				margin: 0;
+				max-width: 72ch;
+			}
+			@media (max-width: 740px) {
+				.install-grid,
+				.grid-2 {
+					grid-template-columns: 1fr;
+				}
+				.hero-head {
+					align-items: flex-start;
+				}
+				.hero-icon {
+					width: 60px;
+					height: 60px;
+				}
+				main {
+					padding-top: 2rem;
+				}
 			}
 		</style>
 	</head>
 	<body>
-		<main>
-			<img src="./icon.png" width="128" height="128" alt="BB-Plus icon" />
-			<h1>BB-Plus</h1>
-			<p>
-				A maintained fork of Blue Blocker that mutes or blocks paid blue-check
-				accounts on X, with local-only data, reversible actions, safe pacing, and
-				Make X Great Again list import.
-			</p>
-			<ul>
-				<li><a href="https://github.com/nuochan/BB-Plus">Source code</a></li>
-				<li>
-					<a href="https://github.com/nuochan/BB-Plus/releases"
-						>Releases and installation</a
+		<header class="topbar">
+			<div class="wrap topbar-inner">
+				<a class="brand" href="./">
+					<img src="./icon.png" width="28" height="28" alt="" />
+					<span>BB-Plus</span>
+				</a>
+				<nav class="topnav" aria-label="Primary">
+					<a href="#features">How it works</a>
+					<a href="#privacy">Permissions &amp; privacy</a>
+					<a href="#mxga">MXGA lists</a>
+					<a href="#faq">FAQ</a>
+					<a href="./privacy.html">Privacy policy</a>
+					<a href="https://github.com/nuochan/BB-Plus">GitHub</a>
+				</nav>
+			</div>
+		</header>
+
+		<main class="wrap">
+			<div class="hero" id="install">
+				<div class="hero-head">
+					<img
+						class="hero-icon"
+						src="./icon.png"
+						width="76"
+						height="76"
+						alt="BB-Plus icon"
+					/>
+					<div>
+						<h1>BB-Plus</h1>
+						<p class="lead">
+							Mutes or blocks paid blue-check accounts on X. Local-only,
+							reversible, safely paced, and open source.
+						</p>
+					</div>
+				</div>
+
+				<ul class="pills" aria-label="Key properties">
+					<li>Local-only &middot; No developer server</li>
+					<li>Mute by default &middot; Reversible</li>
+					<li>No analytics or tracking</li>
+					<li>MPL-2.0 open source</li>
+				</ul>
+
+				<div class="install-grid" aria-label="Browser store downloads">
+					<a
+						class="store-card"
+						data-browser="chrome"
+						href="https://chromewebstore.google.com/detail/bb-plus/ifjmkfhiinealfiffokjfepkglejgdej"
 					>
-				</li>
-				<li><a href="./privacy.html">Privacy policy</a></li>
-				<li><a href="mailto:bb-plus@nuochen.dev">Email support</a></li>
-			</ul>
+						<div>
+							<div class="store-top">
+								<span class="store-name">Google Chrome</span>
+								<span class="badge badge-live">v1.0.1 Live</span>
+							</div>
+							<span class="badge badge-detected">Your browser</span>
+							<p class="store-sub">
+								Chrome Web Store listing for desktop Chrome and Chromium browsers.
+							</p>
+						</div>
+						<span class="store-cta">Install from Chrome Web Store &rarr;</span>
+					</a>
+
+					<a
+						class="store-card"
+						data-browser="edge"
+						href="https://microsoftedge.microsoft.com/addons/detail/bb-plus/jagmgmheddjbgdkeaganpehmohbihemd"
+					>
+						<div>
+							<div class="store-top">
+								<span class="store-name">Microsoft Edge</span>
+								<span class="badge badge-live">v1.0.1 Live</span>
+							</div>
+							<span class="badge badge-detected">Your browser</span>
+							<p class="store-sub">
+								Microsoft Edge Add-ons listing for desktop Edge.
+							</p>
+						</div>
+						<span class="store-cta">Install from Edge Add-ons &rarr;</span>
+					</a>
+
+					<a
+						class="store-card"
+						data-browser="firefox"
+						href="https://addons.mozilla.org/firefox/addon/bb-plus/"
+					>
+						<div>
+							<div class="store-top">
+								<span class="store-name">Mozilla Firefox</span>
+								<span class="badge badge-pending">v1.0.1 In review</span>
+							</div>
+							<span class="badge badge-detected">Your browser</span>
+							<p class="store-sub">
+								Firefox Add-ons (AMO). v0.1.0 is currently live while v1.0.1
+								awaits Mozilla review.
+							</p>
+						</div>
+						<span class="store-cta">View on Firefox Add-ons &rarr;</span>
+					</a>
+				</div>
+
+				<p class="browser-banner" id="browser-note" role="status"></p>
+
+				<p class="platform-note">
+					<strong>Desktop Chrome, Microsoft Edge, and Firefox only.</strong>
+					Safari on macOS is deferred until after the three-browser release;
+					mobile browsers are not supported. Verified release archives are also
+					available on
+					<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>.
+				</p>
+			</div>
+
+			<section id="features">
+				<h2>Safe by default</h2>
+				<p class="section-intro">
+					BB-Plus is a maintained fork of the unmaintained Blue Blocker project,
+					updated for X's current client and API with safer defaults and
+					automated tests.
+				</p>
+				<div class="grid-2">
+					<div class="card">
+						<h3>Mute first, block by choice</h3>
+						<p>
+							Muting is enabled by default so actions remain easy to reverse
+							without making accounts mutually invisible. Switching to blocking
+							is one toggle away in the popup.
+						</p>
+					</div>
+					<div class="card">
+						<h3>Spares accounts you care about</h3>
+						<p>
+							Skips accounts you follow, accounts that follow you,
+							legacy-verified accounts (4 April 2023 snapshot), government and
+							business-affiliated accounts, and accounts above a configurable
+							follower threshold (default 500).
+						</p>
+					</div>
+					<div class="card">
+						<h3>Paced to protect your session</h3>
+						<p>
+							Matched accounts wait in a local queue and process with randomized
+							delays by default — or a fixed 45 to 240 second interval — with
+							batch rests, a 300-action session cap, cross-tab locking, and
+							automatic rate-limit cooldowns.
+						</p>
+					</div>
+					<div class="card">
+						<h3>Transparent local history and undo</h3>
+						<p>
+							Review pending accounts on the Queue page, inspect or clear
+							recorded actions on Block History (entries expire automatically
+							after 30 days), protect accounts with a safelist, or undo actions
+							individually.
+						</p>
+					</div>
+				</div>
+			</section>
+
+			<section id="privacy">
+				<h2>Permissions and local-only privacy</h2>
+				<p class="section-intro">
+					Browser extensions that interact with X request site permissions that
+					can look broad on install. Here is exactly what BB-Plus accesses and
+					what never leaves your browser.
+				</p>
+				<ul class="list-clean">
+					<li>
+						<strong>Access to <code>x.com</code> and <code>twitter.com</code> only:</strong>
+						BB-Plus reads the timeline, profile, and relationship responses the
+						X page already loads to identify paid blue-check accounts, and sends
+						mute or block requests directly to X's own web endpoints using your
+						active signed-in session. It never reads other websites and never
+						asks for your password.
+					</li>
+					<li>
+						<strong>No developer server or tracking:</strong>
+						All rules, queue entries, and block history stay inside your
+						browser. BB-Plus includes no analytics, no advertising, no telemetry,
+						and no developer-operated backend. Private browsing and Incognito
+						windows are excluded (<code>incognito: not_allowed</code>).
+					</li>
+					<li>
+						<strong>Browser storage and cleanup alarm:</strong>
+						<code>storage</code> and <code>unlimitedStorage</code> hold your
+						preferences, manual safelist, local queue, block history, and
+						imported list IDs; <code>alarms</code> schedules daily cleanup of
+						History entries older than 30 days.
+					</li>
+					<li>
+						<strong>First-run disclosure and one-click withdrawal:</strong>
+						Nothing is queued until you accept the local disclosure shown on
+						install. Open
+						<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>
+						at any time to pause X processing and clear local Queue, History,
+						and imported MXGA IDs while preserving your browser-synced settings
+						and manual safelist.
+					</li>
+				</ul>
+				<div class="callout">
+					<p>
+						Full data-flow details, optional network requests, and privacy
+						contact information are documented in the
+						<a href="./privacy.html">BB-Plus Privacy Policy</a>.
+					</p>
+				</div>
+			</section>
+
+			<section id="mxga">
+				<h2>Optional community lists and rules</h2>
+				<p class="section-intro">
+					Every optional feature stays off or idle until you explicitly trigger
+					or enable it.
+				</p>
+				<ul class="list-clean">
+					<li>
+						<strong>Make X Great Again (MXGA) import and export:</strong>
+						Import a local MXGA v1 snapshot file with zero network requests, or
+						press a fetch button on the MXGA page to retrieve public blacklist
+						or whitelist lists from <code>x.zuoluo.tv</code> (no X account data
+						is sent). Eligible blacklist entries preview with exclusion counts
+						and append to your Queue; whitelist entries act as a local safelist.
+						You can also export an <code>mxga-backup</code> file for MXGA's
+						backup importer.
+					</li>
+					<li>
+						<strong>Clear licence boundary:</strong>
+						BB-Plus is licensed under MPL-2.0 and bundles no MXGA code or data.
+						Any snapshot you import remains under MXGA's AGPL-3.0 terms, and
+						list inclusion disputes belong to MXGA.
+					</li>
+					<li>
+						<strong>Optional moderation rules and integrations:</strong>
+						Opt-in controls are available for promoted posts, disallowed words
+						or usernames, blue-only features, accounts mentioning
+						<code>@grok</code>, and Silent mode (hides popups). Optional
+						third-party extension integrations remain disabled behind a
+						blocking, versioned warning and can be revoked at any time.
+					</li>
+				</ul>
+			</section>
+
+			<section id="faq">
+				<h2>Frequently asked questions</h2>
+				<div class="faq-list">
+					<details>
+						<summary>Why does BB-Plus mute accounts instead of blocking them by default?</summary>
+						<p>
+							Muting removes paid blue-check accounts from your timeline while
+							remaining easy to reverse and avoiding mutual visibility changes.
+							If you prefer full blocking, uncheck
+							<strong>mute users instead of blocking them</strong> in the
+							General popup tab.
+						</p>
+					</details>
+
+					<details>
+						<summary>Why does it wait between actions instead of handling everyone immediately?</summary>
+						<p>
+							Sending bursts of mute or block requests can trigger X rate limits
+							or account locks. BB-Plus spaces actions out with randomized
+							delays by default (or a fixed 45 to 240 second interval), batch
+							rests, a 300-action session cap, and automatic cooldowns on HTTP
+							429 responses.
+						</p>
+					</details>
+
+					<details>
+						<summary>How do I undo an action, protect an account, or withdraw consent?</summary>
+						<p>
+							Use the <strong>Undo</strong> button on a notification toast or on
+							the Block History page to reverse an action, or select
+							<strong>Never block</strong> on any Queue entry to add that
+							account to your safelist. To pause X processing and clear local
+							Queue, History, and imported MXGA data, open
+							<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>.
+						</p>
+					</details>
+
+					<details>
+						<summary>Why is BB-Plus a fork of Blue Blocker?</summary>
+						<p>
+							Upstream Blue Blocker stopped receiving updates in June 2025 and
+							no longer accepts pull requests. Subsequent browser and X API
+							changes broke its service worker and timeline parsing. BB-Plus
+							restores compatibility with schema-tolerant parsers, safe pacing,
+							privacy controls, and automated CI checks under its own version
+							line starting at 0.1.0.
+						</p>
+					</details>
+
+					<details>
+						<summary>Does BB-Plus work on Safari or mobile browsers?</summary>
+						<p>
+							Not yet. BB-Plus currently targets desktop Chrome, Microsoft Edge,
+							and Firefox. Safari packaging and macOS runtime verification are
+							deferred until after the three-browser release.
+						</p>
+					</details>
+
+					<details>
+						<summary>An account was acted on despite my rules — how do I report a bug?</summary>
+						<p>
+							An account muted or blocked contrary to your configured rules is a
+							bug, not a moderation appeal. Report it on
+							<a href="https://github.com/nuochan/BB-Plus/issues">GitHub Issues</a>
+							or email
+							<a href="mailto:bb-plus@nuochen.dev">bb-plus@nuochen.dev</a>.
+							Please report security vulnerabilities privately through
+							<a href="https://github.com/nuochan/BB-Plus/security/advisories/new"
+								>GitHub Private Vulnerability Reporting</a
+							>.
+						</p>
+					</details>
+				</div>
+			</section>
 		</main>
+
+		<footer>
+			<div class="wrap">
+				<div class="footer-links">
+					<a href="https://github.com/nuochan/BB-Plus">Source code</a>
+					<a href="https://github.com/nuochan/BB-Plus/releases">Releases</a>
+					<a href="./privacy.html">Privacy policy</a>
+					<a href="https://github.com/nuochan/BB-Plus/issues">Issues &amp; support</a>
+					<a href="mailto:bb-plus@nuochen.dev">bb-plus@nuochen.dev</a>
+				</div>
+				<p>
+					BB-Plus is a maintained, unofficial open-source fork of Blue Blocker,
+					licensed under MPL-2.0. It is not affiliated with X Corp. or the Blue
+					Blocker maintainers.
+				</p>
+			</div>
+		</footer>
+
+		<script>
+			(function () {
+				var ua = navigator.userAgent || "";
+				var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+				var banner = document.getElementById("browser-note");
+				if (isMobile) {
+					if (banner) {
+						banner.textContent =
+							"You appear to be on a mobile device. BB-Plus is a desktop extension for Chrome, Microsoft Edge, and Firefox.";
+						banner.classList.add("visible");
+					}
+					return;
+				}
+				var detected = null;
+				if (/Edg\//.test(ua)) detected = "edge";
+				else if (/Firefox\//.test(ua)) detected = "firefox";
+				else if (/Chrome\//.test(ua) && !/OPR\//.test(ua)) detected = "chrome";
+				else if (/Safari\//.test(ua)) {
+					if (banner) {
+						banner.textContent =
+							"You appear to be using Safari. Safari support is deferred; BB-Plus currently supports desktop Chrome, Microsoft Edge, and Firefox.";
+						banner.classList.add("visible");
+					}
+					return;
+				}
+				if (detected) {
+					var card = document.querySelector('[data-browser="' + detected + '"]');
+					if (card) card.classList.add("recommended");
+				}
+			})();
+		</script>
 	</body>
 </html>
