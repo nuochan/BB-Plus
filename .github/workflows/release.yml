@@ -148,7 +148,7 @@ jobs:
           fi
           if jq -e '.id == null' <<< "$release" > /dev/null; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --target "$COMMIT" \
-              --draft --title "$tag" --generate-notes --notes "$notes" "${release_flags[@]}"
+              --draft --title "BB-Plus $tag" --generate-notes --notes "$notes" "${release_flags[@]}"
             release=$(find_release)
           fi
           release_id=$(jq -er --arg marker "$draft_marker" '

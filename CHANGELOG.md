@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.0.1 [2026.12.05]
+
+-   fix: include BB-Plus in automatically generated GitHub release titles
+
 # v1.0.0 [2026.12.05]
 
 -   feat: publish checked browser ZIPs automatically from signed version tags
