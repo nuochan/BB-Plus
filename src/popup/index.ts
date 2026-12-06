@@ -245,8 +245,7 @@ function configureActionPacing(value: Config['actionPacing']) {
 // restore state from storage
 document.addEventListener('DOMContentLoaded', () => {
 	const version = document.getElementById('version') as HTMLElement;
-	const [major, minor, build] = api.runtime.getManifest().version.split('.');
-	version.textContent = `v${major}.${minor}.${build.padStart(2, '0')}`;
+	version.textContent = `v${api.runtime.getManifest().version}`;
 
 	const tabs: {
 		[k: string]: { button: HTMLAnchorElement; content: HTMLDivElement; scroll: boolean };

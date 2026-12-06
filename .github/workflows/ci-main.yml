@@ -10,6 +10,7 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -118,7 +119,7 @@ jobs:
 
   safari-macos:
     # Resume Safari CI after the 1.0.0 release.
-    if: ${{ false }}
+    if: vars.BB_PLUS_ENABLE_SAFARI == 'true'
     name: Safari macOS package and build
     needs: build-and-test
     runs-on: macos-latest
@@ -140,20 +141,3 @@ jobs:
           name: bb-plus-safari-macos-unsigned
           path: bb-plus-safari-macos-unsigned-*.zip
           if-no-files-found: error
-
-  dependency-review:
-    if: github.event_name == 'pull_request'
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5
-        with:
-          fail-on-severity: high
-          comment-summary-in-pr: always

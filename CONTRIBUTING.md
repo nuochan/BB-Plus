@@ -94,14 +94,17 @@ npm run build
 
 ## Releases
 
-Releases are cut by the maintainer from `main`. Each ordinary commit increments
-the third version component by one. A pull request merge increments the second
+The maintainer signs and pushes a tag for each version-bumping commit. The
+release workflow publishes the checked Chromium and Firefox ZIPs. Versions
+committed on topic branches are GitHub prereleases. Versions on the first-parent
+history of `main` use standard releases. See the [release checklist](store/release-checklist.md)
+for verification and browser acceptance. Each ordinary commit increments the
+third version component by one. A pull request merge increments the second
 component by one and resets the third to zero. The merge bump takes precedence
 over the ordinary commit bump.
 
-Keep the same unpadded version in `package.json`, `package-lock.json`, and
-`src/manifest.ts`. The popup pads the third component to two digits. For example,
-`0.3.1` appears as `0.3.01`, and a merge version of `0.4.0` appears as `0.4.00`.
+Keep the same version in `package.json`, `package-lock.json`, and `src/manifest.ts`.
+The popup displays the manifest version with a `v` prefix, as in `v1.0.0`.
 Update `CHANGELOG.md` with the release.
 
 ## Questions
