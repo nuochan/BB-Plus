@@ -20,10 +20,11 @@ scripts, does not use `eval`, and does not fetch configuration code.
 
 ## Data usage disclosure
 
-Recommendation: disclose **website content** and **authentication information**, and
-state that both are processed locally. The extension reads X posts, profiles, and
-relationship flags, and reads the X session cookie and CSRF token needed to call X's
-own mute/block endpoint. Neither is sent to the developer, and neither is sold.
+Disclose **personally identifiable information**, **website content**, and
+**authentication information**. BB-Plus processes X handles and numeric account
+IDs, reads posts, profiles, and relationship flags, and uses the X session
+cookie and CSRF token for mute and block requests to X. The developer receives
+none of this data, and BB-Plus does not sell it.
 
 Suggested explanation:
 
@@ -39,10 +40,8 @@ extension to receive the numeric X account ID and handle or send block requests.
 Revoking consent disables every integration's future requests. The other
 extension's privacy policy applies to data it already received.
 
-If the form treats local-only processing as outside its definition of collection,
-select only the categories the extension actually handles and keep the explanation
-above. Do not claim “no data” while the extension reads website content; reviewers
-can see the content script.
+Disclose local processing alongside the transfers described above. Confirm the
+selected categories and explanation against the package submitted for review.
 
 ## Certifications
 

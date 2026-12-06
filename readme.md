@@ -72,9 +72,10 @@ mutes, blocks and reversals by action. Older entries without an action type use
 the labels **handled** and **action reversed**. The toolbar count is also stored
 locally and can be matched to retained records from Block History. Preferences
 and the manual safelist use browser sync. History expires after 30 days or can be
-cleared from the History page. To pause X processing and clear local BB-Plus data, open **Advanced**, choose
-**Review or withdraw consent**, and confirm withdrawal. See the [privacy policy](privacy.md) for requests,
-optional integrations, and public list downloads.
+cleared from the History page. To pause X processing and clear local BB-Plus data,
+open **General → Privacy**, choose **Review or withdraw consent**, and confirm
+withdrawal. See the [privacy policy](privacy.md) for requests, optional integrations,
+and public list downloads.
 
 ## Make X Great Again lists
 
@@ -85,8 +86,10 @@ BB-Plus can read the public v1 snapshots published by
     the X numeric ID and records the verdict, confidence, and first reasons as the
     queue reason. BB-Plus skips entries without a valid X numeric ID, duplicate IDs,
     accounts already queued or on either safelist, and accounts marked unavailable
-    in Block History in the past seven days. The preview fills your requested count from the
-    remaining entries in rank order and shows when the loaded list falls short.
+    in Block History in the past seven days. The preview shows the first ten eligible
+    candidates in rank order and reports when the loaded list falls short. Each MXGA
+    batch joins the end of Block Queue in that order. Queue rows show pending positions
+    and recorded reasons, including MXGA verdicts and confidence when available.
 -   **`whitelist/v1.json`** adds accounts to a local safelist. They are never
     blocked, and matching entries are removed from the queue.
 
@@ -252,8 +255,9 @@ marketplace targets.
 
 -   Muting or blocking requires a logged-in X session. The extension reuses the page's
     own credentials and CSRF token; it never asks for a password.
--   Third-party integrations are off by default and require accepting a versioned
-    warning; revoking consent disables all of them.
+-   Open **Advanced → Third-party integrations → Manage integrations** to configure
+    integrations. They are off by default and require accepting a versioned warning.
+    Revoking consent disables all integrations.
 -   X changes its private API frequently. The shape-based fallback is designed to keep
     working through renames, but a change to the user object itself may still need a
     code update. Please open an issue with the console output if either action stops.

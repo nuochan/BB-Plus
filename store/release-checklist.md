@@ -35,12 +35,18 @@ Inspect the Chromium and Firefox ZIPs (`bb-plus-chromium-<version>.zip` and
 
 ## Publish the GitHub testing release
 
-After the PR merges to `main`, publish a GitHub release from the signed version
-tag at the merge commit. Verify that the release workflow attaches the versioned
-Chromium and Firefox ZIPs. Include this line in the release notes and share the
-release link and the scenarios to test.
+For each version bump, sign and push a `vX.Y.Z` tag at the commit that changed the
+version. Push the tags individually when releasing several versions so each
+starts its own run. The **Release artifacts** workflow verifies the signed tag,
+runs CI on that commit, uploads both ZIPs to a draft and verifies their SHA-256
+digests before publication. Topic-branch versions publish as prereleases, and
+versions on the first-parent history of `main` publish as standard releases.
+The release notes identify the shared Chromium ZIP for Chrome and Microsoft
+Edge and explain how to load the Firefox ZIP.
 
-> Chrome and Microsoft Edge use the same file. Download the Chromium ZIP for either browser.
+Check the workflow result and the release page before sharing the link and the
+scenarios to test. To retry a failed run, rerun **Release artifacts** at the same
+tag. Keep the existing tag and use the workflow's draft, if present.
 
 ## Manual browser acceptance before store submission
 
@@ -70,8 +76,8 @@ For Firefox, load the converted MV2 package as a temporary add-on.
 ## Safari experimental download and App Store roadmap
 
 Safari CI and release packaging are paused through `1.0.0`. To resume them after the
-release, remove the Safari job guards from `ci-main.yml` and `release.yml`, and the
-Safari build upload guard in `release.yml`. Verify installation, consent, settings,
+release, set the repository Actions variable `BB_PLUS_ENABLE_SAFARI` to `true`.
+Verify installation, consent, settings,
 Queue, History, Safelist and a reversible live action on Safari before advancing
 from experimental builds. App Store distribution also requires signing and
 distribution preparation.

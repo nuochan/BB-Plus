@@ -30,6 +30,8 @@ const whitelistActions = document.getElementById('whitelist-actions') as HTMLEle
 const queueLimit = document.getElementById('queue-limit') as HTMLInputElement;
 const queueButton = document.getElementById('queue-import') as HTMLButtonElement;
 const candidateCounts = document.getElementById('candidate-counts') as HTMLElement;
+const rankedCandidates = document.getElementById('ranked-candidates') as HTMLDetailsElement;
+const rankedCandidateList = document.getElementById('ranked-candidate-list') as HTMLOListElement;
 const whitelistButton = document.getElementById('whitelist-import') as HTMLButtonElement;
 const whitelistClear = document.getElementById('whitelist-clear') as HTMLButtonElement;
 const whitelistCount = document.getElementById('whitelist-count') as HTMLElement;
@@ -77,6 +79,14 @@ function showCandidateCounts(selection: ReturnType<typeof selectBlacklist>, limi
 		`${candidates.length} of ${limit} requested candidates from this list. ` +
 		`Excluded ${skipped.safelisted} safelisted, ${skipped.unavailable} recently unavailable, ` +
 		`${skipped.duplicates} duplicate entries, and ${skipped.queued} already queued.${remaining}`;
+	const rows = candidates.slice(0, 10).map(entry => {
+		const row = document.createElement('li');
+		const confidence = entry.confidence === null ? 'confidence unavailable' : `confidence ${entry.confidence}`;
+		row.textContent = `@${entry.handle} · ${confidence}`;
+		return row;
+	});
+	rankedCandidateList.replaceChildren(...rows);
+	rankedCandidates.hidden = rows.length === 0;
 	queueButton.disabled = queueing || candidates.length === 0;
 }
 
@@ -85,6 +95,7 @@ async function refreshBlacklistPreview() {
 	if (source?.kind !== 'blacklist' || queueing) return;
 	const revision = ++previewRevision;
 	queueButton.disabled = true;
+	rankedCandidates.hidden = true;
 	candidateCounts.textContent = 'Checking local exclusions…';
 	try {
 		const { safelisted, unavailable, queued } = await loadLocalExclusions();
@@ -127,6 +138,9 @@ function resetPreview() {
 	previewCounts.innerText = '';
 	previewBreakdown.innerText = '';
 	candidateCounts.textContent = '';
+	rankedCandidates.open = false;
+	rankedCandidates.hidden = true;
+	rankedCandidateList.replaceChildren();
 }
 
 function renderPreview() {

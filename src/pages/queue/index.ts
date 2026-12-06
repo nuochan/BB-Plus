@@ -1,7 +1,7 @@
 import { commafy, importQueueAccounts, notifyQueueReady, updateSafelist, UsernameElement } from '../../utilities';
 import { parseQueueImport } from '../../models/import_lists';
 import { LocalResetPendingKey } from '../../models/startup_consent';
-import { api, logstr } from '../../constants';
+import { api, logstr, ReasonExternal, ReasonMap } from '../../constants';
 import { ClearQueue, RemoveUsersFromQueue, RetryHeldQueueUser, WholeQueue } from '../../background/db';
 import '../style.css';
 import './style.css';
@@ -32,9 +32,22 @@ async function loadQueue() {
 	}
 
 	queueDiv.replaceChildren();
-	for (const { user, user_id, delivery } of items) {
+	let position = 0;
+	for (const { user, user_id, delivery, reason, external_reason } of items) {
 		const div = document.createElement('div');
-		div.appendChild(UsernameElement(user.name, user.screen_name));
+		const account = UsernameElement(user.name, user.screen_name);
+		if (!delivery) {
+			const positionLabel = document.createElement('span');
+			positionLabel.className = 'queue-position';
+			positionLabel.textContent = `#${commafy(++position)}`;
+			account.prepend(positionLabel, ' ');
+		}
+		const reasonLabel = document.createElement('span');
+		reasonLabel.className = 'queue-reason';
+		reasonLabel.textContent = external_reason?.trim() ||
+			(reason === ReasonExternal ? 'External request' : ReasonMap[reason] ?? 'Reason unavailable');
+		account.appendChild(reasonLabel);
+		div.appendChild(account);
 		queueDiv.appendChild(div);
 
 		if (delivery) {

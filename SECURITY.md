@@ -7,12 +7,8 @@ without consent, or escape the extension's permission model.
 
 ## Supported versions
 
-| Version | Supported |
-| --- | --- |
-| 0.1.x | Yes |
-| Earlier | No |
-
-Fixes land on `main` and in the latest release. Older builds are not maintained.
+Fixes land on `main` and in the [latest release](https://github.com/nuochan/BB-Plus/releases/latest).
+Older builds are not maintained.
 
 ## Reporting a vulnerability
 

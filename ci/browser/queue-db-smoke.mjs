@@ -460,15 +460,20 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
         const existing = { user_id: '7100', user: { name: 'Live fixture', screen_name: 'live_fixture' }, reason: 1 };
         await db.AddUserToQueue(existing);
         importTime += 2;
-        // Rank differs from both ascending and descending order of account IDs.
-        const ranked = ['7102', '7103', '7101'].map(user_id => ({
+        await db.AddUserToQueue({ ...existing, user_id: '7099' });
+        importTime += 2;
+        // Each batch starts with an ID that would sort before the preceding tail if keys tied.
+        const ranked = ['7097', '7103', '7101'].map(user_id => ({
           user_id, user: { name: 'Ranked fixture', screen_name: 'ranked_' + user_id }, reason: 1,
         }));
         const inserted = await db.AddImportedUsersToQueue([...ranked, ranked[1]], new Set(), true);
         const repeated = await second.AddImportedUsersToQueue(ranked, new Set(), true);
+        importTime += 2;
+        const laterBatch = ['7098', '7096'].map(user_id => ({ ...ranked[0], user_id }));
+        await second.AddImportedUsersToQueue(laterBatch, new Set(), true);
         const displayed = (await db.WholeQueue()).map(row => row.user_id);
         const claimed = [];
-        for (let index = 0; index < ranked.length + 1; index++) {
+        for (let index = 0; index < ranked.length + laterBatch.length + 2; index++) {
           const claim = await second.ClaimUserFromQueue();
           if (claim.status !== 'claimed') throw new Error('Ranked fixture needs a ready account');
           claimed.push(claim.user.user_id);
@@ -571,8 +576,9 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
     assert.equal(bulkClear.interruptedDelivery, 'needs-review', 'the interrupted account must remain held');
     assert.equal(bulkClear.liveHeld, true, 'an interruption with an active token must hold its row');
     assert.deepEqual(bulkClear.liveCooldown, { status: 'waiting', retryAt: bulkClear.liveResumeAt }, 'an active interruption must persist the cooldown');
-    assert.deepEqual(result.rankedImport.displayed, ['7102', '7103', '7101', '7100'], 'the Queue must display the import ranking');
-    assert.deepEqual(result.rankedImport.claimed, ['7102', '7103', '7101', '7100'], 'claims must preserve the import ranking');
+    const rankedOrder = ['7099', '7100', '7097', '7103', '7101', '7098', '7096'];
+    assert.deepEqual(result.rankedImport.displayed, rankedOrder, 'the Queue must append each MXGA import in rank order');
+    assert.deepEqual(result.rankedImport.claimed, rankedOrder, 'claims must serve existing accounts before ranked MXGA imports');
     assert.deepEqual(result.rankedImport.inserted, { added: 3, safelisted: 0, unavailable: 0, duplicates: 1 });
     assert.deepEqual(result.rankedImport.repeated, { added: 0, safelisted: 0, unavailable: 0, duplicates: 3 });
     assert.equal(result.openFailure.error, 'VersionError', 'database open failure must settle the queue claim');

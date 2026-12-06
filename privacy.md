@@ -68,8 +68,8 @@ devices before uninstalling.
 ## Your choices
 
 The startup disclosure explains processing needed to apply the rules and actions
-you choose. Withdrawing consent in **Advanced** pauses X processing and queue
-delivery and clears local BB-Plus records after confirmation. The reset includes
+you choose. Withdrawing consent through **General → Privacy** pauses X processing
+and queue delivery and clears local BB-Plus records after confirmation. The reset includes
 the queue, block history, imported MXGA IDs, cached legacy-verified list and local
 integration settings. Use **Advanced → Safelist → Clear** to erase the separate
 browser-synced manual safelist. Browser-synced settings are retained. Requests

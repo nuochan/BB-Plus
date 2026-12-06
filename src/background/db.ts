@@ -464,16 +464,17 @@ function updateQueue<T>(
 export function AddImportedUsersToQueue(
 	users: BlockUser[],
 	safelisted: ReadonlySet<string>,
-	checkHistory: boolean,
+	fromMxga: boolean,
 ): Promise<QueueImportResult> {
 	return updateQueue((queue, _control, done, tx) => {
 		const result = { added: 0, safelisted: 0, unavailable: 0, duplicates: 0 };
 		done(result);
-		const enqueue = (unavailable: ReadonlySet<string>) => {
+		const enqueue = (unavailable: ReadonlySet<string>, tailOrder?: number) => {
 			const seen = new Set<string>();
-			// Keep the batch close to its queue position and use a step the index can distinguish.
-			let nextOrder = QueueId();
-			const orderStep = Math.max(1 / (users.length + 1), Math.abs(nextOrder) * Number.EPSILON);
+			const anchor = tailOrder ?? QueueId();
+			// Keep consecutive accounts close together while giving each a distinct index key.
+			const orderStep = Math.max(1 / (users.length + 1), Math.abs(anchor) * Number.EPSILON);
+			let nextOrder = tailOrder === undefined ? anchor : anchor + orderStep;
 			for (const user of users) {
 				if (safelisted.has(user.user_id)) {
 					result.safelisted++;
@@ -505,13 +506,18 @@ export function AddImportedUsersToQueue(
 			}
 		};
 
-		if (!checkHistory) {
+		if (!fromMxga) {
 			enqueue(new Set());
 			return;
 		}
 		const history = tx.objectStore(historyDbStore).getAll();
-		history.onsuccess = () => enqueue(recentUnavailableIds(history.result, HistoryStateGone));
-	}, checkHistory);
+		history.onsuccess = () => {
+			const unavailable = recentUnavailableIds(history.result, HistoryStateGone);
+			// Read the last pending key in the same transaction that adds the batch.
+			const tail = queue.index('queue').openKeyCursor(ReadyQueueRange, 'prev');
+			tail.onsuccess = () => enqueue(unavailable, tail.result?.key as number | undefined);
+		};
+	}, fromMxga);
 }
 
 export function ClaimUserFromQueue(): Promise<QueueClaim> {

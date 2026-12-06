@@ -184,7 +184,7 @@ h2 img {
 }
 
 .pacing-settings {
-	margin-block: 0.75em;
+	margin: 0;
 }
 
 .pacing-settings fieldset {
@@ -213,24 +213,24 @@ h2 img {
 	font-size: 0.9em;
 }
 
-.advanced-imports {
-	margin-top: 1em;
-	padding-top: 1em;
+.settings-section {
+	margin-block-start: 0.75em;
+	padding-block-start: 0.75em;
 	border-top: var(--border-size) solid var(--bordercolor);
 }
 
-.advanced-imports h3,
-.advanced-imports ul {
-	margin: 0 0 0.75em;
+.settings-section h3,
+.settings-section ul {
+	margin: 0 0 0.5em;
 }
 
-.advanced-imports ul {
+.settings-section ul {
 	display: grid;
-	gap: 0.5em;
+	gap: 0.375em;
 	padding-inline-start: 1.2em;
 }
 
-.advanced-imports ul a {
+.settings-section ul a {
 	text-decoration: underline;
 }
 
@@ -238,7 +238,7 @@ h2 img {
 	margin: 0;
 }
 
-.advanced-imports [role='status']:empty {
+.settings-section [role='status']:empty {
 	display: none;
 }
 
@@ -248,10 +248,6 @@ h2 img {
 
 .integration {
 	display: none;
-}
-
-.integrations {
-	justify-content: center;
 }
 
 input[type='checkbox'],

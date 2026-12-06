@@ -71,9 +71,14 @@
 					</div>
 					<p id="candidate-counts" class="note" role="status"></p>
 					<p class="note">
-						BB-Plus selects the highest-confidence eligible entries from this list.
+						BB-Plus ranks eligible accounts by confidence, then by reporter count and publication date.
+						New MXGA imports join the end of Block Queue in that order.
 						Accounts marked unavailable in Block History are skipped for seven days.
 					</p>
+					<details id="ranked-candidates" hidden>
+						<summary>Preview first 10 ranked candidates</summary>
+						<ol id="ranked-candidate-list"></ol>
+					</details>
 				</div>
 
 				<div id="whitelist-actions" class="preview-actions" hidden>

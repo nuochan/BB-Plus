@@ -1,55 +1,186 @@
 name: Release artifacts
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  package:
-    runs-on: ubuntu-latest
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.tag.outputs.commit }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+      tag_object: ${{ steps.tag.outputs.tag_object }}
+      version: ${{ steps.tag.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          node-version: '24'
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Build
-        run: npm run build
-      - name: Upload MV3 build for Safari
-        # Resume this upload with the Safari release job after 1.0.0.
-        if: ${{ false }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: bb-plus-release-mv3-build
-          path: build
-          if-no-files-found: error
-          retention-days: 7
-      - name: Package browser zips
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the signed release tag and version
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          make chromium
-          make firefox
-          python3 ci/browser/check-packages.py
-      - name: Attach zips to the release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+          if [[ "$GITHUB_REF_TYPE" != tag || ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Select a signed release tag in vX.Y.Z form."
+            exit 1
+          fi
+          version=${GITHUB_REF_NAME#v}
+          commit=$(git rev-parse HEAD)
+          main_history=$(git rev-list --first-parent origin/main)
+          prerelease=true
+          if grep -Fx "$commit" <<< "$main_history" > /dev/null; then
+            prerelease=false
+          fi
+          tag_object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" |
+            jq -er '.object | select(.type == "tag") | .sha')
+          gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" |
+            jq -e --arg tag "$GITHUB_REF_NAME" --arg commit "$commit" '
+              .tag == $tag and .object.type == "commit" and .object.sha == $commit and .verification.verified == true
+            ' > /dev/null
+          jq -e --arg version "$version" '.version == $version' package.json > /dev/null
+          jq -e --arg version "$version" '.version == $version and .packages[""].version == $version' package-lock.json > /dev/null
+          parent_version=$(git show 'HEAD^:package.json' | jq -er '.version')
+          if [[ "$version" == "$parent_version" ]]; then
+            echo "::error::The tag must point to the commit that changed the version."
+            exit 1
+          fi
+          {
+            echo "commit=$commit"
+            echo "prerelease=$prerelease"
+            echo "tag_object=$tag_object"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: verify
+    uses: ./.github/workflows/ci-main.yml
+
+  publish:
+    needs: [verify, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download checked browser ZIPs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          files: |
-            bb-plus-chromium-*.zip
-            bb-plus-firefox-*.zip
-          fail_on_unmatched_files: true
+          name: bb-plus-release-zips
+      - name: Publish with both verified ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          COMMIT: ${{ needs.verify.outputs.commit }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          TAG_OBJECT: ${{ needs.verify.outputs.tag_object }}
+        run: |
+          repository="repos/$GITHUB_REPOSITORY"
+          tag="v$VERSION"
+          chromium="bb-plus-chromium-$VERSION.zip"
+          firefox="bb-plus-firefox-$VERSION.zip"
+
+          check_tag() {
+            gh api "$repository/git/ref/tags/$tag" |
+              jq -e --arg object "$TAG_OBJECT" '.object.type == "tag" and .object.sha == $object' > /dev/null
+          }
+
+          find_release() {
+            gh api --paginate "$repository/releases?per_page=100" |
+              jq -sce --arg tag "$tag" '
+                [ .[][] | select(.tag_name == $tag) ] |
+                if length > 1 then error("Multiple releases use this tag") else .[0] // {} end
+              '
+          }
+
+          file_digest() {
+            local digest
+            digest=$(sha256sum -- "$1") || return
+            printf 'sha256:%s' "${digest%% *}"
+          }
+
+          check_tag
+          test -s "$chromium" && test -s "$firefox" || {
+            echo "::error::Both browser ZIPs are required."
+            exit 1
+          }
+          chromium_digest=$(file_digest "$chromium")
+          firefox_digest=$(file_digest "$firefox")
+          release=$(find_release)
+          if jq -e '.draft == false' <<< "$release" > /dev/null; then
+            jq -e --argjson prerelease "$PRERELEASE" --arg chromium "$chromium" --arg firefox "$firefox" '
+              select(.prerelease == $prerelease) | .assets |
+              map(select(.state == "uploaded" and ((.digest // "") | startswith("sha256:")))) |
+              (any(.name == $chromium) and any(.name == $firefox))
+            ' <<< "$release" > /dev/null
+            echo "Release $tag is already published with both browser ZIPs."
+            exit 0
+          fi
+
+          draft_marker="<!-- automatic BB-Plus release $COMMIT -->"
+          notes=$(cat <<EOF
+          $draft_marker
+          Chrome and Microsoft Edge use the same file. Extract the Chromium ZIP and use **Load unpacked**.
+
+          In Firefox, open about:debugging#/runtime/this-firefox and select the Firefox ZIP under **Load Temporary Add-on**.
+          EOF
+          )
+          release_flags=()
+          latest=legacy
+          if [[ "$PRERELEASE" == true ]]; then
+            release_flags+=(--prerelease)
+            latest=false
+          fi
+          if jq -e '.id == null' <<< "$release" > /dev/null; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --target "$COMMIT" \
+              --draft --title "$tag" --generate-notes --notes "$notes" "${release_flags[@]}"
+            release=$(find_release)
+          fi
+          release_id=$(jq -er --arg marker "$draft_marker" '
+            select(.draft and ((.body // "") | contains($marker))) | .id
+          ' <<< "$release")
+          gh release upload "$tag" "$chromium" "$firefox" --repo "$GITHUB_REPOSITORY" --clobber
+          gh api --paginate "$repository/releases/$release_id/assets?per_page=100" |
+            jq -se --arg chromium "$chromium" --arg firefox "$firefox" \
+              --arg chromium_digest "$chromium_digest" --arg firefox_digest "$firefox_digest" '
+                add |
+                length == 2 and
+                any(.name == $chromium and .state == "uploaded" and .digest == $chromium_digest) and
+                any(.name == $firefox and .state == "uploaded" and .digest == $firefox_digest)
+              ' > /dev/null
+          check_tag
+          gh api --method PATCH "$repository/releases/$release_id" \
+            -F draft=false -F "prerelease=$PRERELEASE" -f "make_latest=$latest" --jq .html_url
+          {
+            echo "Published $tag from $COMMIT"
+            echo "- $chromium: $chromium_digest"
+            echo "- $firefox: $firefox_digest"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   safari-macos:
     # Resume Safari packaging after the 1.0.0 release.
-    if: ${{ false }}
+    if: vars.BB_PLUS_ENABLE_SAFARI == 'true'
     name: Experimental unsigned Safari release
-    needs: package
+    needs: [ci, publish]
     runs-on: macos-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -57,7 +188,7 @@ jobs:
       - name: Download MV3 release build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: bb-plus-release-mv3-build
+          name: bb-plus-build
           path: build
       - name: Build experimental unsigned macOS app
         run: bash ci/browser/build-safari.sh

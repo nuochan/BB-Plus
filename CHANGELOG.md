@@ -9,6 +9,23 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.0.0 [2026.12.05]
+
+-   feat: publish checked browser ZIPs automatically from signed version tags
+-   fix: show the unpadded version and align bottom spacing across popup tabs
+-   docs: clarify Chrome Web Store disclosure of X account identifiers
+
+# v0.9.2 [2026.12.05]
+
+-   fix: append ranked MXGA imports behind accounts already in Block Queue
+-   update: move privacy controls to General and tighten popup spacing
+
+# v0.9.1 [2026.12.05]
+
+-   update: move third-party integrations to Advanced
+-   update: show pending positions and recorded reasons in Block Queue
+-   update: preview the first ten ranked candidates before queueing an MXGA import
+
 # v0.9.0 [2026.12.05]
 
 -   fix: preserve the ranked account order within each Queue import
