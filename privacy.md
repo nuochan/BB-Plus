@@ -1,6 +1,6 @@
 # BB-Plus Privacy Policy
 
-Last updated: 3 December 2026.
+Last updated: 9 December 2026.
 
 BB-Plus is an unofficial, open-source fork of
 [Blue Blocker](https://github.com/kheina-com/Blue-Blocker). It is not affiliated with
@@ -44,8 +44,8 @@ This policy describes what BB-Plus handles when you use it.
   already sent under its own privacy policy.
 
 GitHub and MXGA may receive standard connection information such as your IP
-address and browser user agent when you download a list. GitHub Pages receives
-connection information when you open the hosted policy.
+address and browser user agent when you download a list. Cloudflare receives
+standard connection information when you open the hosted policy.
 
 BB-Plus has no analytics, advertising, telemetry, or developer-operated server.
 It does not sell data.
@@ -88,7 +88,7 @@ integration sharing also has a separate opt-in in the Integrations page.
 
 The current version is kept in the repository at
 [`privacy.md`](https://github.com/nuochan/BB-Plus/blob/main/privacy.md) and
-published at [this page](https://nuochan.github.io/BB-Plus/privacy.html).
+published at [this page](https://bb-plus.nuochen.dev/privacy).
 Material changes are recorded in the repository history.
 
 ## Privacy requests and rights
