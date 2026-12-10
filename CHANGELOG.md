@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.0.2 [2026.12.10]
+
+-   chore: align `.nvmrc` with Node 24, remove unused `yarn.lock`, `node-jq`, and direct `rollup`, and upgrade Vite and `@crxjs/vite-plugin`
+
 # v1.0.0 [2026.12.05]
 
 -   feat: publish checked browser ZIPs automatically from signed version tags
