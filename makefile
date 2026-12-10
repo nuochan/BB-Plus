@@ -1,7 +1,5 @@
 # Note: this makefile expects you to have run `npm install` and `npm run build`
-# first before using it.
-
-export PATH = $(shell echo "$${PATH}:./node_modules/node-jq/bin")
+# first before using it, and requires `jq` and `zip` on PATH.
 
 VERSION := $(shell cat build/manifest.json | jq -r .version)
 PKG_VERSION := $(shell jq -r .version package.json)
