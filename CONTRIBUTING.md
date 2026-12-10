@@ -98,10 +98,10 @@ The maintainer signs and pushes a tag for each version-bumping commit. The
 release workflow publishes the checked Chromium and Firefox ZIPs. Versions
 committed on topic branches are GitHub prereleases. Versions on the first-parent
 history of `main` use standard releases. See the [release checklist](store/release-checklist.md)
-for verification and browser acceptance. Each ordinary commit increments the
-third version component by one. A pull request merge increments the second
-component by one and resets the third to zero. The merge bump takes precedence
-over the ordinary commit bump.
+for verification and browser acceptance. Feature pull requests increment the
+second version component by one and reset the third to zero. Bug fixes,
+improvements, and ordinary version-bumping commits increment only the third
+version component by one.
 
 Keep the same version in `package.json`, `package-lock.json`, and `src/manifest.ts`.
 The popup displays the manifest version with a `v` prefix, as in `v1.0.0`.
