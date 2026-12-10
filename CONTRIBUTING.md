@@ -101,7 +101,8 @@ history of `main` use standard releases. See the [release checklist](store/relea
 for verification and browser acceptance. Feature pull requests increment the
 second version component by one and reset the third to zero. Bug fixes,
 improvements, and ordinary version-bumping commits increment only the third
-version component by one.
+version component by one. Documentation-only pull requests do not bump the
+version.
 
 Keep the same version in `package.json`, `package-lock.json`, and `src/manifest.ts`.
 The popup displays the manifest version with a `v` prefix, as in `v1.0.0`.
