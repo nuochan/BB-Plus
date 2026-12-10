@@ -52,7 +52,7 @@ selected categories and explanation against the package submitted for review.
 
 ## Privacy policy URL
 
-`https://nuochan.github.io/BB-Plus/privacy.html`
+`https://bb-plus.nuochen.dev/privacy`
 
 ## Reviewer notes
 

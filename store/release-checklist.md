@@ -14,7 +14,7 @@
    ```
 4. Confirm `build/manifest.json` has the expected name, version, icons, and
    permissions.
-5. Confirm the privacy page at `https://nuochan.github.io/BB-Plus/privacy.html`
+5. Confirm the privacy page at `https://bb-plus.nuochen.dev/privacy`
    reflects the current data flow.
 
 ## Packages

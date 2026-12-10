@@ -16,9 +16,17 @@ deferred until after `1.0.0`.
 -   [`screenshots.md`](screenshots.md) — required image sizes and a capture checklist.
 -   [`release-checklist.md`](release-checklist.md) — build, verify, upload, and tag.
 
+## Published store listings
+
+| Store | Listing | Identifiers |
+| --- | --- | --- |
+| **Chrome Web Store** | [BB-Plus on Chrome Web Store](https://chromewebstore.google.com/detail/bb-plus/ifjmkfhiinealfiffokjfepkglejgdej) | Item ID `ifjmkfhiinealfiffokjfepkglejgdej` |
+| **Microsoft Edge Add-ons** | [BB-Plus on Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/bb-plus/jagmgmheddjbgdkeaganpehmohbihemd) | CRX ID `jagmgmheddjbgdkeaganpehmohbihemd`, Store ID `0RDCKFD3S10S`, Product ID `b552a305-7bce-4c24-8a99-aff3087547d1` |
+| **Firefox Add-ons (AMO)** | [BB-Plus on Firefox Add-ons](https://addons.mozilla.org/firefox/addon/bb-plus/) | AMO item `3148762`, Add-on ID `bb-plus@nuochen.xyz` |
+
 ## Submission order
 
-1. Publish the privacy page (`https://nuochan.github.io/BB-Plus/privacy.html`) and
+1. Publish the privacy page (`https://bb-plus.nuochen.dev/privacy`) and
    confirm it loads.
 2. Run the release checklist and produce the Chromium and Firefox ZIPs.
 3. Submit the Chromium ZIP to the Chrome Web Store and Edge Add-ons. Submit the Firefox ZIP to Firefox Add-ons.

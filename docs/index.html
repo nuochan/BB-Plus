@@ -32,8 +32,6 @@
 				--detected-fg: #ffffff;
 				--live-bg: rgba(22, 163, 74, 0.12);
 				--live-fg: #15803d;
-				--pending-bg: rgba(217, 119, 6, 0.13);
-				--pending-fg: #b45309;
 				--radius: 12px;
 			}
 			@media (prefers-color-scheme: dark) {
@@ -50,8 +48,6 @@
 					--detected-fg: #0f172a;
 					--live-bg: rgba(34, 197, 94, 0.16);
 					--live-fg: #4ade80;
-					--pending-bg: rgba(245, 158, 11, 0.18);
-					--pending-fg: #fbbf24;
 				}
 			}
 			*,
@@ -227,10 +223,6 @@
 			.badge-live {
 				background: var(--live-bg);
 				color: var(--live-fg);
-			}
-			.badge-pending {
-				background: var(--pending-bg);
-				color: var(--pending-fg);
 			}
 			.badge-detected {
 				display: none;
@@ -504,15 +496,14 @@
 						<div>
 							<div class="store-top">
 								<span class="store-name">Mozilla Firefox</span>
-								<span class="badge badge-pending">v1.0.1 In review</span>
+								<span class="badge badge-live">v1.0.1 Live</span>
 							</div>
 							<span class="badge badge-detected">Your browser</span>
 							<p class="store-sub">
-								Firefox Add-ons (AMO). v0.1.0 is currently live while v1.0.1
-								awaits Mozilla review.
+								Firefox Add-ons (AMO) listing for desktop Firefox.
 							</p>
 						</div>
-						<span class="store-cta">View on Firefox Add-ons &rarr;</span>
+						<span class="store-cta">Install from Firefox Add-ons &rarr;</span>
 					</a>
 				</div>
 

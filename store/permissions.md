@@ -33,8 +33,12 @@ those responses are missed and no accounts can be identified.
 
 ## `web_accessible_resources`
 
-Only the injected page hook and its stylesheet are exposed to X pages. They contain
-no remote code and no credentials.
+The manifest exposes the injected X page hook (`src/injected/*`), extension icons
+(`icon/*`), and startup consent page assets (`pages/consent/*`) to `x.com` and
+`twitter.com`. In the built Chromium Manifest V3 package, `@crxjs/vite-plugin` also
+declares its locally bundled ES-module chunks (`assets/chunk-*.js`) as web-accessible
+so the content script loader can dynamically import them. All files are packaged
+locally in the extension and contain no remote code and no credentials.
 
 ## Remote code
 

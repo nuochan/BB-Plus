@@ -62,10 +62,11 @@ Social & Communication.
 
 ## Links and contact
 
--   Homepage: `https://github.com/nuochan/BB-Plus`
+-   Website: `https://bb-plus.nuochen.dev/`
+-   Source repository: `https://github.com/nuochan/BB-Plus`
 -   Support: `https://github.com/nuochan/BB-Plus/issues`
 -   Email support at [bb-plus@nuochen.dev](mailto:bb-plus@nuochen.dev).
--   Privacy policy: `https://nuochan.github.io/BB-Plus/privacy.html`
+-   Privacy policy: `https://bb-plus.nuochen.dev/privacy`
 
 ## Languages
 

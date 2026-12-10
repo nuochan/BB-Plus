@@ -27,8 +27,9 @@ pull requests. X has changed both its client and its API since then. This fork r
 on the current site, starts its own version line at 0.1.0, and adds tests and a build pipeline so
 the next breakage is easier to find.
 
-Licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE) and the
-[privacy policy](https://nuochan.github.io/BB-Plus/privacy.html).
+Licensed under the Mozilla Public License 2.0. See [LICENSE](LICENSE), the
+[website](https://bb-plus.nuochen.dev/), and the
+[privacy policy](https://bb-plus.nuochen.dev/privacy).
 
 For support, email [bb-plus@nuochen.dev](mailto:bb-plus@nuochen.dev) or use the
 [GitHub issue tracker](https://github.com/nuochan/BB-Plus/issues).
@@ -148,6 +149,14 @@ accounts that BB-Plus has not blocked yet.
     declaration.
 -   Added a hosted privacy policy and a complete store submission pack.
 
+## Install
+
+Install BB-Plus from your browser's extension store (or visit [bb-plus.nuochen.dev](https://bb-plus.nuochen.dev/)):
+
+- [Chrome Web Store](https://chromewebstore.google.com/detail/bb-plus/ifjmkfhiinealfiffokjfepkglejgdej) (Chrome and Chromium browsers)
+- [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/bb-plus/jagmgmheddjbgdkeaganpehmohbihemd) (Microsoft Edge)
+- [Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/bb-plus/) (Firefox)
+
 ## Install from a release
 
 Download the Chromium or Firefox ZIP from the
@@ -238,13 +247,14 @@ Project layout:
 -   `src/background` - queue consumer, IndexedDB, toolbar state.
 -   `src/pages` and `src/popup` - options, queue, history, safelist and integrations UI.
 
-## Store submission
+## Store listings
 
-BB-Plus is not yet listed in a store. The submission pack in
-[`store/README.md`](store/README.md) contains the listing copy, permission
+BB-Plus is published on the [Chrome Web Store](https://chromewebstore.google.com/detail/bb-plus/ifjmkfhiinealfiffokjfepkglejgdej),
+[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/bb-plus/jagmgmheddjbgdkeaganpehmohbihemd), and
+[Firefox Add-ons](https://addons.mozilla.org/firefox/addon/bb-plus/). The submission pack in
+[`store/README.md`](store/README.md) records the store identifiers, listing copy, permission
 justifications, Chrome privacy-practice answers, Firefox AMO declaration, screenshot
-checklist, and release checklist. Chrome, Edge and Firefox are the current
-marketplace targets.
+checklist, and release checklist.
 
 ## Roadmap
 
