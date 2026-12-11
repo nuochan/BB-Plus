@@ -148,12 +148,25 @@ jobs:
           fi
           if jq -e '.id == null' <<< "$release" > /dev/null; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --target "$COMMIT" \
-              --draft --title "$tag" --generate-notes --notes "$notes" "${release_flags[@]}"
+              --draft --title "BB-Plus $tag" --generate-notes --notes "$notes" "${release_flags[@]}"
+            # The release list may lag behind draft creation.
             release=$(find_release)
+            for delay in 1 2 4 8 16; do
+              if jq -e '.id != null' <<< "$release" > /dev/null; then
+                break
+              fi
+              sleep "$delay"
+              release=$(find_release)
+            done
+            if jq -e '.id == null' <<< "$release" > /dev/null; then
+              echo "::error::The $tag draft did not become visible. Rerun publication for this tag."
+              exit 1
+            fi
           fi
           release_id=$(jq -er --arg marker "$draft_marker" '
             select(.draft and ((.body // "") | contains($marker))) | .id
           ' <<< "$release")
+          check_tag
           gh release upload "$tag" "$chromium" "$firefox" --repo "$GITHUB_REPOSITORY" --clobber
           gh api --paginate "$repository/releases/$release_id/assets?per_page=100" |
             jq -se --arg chromium "$chromium" --arg firefox "$firefox" \
