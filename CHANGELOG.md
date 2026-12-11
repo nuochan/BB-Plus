@@ -9,9 +9,17 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.0.3 [2026.12.11]
+
+-   fix: wait for a newly created release draft and use the BB-Plus release title
+
 # v1.0.2 [2026.12.10]
 
 -   chore: align `.nvmrc` with Node 24, remove unused `yarn.lock`, `node-jq`, and direct `rollup`, and upgrade Vite and `@crxjs/vite-plugin`
+
+# v1.0.1 [2026.12.05]
+
+-   fix: include BB-Plus in automatically generated GitHub release titles
 
 # v1.0.0 [2026.12.05]
 
