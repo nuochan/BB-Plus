@@ -39,6 +39,25 @@ body {
 	width: 27em;
 }
 
+body:not(.settings-ready) > :not(#consent-required) {
+	display: none;
+}
+
+#consent-required {
+	padding: 1.25em 1.5em;
+}
+
+#consent-required h2 {
+	margin: 0;
+	font-size: 1.125em;
+	text-align: left;
+}
+
+#consent-required p {
+	margin: 0.65em 0 1em;
+	line-height: 1.4;
+}
+
 a,
 input,
 label,

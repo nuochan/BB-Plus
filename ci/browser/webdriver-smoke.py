@@ -98,9 +98,9 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     wait = WebDriverWait(driver, 30)
     assert manifest["incognito"] == "not_allowed", "the package must disable private-window access"
     popup = manifest["browser_action" if firefox else "action"]["default_popup"]
-    open_page(driver, origin + "/" + popup, firefox)
+    integrations_url = origin + "/src/pages/integrations/index.html"
+    open_page(driver, integrations_url, firefox)
     assert driver.execute_script("return (globalThis.browser || chrome).runtime.id") == extension_id
-    assert driver.find_element(By.TAG_NAME, "body").text.strip(), "popup did not render"
     assert async_call(driver, """
         await api.storage.sync.set({ suspendedBlockCollection: true, skipVerified: false });
         return (await api.storage.sync.get('suspendedBlockCollection')).suspendedBlockCollection;
@@ -112,14 +112,16 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     empty = {"status": "SUCCESS", "result": {"status": "empty"}}
     assert async_call(driver, claim)["status"] == "ERROR", "claim requires startup consent"
 
-    popup_handle = driver.current_window_handle
+    control_handle = driver.current_window_handle
     if not firefox:
         driver.switch_to.new_window("tab")
     open_page(driver, origin + "/src/pages/consent/index.html", firefox)
     assert wait.until(EC.visibility_of_element_located((By.ID, "refuse")))
     wait.until(EC.element_to_be_clickable((By.ID, "accept"))).click()
-    driver.switch_to.window(popup_handle)
+    driver.switch_to.window(control_handle)
     wait.until(lambda d: async_call(d, "return (await api.storage.local.get('startupConsentVersion')).startupConsentVersion;") == 1)
+    open_page(driver, origin + "/" + popup, firefox)
+    wait.until(EC.visibility_of_element_located((By.ID, "button-general")))
     assert async_call(driver, claim) == empty
     fixture = {
         "user_id": "999999999999999999",
@@ -141,6 +143,8 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     assert finished == {"status": "SUCCESS", "result": True}, finished
     assert async_call(driver, claim) == empty
 
+    if not firefox:
+        driver.switch_to.new_window("tab")
     open_page(driver, origin + "/src/pages/consent/index.html", firefox)
     if not firefox:
         # Edge's headless WebDriver does not expose this extension-page dialog.
@@ -156,8 +160,22 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     assert wait.until(EC.element_to_be_clickable((By.ID, "accept")))
     assert driver.find_element(By.ID, "consent-status").text == "Consent withdrawn. Local BB-Plus data cleared."
     assert async_call(driver, claim)["status"] == "ERROR", "withdrawal must pause the queue"
+    driver.close()
+    driver.switch_to.window(control_handle)
+    open_page(driver, origin + "/" + popup, firefox)
+    assert wait.until(EC.visibility_of_element_located((By.ID, "consent-required-heading"))).text == "Consent required"
+    assert not driver.find_element(By.CLASS_NAME, "tabs").is_displayed()
+    popup_handle = driver.current_window_handle
+    previous = set(driver.window_handles)
+    driver.find_element(By.LINK_TEXT, "Review disclosure").click()
+    wait.until(EC.new_window_is_opened(previous))
+    driver.switch_to.window((set(driver.window_handles) - previous).pop())
+    wait.until(EC.url_to_be(origin + "/src/pages/consent/index.html"))
+    wait.until(EC.visibility_of_element_located((By.ID, "accept")))
+    driver.close()
+    driver.switch_to.window(popup_handle)
 
-    open_page(driver, origin + "/src/pages/integrations/index.html", firefox)
+    open_page(driver, integrations_url, firefox)
     wait.until(EC.visibility_of_element_located((By.ID, "integrations-warning")))
     assert not driver.find_element(By.ID, "integrations-ui").is_displayed()
     assert not driver.find_element(By.ID, "consent-accept").is_enabled()

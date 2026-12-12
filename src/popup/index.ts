@@ -2,7 +2,7 @@ import { api, DefaultOptions, logstr } from '../constants.js';
 import { abbreviate, clearSafelist, commafy, exportSafelist } from '../utilities.js';
 import { QueueLength } from '../background/db.js';
 import { FixedIntervalSeconds, normalizeActionPacing } from '../models/pacing.js';
-import { LocalResetPendingKey } from '../models/startup_consent.js';
+import { hasStartupConsent, LocalResetPendingKey, StartupConsentDefaults } from '../models/startup_consent.js';
 import './style.css';
 
 function checkHandler(
@@ -181,9 +181,6 @@ function updateDisallowedWordsInUsernames(changeEvent: Event) {
 		.then(() => updateSavedStatus('blockstrings-status'));
 }
 
-// start this immediately so that it's ready when the document loads
-const popupPromise = api.storage.local.get({ popupActiveTab: 'general' });
-
 function updateSavedStatus(name: string, savedText = 'saved') {
 	// Update status to let user know options were saved.
 	document.getElementsByName(name).forEach(status => {
@@ -243,7 +240,24 @@ function configureActionPacing(value: Config['actionPacing']) {
 }
 
 // restore state from storage
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+	const startup = await api.storage.local.get({
+		...StartupConsentDefaults,
+		[LocalResetPendingKey]: false,
+		popupActiveTab: 'general',
+	}).catch(error => {
+		console.error(logstr, 'could not read startup consent', error);
+		return null;
+	});
+	if (!startup || !hasStartupConsent(startup) || startup[LocalResetPendingKey]) {
+		if (!startup) {
+			document.getElementById('consent-required-heading')!.textContent = 'Consent status unavailable';
+			document.getElementById('consent-required-message')!.textContent = 'BB-Plus could not check your consent status.';
+		}
+		document.getElementById('consent-required')!.hidden = false;
+		return;
+	}
+
 	const version = document.getElementById('version') as HTMLElement;
 	version.textContent = `v${api.runtime.getManifest().version}`;
 
@@ -325,12 +339,8 @@ document.addEventListener('DOMContentLoaded', () => {
 	registerTab('moderation');
 	registerTab('appearance');
 	registerTab('advanced', { scroll: true });
-	popupPromise
-		.then(items =>
-			// change old installation tabs to general tab on first startup
-			tabs.hasOwnProperty(items.popupActiveTab) ? items : { popupActiveTab: 'general' },
-		)
-		.then(items => selectTab(items.popupActiveTab));
+	selectTab(tabs.hasOwnProperty(startup.popupActiveTab) ? startup.popupActiveTab : 'general');
+	document.body.classList.add('settings-ready');
 
 	// checkboxes
 	const blockedUsersCount = document.getElementById('blocked-users-count') as HTMLElement;

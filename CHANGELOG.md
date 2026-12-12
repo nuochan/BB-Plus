@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.0.4 [2026.12.11]
+
+-   fix: show a consent warning and a link to the data collection disclosure in the toolbar popup
+
 # v1.0.3 [2026.12.11]
 
 -   fix: wait for a newly created release draft and use the BB-Plus release title
