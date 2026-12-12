@@ -209,6 +209,15 @@ try {
     input.dispatchEvent(new Event('input'));
   }, resetFixture);
   await lateImport.waitForFunction(() => typeof window.finishFixtureImport === 'function');
+  await page.locator('#button-advanced').click();
+  await page.locator('#advanced').waitFor({ state: 'visible' });
+  const maskedDisplay = await page.locator('#advanced').evaluate(tab => {
+    document.body.classList.remove('settings-ready');
+    const display = getComputedStyle(tab).display;
+    document.body.classList.add('settings-ready');
+    return display;
+  });
+  assert.equal(maskedDisplay, 'none', 'the consent mask overrides the active tab before reload');
   privacyPage.once('dialog', dialog => dialog.dismiss());
   await privacyPage.locator('#withdraw').click();
   assert.equal(await page.evaluate(async () => (await chrome.storage.local.get('resetFixture')).resetFixture), true,
@@ -216,6 +225,9 @@ try {
   privacyPage.once('dialog', dialog => dialog.accept());
   await privacyPage.locator('#withdraw').click();
   await privacyPage.getByText('Consent withdrawn. Local BB-Plus data cleared.').waitFor();
+  await page.getByRole('heading', { name: 'Consent required' }).waitFor();
+  await page.locator('#advanced').waitFor({ state: 'hidden' });
+  await page.locator('.blocked-users-count').waitFor({ state: 'hidden' });
   await lateImport.evaluate(() => window.finishFixtureImport());
   await lateImport.getByText('Import interrupted by the local data reset.').waitFor();
   await lateImport.close();
@@ -244,6 +256,18 @@ try {
     await reopenedPopup.goto(popupUrl);
     await reopenedPopup.getByRole('heading', { name: 'Consent required' }).waitFor();
     assert.equal(await reopenedPopup.locator('.tabs').isVisible(), false, 'settings require startup consent');
+    assert.equal(await reopenedPopup.locator('.blocked-users-count').isVisible(), false, 'Queue and History links require startup consent');
+    await reopenedPopup.evaluate(() => {
+      chrome.management.uninstallSelf = async options => {
+        window.uninstallOptions = options;
+        throw new Error('Uninstall cancelled in fixture');
+      };
+    });
+    const uninstall = reopenedPopup.getByRole('button', { name: 'Uninstall BB-Plus' });
+    await uninstall.click();
+    await reopenedPopup.getByText('BB-Plus is still installed.', { exact: true }).waitFor();
+    assert.equal(await uninstall.isEnabled(), true, 'cancelling uninstall restores the button');
+    assert.deepEqual(await reopenedPopup.evaluate(() => window.uninstallOptions), { showConfirmDialog: true });
     const [disclosure] = await Promise.all([
       reopenedPopup.waitForEvent('popup'),
       reopenedPopup.getByRole('link', { name: 'Review disclosure' }).click(),
@@ -258,7 +282,6 @@ try {
   await reopenedPopup.close();
   await xPage.locator('#injected-blue-block-xhr[data-active="true"]').waitFor({ state: 'attached' });
   assert.equal(await probeInterception(xPage), 1, 'the existing hook resumes after renewed acceptance');
-  await page.reload();
   await page.locator('#button-general').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#consent-required').isVisible(), false, 'acceptance restores settings');
   const leaseKey = 'QueueConsumerCriticalPoint';

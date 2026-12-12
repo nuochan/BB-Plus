@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.0.5 [2026.12.11]
+
+-   fix: lock the toolbar settings when consent changes and provide a confirmed uninstall option
+
 # v1.0.4 [2026.12.11]
 
 -   fix: show a consent warning and a link to the data collection disclosure in the toolbar popup

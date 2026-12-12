@@ -241,6 +241,15 @@ function configureActionPacing(value: Config['actionPacing']) {
 
 // restore state from storage
 document.addEventListener('DOMContentLoaded', async () => {
+	api.storage.local.onChanged.addListener(items => {
+		const consent = items.startupConsentVersion;
+		const reset = items[LocalResetPendingKey];
+		if (consent?.newValue !== consent?.oldValue || reset?.newValue !== reset?.oldValue) {
+			document.body.classList.remove('settings-ready');
+			window.location.reload();
+		}
+	});
+
 	const startup = await api.storage.local.get({
 		...StartupConsentDefaults,
 		[LocalResetPendingKey]: false,
@@ -254,6 +263,19 @@ document.addEventListener('DOMContentLoaded', async () => {
 			document.getElementById('consent-required-heading')!.textContent = 'Consent status unavailable';
 			document.getElementById('consent-required-message')!.textContent = 'BB-Plus could not check your consent status.';
 		}
+		const uninstall = document.querySelector<HTMLButtonElement>('#uninstall')!;
+		const status = document.getElementById('uninstall-status')!;
+		uninstall.addEventListener('click', async () => {
+			uninstall.disabled = true;
+			status.textContent = '';
+			try {
+				await api.management.uninstallSelf({ showConfirmDialog: true });
+			} catch {
+				status.textContent = 'BB-Plus is still installed.';
+			} finally {
+				uninstall.disabled = false;
+			}
+		});
 		document.getElementById('consent-required')!.hidden = false;
 		return;
 	}

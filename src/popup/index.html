@@ -10,13 +10,17 @@
 	</head>
 	<!-- ♀ -->
 	<body>
+		<h2 class="popup-title"><img src="/icon/icon-128.png" alt="" /> BB-Plus</h2>
 		<section id="consent-required" aria-labelledby="consent-required-heading" hidden>
 			<h2 id="consent-required-heading">Consent required</h2>
-			<p id="consent-required-message">BB-Plus is paused until you consent to how it handles data.</p>
-			<a class="button" href="/src/pages/consent/index.html" target="_blank" rel="noopener">Review disclosure</a>
+			<p id="consent-required-message">Review the data collection disclosure and give consent to use BB-Plus.</p>
+			<div class="consent-actions">
+				<a class="button" href="/src/pages/consent/index.html" target="_blank" rel="noopener">Review disclosure</a>
+				<button class="button" type="button" id="uninstall">Uninstall BB-Plus</button>
+			</div>
+			<p id="uninstall-status" role="status"></p>
 		</section>
 		<span id="version"></span>
-		<h2><img src="/icon/icon-128.png" alt="BB-Plus" style="height: 1.2em" /> BB-Plus</h2>
 		<p class="blocked-users-count">
 			handled
 			<a id="blocked-users-count" href="/src/pages/history/index.html" target="_blank"></a>
