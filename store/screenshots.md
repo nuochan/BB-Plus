@@ -1,8 +1,11 @@
 # Screenshots and promotional images
 
-No screenshots are committed because they must be captured from a signed-in X session
-and redacted. Capture them from a test account, then review every visible handle,
-avatar, and post before uploading.
+Synthetic-account marketplace and reviewer screenshots for `v1.0.0` are tracked under
+[`assets/screenshots/1.0.0/`](../assets/screenshots/1.0.0/README.md), alongside the
+framing helper `assets/screenshots/frame-screenshots.ps1` and `slides.example.json`.
+If any future capture is taken from a signed-in X session instead of synthetic rows,
+capture from a test account and review every visible handle, avatar, and post before
+committing or uploading.
 
 Use [`public/icon/icon-128.png`](../public/icon/icon-128.png) as the canonical
 marketplace icon. Do not reuse historical upstream artwork.

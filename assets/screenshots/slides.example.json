@@ -1,0 +1,61 @@
+{
+  "defaults": {
+    "width": 1280,
+    "height": 800,
+    "background": "#121318",
+    "borderColor": "#2d333a",
+    "padding": 44,
+    "gap": 28,
+    "maxScale": 1.0,
+    "cornerRadius": 0,
+    "flatBackground": false,
+    "outputDir": "framed"
+  },
+  "slides": [
+    {
+      "output": "01-popup-general-and-blue.png",
+      "title": "Safe defaults and verification exclusions",
+      "subtitle": "Mutes paid blue-check accounts by default while sparing followers, legacy, business, and government accounts",
+      "cornerRadius": 12,
+      "inputs": [
+        "rc/general_page.png",
+        "rc/twitter_blue_page.png"
+      ]
+    },
+    {
+      "output": "02-block-queue.png",
+      "title": "Transparent, paced action queue",
+      "subtitle": "Inspect pending positions, recorded match reasons, and remove or safelist accounts before action",
+      "inputs": [
+        "rc/block_queue.png"
+      ]
+    },
+    {
+      "output": "03-block-history.png",
+      "title": "Reversible history with 30-day retention",
+      "subtitle": "Distinguishes mutes, blocks, and unavailable accounts with built-in Clear History controls",
+      "inputs": [
+        "rc/block_history.png"
+      ]
+    },
+    {
+      "output": "04-mxga-import.png",
+      "title": "Optional Make X Great Again list import",
+      "subtitle": "Preview ranked candidates and exclusion counts before queueing, or import local snapshots",
+      "inputs": [
+        "rc/mxga_fetch.png"
+      ]
+    },
+    {
+      "output": "05-popup-advanced.png",
+      "title": "Randomized pacing, safelist tools, and opt-in integrations",
+      "subtitle": "All state stays in your browser with no developer server or analytics",
+      "cornerRadius": 12,
+      "inputs": [
+        "rc/moderation_page.png",
+        "rc/appearance_page.png",
+        "rc/advanced_page.png"
+      ]
+    }
+  ]
+}
