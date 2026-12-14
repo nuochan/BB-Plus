@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="icon" type="image/png" sizes="128x128" href="../icon.png" />
+		<link rel="stylesheet" href="../style.css" />
+		<link rel="canonical" href="https://bb-plus.nuochen.dev/zh-Hans/privacy" />
+		<link
+			rel="alternate"
+			hreflang="en"
+			href="https://bb-plus.nuochen.dev/privacy"
+		/>
+		<link
+			rel="alternate"
+			hreflang="zh-Hans"
+			href="https://bb-plus.nuochen.dev/zh-Hans/privacy"
+		/>
+		<link
+			rel="alternate"
+			hreflang="x-default"
+			href="https://bb-plus.nuochen.dev/privacy"
+		/>
+		<title>BB-Plus 隐私政策</title>
+	</head>
+	<body>
+		<!-- Synced counterparts: privacy.md, docs/privacy.html, docs/zh-Hans/privacy.html -->
+		<!-- privacy-source-sha256: 73dcaf96cc88b389caf2a18594e9ab7f2bd1bd7e17f775e880ab14f3a87db96f -->
+		<main class="policy">
+			<div class="policy-bar">
+				<a class="policy-home" href="./">
+					<img src="../icon.png" width="24" height="24" alt="" />
+					<span>BB-Plus</span>
+				</a>
+				<nav class="lang-nav" aria-label="语言">
+					<a href="../privacy.html" hreflang="en" lang="en">English</a>
+					<span class="sep" aria-hidden="true">/</span>
+					<span aria-current="page">简体中文</span>
+				</nav>
+			</div>
+
+			<h1>BB-Plus 隐私政策</h1>
+			<p class="muted">
+				最后更新：<time datetime="2026-12-09">2026 年 12 月 9 日</time>。
+			</p>
+			<p class="notice" data-governing-notice="en">
+				本页面为简体中文译文，仅供参考。如与英文版本存在任何差异，以仓库中的<a
+					href="https://github.com/nuochan/BB-Plus/blob/main/privacy.md"
+					>英文原版隐私政策（<code>privacy.md</code>）</a
+				>及<a href="../privacy.html">英文网页版</a>为准。
+			</p>
+
+			<p>
+				BB-Plus 是
+				<a href="https://github.com/kheina-com/Blue-Blocker">Blue Blocker</a>
+				的非官方开源分支，与 X Corp.、Twitter 或 Blue Blocker 维护者均无关联。
+			</p>
+			<p>本政策说明您在使用 BB-Plus 浏览器扩展时，扩展所处理的数据范围与方式。</p>
+
+			<h2>扩展处理的数据</h2>
+			<ul>
+				<li>
+					<strong>X 响应数据。</strong>扩展会读取页面本身已加载的 X API
+					响应，其中包含帖子、个人资料字段、关注关系标记以及认证标记。这些数据仅在您的浏览器本地处理，用于判断账号是否符合您的设置，不会发送给
+					BB-Plus 维护者。
+				</li>
+				<li>
+					<strong>您的 X 会话信息。</strong>BB-Plus 会在当前 X
+					标签页的内存中保留指定的授权请求头与 CSRF
+					请求头。在使用这些请求头前，扩展会核对可读的 X CSRF Cookie
+					与已捕获的令牌是否一致。当 BB-Plus
+					使用您的会话发送操作请求时，由浏览器向 X 提供会话 Cookie。
+				</li>
+				<li>
+					<strong>设置与本地状态。</strong>扩展设置及手动维护的白名单（Safelist）使用浏览器同步存储，可能会通过浏览器的同步服务复制到您的其他设备。队列（Queue）、屏蔽历史（History，包括已记录的操作类型）、工具栏累计计数以及导入的
+					Make X Great Again 账号 ID 保存在扩展的本地存储与 IndexedDB
+					中。当您导入 MXGA 黑名单时，BB-Plus
+					会在将账号加入队列前，先检查白名单以及本地历史记录中近期的不可用结果。
+				</li>
+			</ul>
+
+			<h2>网络请求</h2>
+			<ul>
+				<li>
+					<strong>X。</strong>隐藏（静音）与屏蔽请求使用您现有的会话，直接发送至与
+					X 网页客户端相同的接口。BB-Plus 不为这些操作运行任何代理或服务器。
+				</li>
+				<li>
+					<strong>旧版认证名单。</strong>在您接受启动披露说明后，若启用了<strong
+						>跳过旧版认证用户（Skip legacy verified users）</strong
+					>，扩展可从 GitHub Gist 下载一份固定版本的公开 CSV
+					名单。该请求不包含任何 X 账号数据。
+				</li>
+				<li>
+					<strong>Make X Great Again。</strong>当您在 MXGA
+					导入页面点击拉取按钮时，扩展会向 <code>x.zuoluo.tv</code>
+					请求公开名单。该请求不包含任何账号数据；通过本地文件导入则不会发起任何网络请求。
+				</li>
+				<li>
+					<strong>可选第三方扩展集成。</strong>您主动启用发送权限的浏览器扩展可接收
+					X 数字账号 ID 与用户名（handle）；BB-Plus
+					也可接收您主动启用接收权限的其他扩展所提交的隐藏或屏蔽请求。您可随时撤回集成同意。接收方扩展对其已收到信息的处理受其自身隐私政策约束。
+				</li>
+			</ul>
+			<p>
+				当您下载名单时，GitHub 与 MXGA 可能会收到您的 IP
+				地址及浏览器用户代理（User-Agent）等标准连接信息；当您访问托管隐私政策页面时，Cloudflare
+				会收到此类标准连接信息。
+			</p>
+			<p>
+				BB-Plus 不包含统计分析、广告、遥测或开发者运营的服务器，也不会出售数据。
+			</p>
+
+			<h2>存储与删除</h2>
+			<p>
+				历史记录（History）条目会在 30
+				天后过期，并在定时清理期间，或于您打开、导出历史记录及预览 MXGA
+				黑名单时自动移除。您也可选择<strong
+					>清空历史（Clear History）</strong
+				>提前删除。清除本地记录不会撤销已在 X
+				上执行的隐藏或屏蔽操作。使用<strong>清空队列（Clear Queue）</strong
+				>可从此浏览器中移除待处理队列中的账号；已发出的请求仍可能完成，其结果可能会记录在历史中，或在结果不明确时保留于队列中供您复核。白名单（Safelist）与
+				MXGA 页面各自提供相应的移除控件。导出的文件将保存在您指定的本地位置。
+			</p>
+			<p>
+				卸载扩展会移除该浏览器配置文件中的本地扩展数据。卸载前，请使用扩展内的白名单控件以及浏览器的同步设置管理跨设备同步的数据。
+			</p>
+
+			<h2>您的选择</h2>
+			<p>
+				启动披露说明阐述了执行您所选规则与操作所需的数据处理。通过<strong
+					>常规 → 隐私（General → Privacy）</strong
+				>撤回同意并确认后，扩展将暂停 X 页面处理与队列派发，并清除本地 BB-Plus
+				记录，包括队列、屏蔽历史、已导入的 MXGA ID、缓存的旧版认证名单以及本地集成设置。使用<strong
+					>高级 → 白名单 → 清空（Advanced → Safelist → Clear）</strong
+				>可清除单独经由浏览器同步的手动白名单；经浏览器同步的常规设置会予以保留。已发起的请求仍可能在
+				X 上完成。隐私／无痕窗口默认排除在外。第三方扩展集成共享在集成（Integrations）页面另设有独立的选择加入开关。
+			</p>
+
+			<h2>第三方</h2>
+			<ul>
+				<li>X Corp. 依据其自身服务条款处理上述隐藏与屏蔽请求。</li>
+				<li>
+					Make X Great Again 项目依据 AGPL-3.0 协议发布名单格式与数据。BB-Plus
+					不内置其代码或数据；您导入的快照仍受 MXGA 条款约束。
+				</li>
+				<li>旧版认证名单由其原作者发布于 GitHub。</li>
+			</ul>
+
+			<h2>政策变更</h2>
+			<p>
+				当前版本保存在仓库的
+				<a href="https://github.com/nuochan/BB-Plus/blob/main/privacy.md"
+					><code>privacy.md</code></a
+				>
+				中，并同步发布于<a href="../privacy.html">英文隐私政策页面</a>与本页面。重大变更均记录于仓库提交历史。
+			</p>
+
+			<h2>隐私请求与权利</h2>
+			<p>
+				如有隐私问题或请求，请发送邮件至
+				<a href="mailto:gdpr@nuochen.dev">gdpr@nuochen.dev</a
+				>，且仅提供说明请求所需的最少信息。在适用法律范围内，您可申请访问、更正、删除、限制处理或携带数据，反对相关处理，或向数据保护监管机构投诉。项目维护者无法查看仅保存在您浏览器本地的记录，请使用上述本地控件管理这些数据。
+			</p>
+		</main>
+	</body>
+</html>
