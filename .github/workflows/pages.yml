@@ -1,24 +1,53 @@
-name: Deploy privacy page
+name: Deploy website
 
 on:
   push:
     branches: [main]
     paths:
       - "docs/**"
+      - "privacy.md"
+      - "ci/check-docs.py"
+      - "ci/test_check_docs.py"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "privacy.md"
+      - "ci/check-docs.py"
+      - "ci/test_check_docs.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
+  check-docs:
+    concurrency:
+      group: check-docs-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Run docs check unit tests
+        run: python3 -m unittest -v ci/test_check_docs.py
+      - name: Verify website docs
+        run: python3 ci/check-docs.py
+
   deploy:
+    needs: check-docs
+    if: github.event_name != 'pull_request'
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
