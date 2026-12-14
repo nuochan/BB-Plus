@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.1.0 [2026.12.14]
+
+-   feat: add Simplified Chinese (`zh-Hans`) localization across all extension pages, toasts, and manifest descriptions, with an in-popup Auto / English / 简体中文 language switcher
+
 # v1.0.3 [2026.12.11]
 
 -   fix: wait for a newly created release draft and use the BB-Plus release title

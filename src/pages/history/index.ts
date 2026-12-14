@@ -3,14 +3,24 @@ import {
 	api,
 	logstr,
 	HistoryStateBlocked,
-	ReasonMap,
-	ReasonExternal,
 	HistoryStateUnblocked,
 	HistoryStateGone,
 	MatchHistoryCountAction,
 	SuccessStatus,
 } from '../../constants';
 import { ClearHistory, WholeHistory } from '../../background/db';
+import {
+	applyDocumentI18n,
+	DefaultLanguage,
+	formatHistorySummaryReason,
+	formatHistoryTimestamp,
+	formatReason,
+	loadLocale,
+	resolveActiveLocale,
+	t,
+	watchLocale,
+} from '../../i18n/index';
+import type { SupportedLocale } from '../../i18n/index';
 import '../style.css';
 import './style.css';
 
@@ -20,38 +30,49 @@ const queueDiv = document.getElementById('block-history')!;
 const detailedCounts = document.getElementById('detailed-counts')!;
 const resetCounter = document.getElementById('reset-counter')!;
 let historyCleared = false;
+let currentLocale: SupportedLocale = resolveActiveLocale(DefaultLanguage);
+let loadedUsers: BlockedUser[] | null = null;
 
 function countsAsHandled(item: BlockedUser): boolean {
 	return item.state === HistoryStateBlocked || item.state === HistoryStateUnblocked;
 }
 
-clearButton.addEventListener('click', async () => {
-	if (!confirm('Clear the records BB-Plus keeps in this browser? Actions already applied on X stay in place.')) return;
-	clearButton.disabled = true;
-	try {
-		await ClearHistory();
-		historyCleared = true;
-		queueDiv.textContent = 'Your block history is empty.';
-		detailedCounts.textContent = '';
-		resetCounter.style.display = 'none';
-		document.getElementsByName('blocked-users-count').forEach(node => { node.textContent = '0'; });
-		status.textContent = 'History cleared.';
-	} catch {
-		status.textContent = 'BB-Plus could not clear History. Please try again.';
-	} finally {
-		clearButton.disabled = false;
+function stateLabel(item: BlockedUser, locale: SupportedLocale): string {
+	switch (item.state) {
+		case HistoryStateBlocked:
+			return t(
+				locale,
+				item.action === 'mute'
+					? 'history.state.muted'
+					: item.action === 'block'
+						? 'history.state.blocked'
+						: 'history.state.handled',
+			);
+		case HistoryStateUnblocked:
+			return t(
+				locale,
+				item.action === 'mute'
+					? 'history.state.unmuted'
+					: item.action === 'block'
+						? 'history.state.unblocked'
+						: 'history.state.reversed',
+			);
+		case HistoryStateGone:
+			return t(locale, 'history.state.gone');
+		default:
+			return t(locale, 'history.state.unreadable');
 	}
-});
+}
 
-WholeHistory()
-	.then(users => {
-		clearButton.disabled = false;
+function renderHistory(users: BlockedUser[]) {
+	loadedUsers = users;
+	queueDiv.replaceChildren();
+	const blockedCount = users.filter(countsAsHandled).length;
 
-		queueDiv.innerText = '';
-		const blockedCount = users.filter(countsAsHandled).length;
-
-		const reasons: { [r: number]: number } = {};
-		users.sort((left, right) => new Date(right.time).getTime() - new Date(left.time).getTime()).forEach(item => {
+	const reasons: { [r: number]: number } = {};
+	[...users]
+		.sort((left, right) => new Date(right.time).getTime() - new Date(left.time).getTime())
+		.forEach(item => {
 			if (!reasons.hasOwnProperty(item.reason)) {
 				reasons[item.reason] = 0;
 			}
@@ -61,111 +82,130 @@ WholeHistory()
 			div.appendChild(p);
 
 			const p2 = document.createElement('p');
-			const reason = item?.external_reason ?? ReasonMap[item.reason];
-			p2.innerText = 'reason: ' + reason;
+			const reason = formatReason(currentLocale, item.reason, item.external_reason);
+			p2.textContent = t(currentLocale, 'history.item.reason', { reason });
 			div.appendChild(p2);
 
 			const p3 = document.createElement('p');
-			let state: string;
-			switch (item.state) {
-				case HistoryStateBlocked:
-					state = item.action === 'mute' ? 'muted' : item.action === 'block' ? 'blocked' : 'handled';
-					reasons[item.reason]++;
-					break;
-
-				case HistoryStateUnblocked:
-					state = item.action === 'mute' ? 'unmuted' : item.action === 'block' ? 'unblocked' : 'action reversed';
-					reasons[item.reason]++;
-					break;
-
-				case HistoryStateGone:
-					state = 'user no longer exists';
-					break;
-
-				default:
-					state = 'unreadable state';
+			const state = stateLabel(item, currentLocale);
+			if (item.state === HistoryStateBlocked || item.state === HistoryStateUnblocked) {
+				reasons[item.reason]++;
 			}
-			p3.innerText = 'current state: ' + state;
+			p3.textContent = t(currentLocale, 'history.item.currentState', { state });
 			div.appendChild(p3);
 
 			const p4 = document.createElement('p');
 			const time = new Date(item.time);
-			const datetime =
-				time
-					.toLocaleDateString('en', {
-						year: 'numeric',
-						month: 'short',
-						day: 'numeric',
-					})
-					.replace(`, ${new Date().getFullYear()}`, '') +
-				', ' +
-				time.toLocaleTimeString().toLowerCase();
-			p4.innerText = state + ' on ' + datetime;
+			const datetime = formatHistoryTimestamp(time, currentLocale);
+			p4.textContent = t(currentLocale, 'history.item.stateOnDate', { state, datetime });
 			div.appendChild(p4);
 
 			queueDiv.appendChild(div);
 		});
 
-		document
-			.getElementsByName('blocked-users-count')
-			.forEach(e => (e.innerText = commafy(blockedCount)));
+	document
+		.getElementsByName('blocked-users-count')
+		.forEach(e => (e.textContent = commafy(blockedCount)));
 
-		void api.storage.local.get({ BlockCounter: 0 })
-			.then(items => items.BlockCounter as number)
-			.then(count => {
-				if (historyCleared || blockedCount === count) {
-					return;
-				}
+	if (users.length === 0) {
+		queueDiv.textContent = t(
+			currentLocale,
+			historyCleared ? 'history.clearedEmpty' : 'history.empty',
+		);
+		detailedCounts.textContent = '';
+		return;
+	}
 
-				const blockCounterCurrentValue = document.getElementById(
-					'block-counter-current-value',
-				) as HTMLElement;
-				blockCounterCurrentValue.innerText = commafy(count);
+	detailedCounts.textContent =
+		'(' +
+		Object.entries(reasons)
+			.map(item => formatHistorySummaryReason(currentLocale, parseInt(item[0], 10)) + ': ' + commafy(item[1]))
+			.join(', ') +
+		')';
+}
 
-				const matchHistoryCount = document.querySelector<HTMLButtonElement>('#match-history-count')!;
-				matchHistoryCount.addEventListener('click', async () => {
-					matchHistoryCount.disabled = true;
-					status.textContent = '';
-					try {
-						if (historyCleared) return;
-						const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
-							action: MatchHistoryCountAction,
-							data: { history: blockedCount, toolbar: count },
-						});
-						if (response?.status !== SuccessStatus) throw new Error('Could not match the toolbar count');
-						if (!response.result) {
-							status.textContent = 'The counts changed. Refresh History before matching the toolbar count.';
+function applyHistoryLocale(locale: SupportedLocale) {
+	currentLocale = locale;
+	applyDocumentI18n(document, locale);
+	document.title = t(locale, 'pageTitle.history');
+	if (loadedUsers !== null) {
+		renderHistory(loadedUsers);
+	}
+}
+
+clearButton.addEventListener('click', async () => {
+	if (!confirm(t(currentLocale, 'history.clearConfirm'))) return;
+	clearButton.disabled = true;
+	try {
+		await ClearHistory();
+		historyCleared = true;
+		loadedUsers = [];
+		queueDiv.textContent = t(currentLocale, 'history.clearedEmpty');
+		detailedCounts.textContent = '';
+		resetCounter.style.display = 'none';
+		document.getElementsByName('blocked-users-count').forEach(node => { node.textContent = '0'; });
+		status.textContent = t(currentLocale, 'history.status.cleared');
+	} catch {
+		status.textContent = t(currentLocale, 'history.status.clearFailed');
+	} finally {
+		clearButton.disabled = false;
+	}
+});
+
+applyHistoryLocale(currentLocale);
+watchLocale(applyHistoryLocale);
+
+void loadLocale()
+	.then(({ locale }) => applyHistoryLocale(locale))
+	.catch(() => undefined)
+	.finally(() => {
+		WholeHistory()
+			.then(users => {
+				clearButton.disabled = false;
+				renderHistory(users);
+				const blockedCount = users.filter(countsAsHandled).length;
+
+				void api.storage.local.get({ BlockCounter: 0 })
+					.then(items => items.BlockCounter as number)
+					.then(count => {
+						if (historyCleared || blockedCount === count) {
 							return;
 						}
-						console.log(logstr, 'reset block counter to', blockedCount);
-						resetCounter.style.display = '';
-					} catch {
-						status.textContent = 'BB-Plus could not match the toolbar count. Please try again.';
-					} finally {
-						matchHistoryCount.disabled = false;
-					}
-				});
 
-				resetCounter.style.display = 'block';
-			})
-			.catch(error => console.error(logstr, 'could not read the toolbar count', error));
+						const blockCounterCurrentValue = document.getElementById(
+							'block-counter-current-value',
+						) as HTMLElement;
+						blockCounterCurrentValue.textContent = commafy(count);
 
-		if (users.length === 0) {
-			queueDiv.textContent = 'your block history is empty';
-			return;
-		}
+						const matchHistoryCount = document.querySelector<HTMLButtonElement>('#match-history-count')!;
+						matchHistoryCount.addEventListener('click', async () => {
+							matchHistoryCount.disabled = true;
+							status.textContent = '';
+							try {
+								if (historyCleared) return;
+								const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
+									action: MatchHistoryCountAction,
+									data: { history: blockedCount, toolbar: count },
+								});
+								if (response?.status !== SuccessStatus) throw new Error('Could not match the toolbar count');
+								if (!response.result) {
+									status.textContent = t(currentLocale, 'history.status.countsChanged');
+									return;
+								}
+								console.log(logstr, 'reset block counter to', blockedCount);
+								resetCounter.style.display = '';
+							} catch {
+								status.textContent = t(currentLocale, 'history.status.matchFailed');
+							} finally {
+								matchHistoryCount.disabled = false;
+							}
+						});
 
-		const reasonMap = {
-			[ReasonExternal]: 'external extension',
-			...ReasonMap,
-		};
-		detailedCounts.innerText =
-			'(' +
-			Object.entries(reasons)
-				.map(item => reasonMap[parseInt(item[0])] + ': ' + commafy(item[1]))
-				.join(', ') +
-			')';
-	}).catch(() => {
-		clearButton.disabled = false;
-		queueDiv.textContent = 'BB-Plus could not load History.';
+						resetCounter.style.display = 'block';
+					})
+					.catch(error => console.error(logstr, 'could not read the toolbar count', error));
+			}).catch(() => {
+				clearButton.disabled = false;
+				queueDiv.textContent = t(currentLocale, 'history.status.loadFailed');
+			});
 	});

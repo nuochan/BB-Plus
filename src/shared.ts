@@ -55,6 +55,8 @@ import {
 } from './utilities';
 
 import { integrationAccount, isCurrentIntegrationConsent } from './models/integration_consent';
+import { buildTemplateParts, en, resolveActiveLocale, t } from './i18n/index';
+import type { MessageKey } from './i18n/index';
 
 // TODO: tbh this file shouldn't even exist anymore and should be
 // split between content/startup.ts and utilities.ts
@@ -158,7 +160,7 @@ async function unblockUser(
 		.catch(async () => {
 			UnblockCache.delete(user_id);
 			const config = await api.storage.sync.get(DefaultOptions) as Config;
-			MakeToast('Could not save this account to the safelist.', config, { warn: true });
+			MakeToast(t(resolveActiveLocale(config.language), 'toast.safelistSaveFailed'), config, { warn: true });
 		}).catch(error => console.error(logstr, 'could not show the safelist error', error));
 
 	const match = window.location.href.match(twitterWindowRegex);
@@ -190,7 +192,7 @@ async function unblockUser(
 				if (!hasStartupConsent(items)) return;
 				const reqHeaders = getActionHeaders();
 				if (!reqHeaders) {
-					MakeToast('Reload X and try again so BB-Plus can use the current session.', config, { warn: true });
+					MakeToast(t(resolveActiveLocale(config.language), 'toast.reloadSession'), config, { warn: true });
 					return;
 				}
 				const body = `user_id=${user_id}`;
@@ -212,13 +214,14 @@ async function unblockUser(
 				};
 				fetch(url, options)
 					.then(async response => {
+						const locale = resolveActiveLocale(config.language);
 						if (response.status === 401 || response.status === 403) {
 							clearActionHeaders();
 							// user has been logged out, we need to stop queue and re-add
 							MakeToast(
-								`could not un${mute ? 'mute' : 'block'} @${
-									user.screen_name
-								}, you may have been logged out.`,
+								t(locale, mute ? 'toast.undoLoggedOutMute' : 'toast.undoLoggedOutBlock', {
+									screenName: user.screen_name,
+								}),
 								config,
 							);
 							console.log(
@@ -231,9 +234,9 @@ async function unblockUser(
 							// notice the wording here is different than the blocked 404. the difference is that if the user
 							// is unbanned, they will still be blocked and we want the user to know about that
 							MakeToast(
-								`could not un${mute ? 'mute' : 'block'} @${
-									user.screen_name
-								}, user has been suspended or no longer exists.`,
+								t(locale, mute ? 'toast.undoGoneMute' : 'toast.undoGoneBlock', {
+									screenName: user.screen_name,
+								}),
 								config,
 							);
 							console.log(
@@ -244,9 +247,9 @@ async function unblockUser(
 							);
 						} else if (response.status >= 300) {
 							MakeToast(
-								`could not un${mute ? 'mute' : 'block'} @${
-									user.screen_name
-								}, twitter gave an unfamiliar response code.`,
+								t(locale, mute ? 'toast.undoHttpErrorMute' : 'toast.undoHttpErrorBlock', {
+									screenName: user.screen_name,
+								}),
 								config,
 							);
 							console.error(
@@ -260,7 +263,7 @@ async function unblockUser(
 						} else {
 							const result: unknown = await response.json().catch(() => null);
 							if (confirmedActionAccount(result) !== user_id) {
-								MakeToast('X did not confirm Undo. Check the account on X.', config, { warn: true });
+								MakeToast(t(locale, 'toast.undoNotConfirmed'), config, { warn: true });
 								return;
 							}
 							RemoveUserBlockHistory(user_id, action).catch(e => console.error(logstr, e));
@@ -269,9 +272,9 @@ async function unblockUser(
 								`un${mute ? 'mut' : 'block'}ed ${FormatLegacyName(user)}`,
 							);
 							MakeToast(
-								`un${mute ? 'mut' : 'block'}ed @${
-									user.screen_name
-								}, they won't be ${mute ? 'mut' : 'block'}ed again.`,
+								t(locale, mute ? 'toast.undoSuccessMute' : 'toast.undoSuccessBlock', {
+									screenName: user.screen_name,
+								}),
 								config,
 							);
 						}
@@ -294,9 +297,10 @@ async function unblockUser(
 }
 
 function showCompletedAction({ user, user_id }: BlockUser, config: Config) {
+	const locale = resolveActiveLocale(config.language);
 	const name = user.name.length > 25 ? user.name.substring(0, 23).trim() + '...' : user.name;
 	const undo = document.createElement('button');
-	undo.innerText = 'undo';
+	undo.textContent = t(locale, 'toast.undo');
 	undo.onclick = () => {
 		unblockUser(user, user_id, config.mute).catch(() => console.error(logstr, 'unblock failed'));
 		undo.remove();
@@ -305,7 +309,13 @@ function showCompletedAction({ user, user_id }: BlockUser, config: Config) {
 	account.href = '/' + encodeURIComponent(user.screen_name);
 	account.textContent = '@' + user.screen_name;
 	const span = document.createElement('span');
-	span.append(`${config.mute ? 'mut' : 'block'}ed ${name} (`, account, ')');
+	span.append(
+		...buildTemplateParts(
+			t(locale, config.mute ? 'toast.mutedUser' : 'toast.blockedUser'),
+			{ name },
+			{ account },
+		),
+	);
 	MakeToast('', config, { elements: [span, undo] });
 }
 
@@ -341,10 +351,15 @@ api.storage.local.onChanged.addListener(items => {
 
 	api.storage.sync.get(DefaultOptions).then(options => {
 		const config = options as Config;
+		const locale = resolveActiveLocale(config.language);
 		switch (e.type) {
 			case MessageEvent:
 				if (config.showBlockPopups) {
-					MakeToast(e.message, config, e.options);
+					const localizedMessage =
+						typeof e.messageKey === 'string' && e.messageKey in en
+							? t(locale, e.messageKey as MessageKey, e.messageParams)
+							: e.message;
+					MakeToast(localizedMessage, config, e.options);
 				}
 				break;
 
@@ -352,9 +367,7 @@ api.storage.local.onChanged.addListener(items => {
 				clearActionHeaders();
 				if (config.showBlockPopups) {
 					MakeToast(
-						`You have been logged out, and ${
-							config.mute ? 'mut' : 'block'
-						}ing has been paused.`,
+						t(locale, config.mute ? 'toast.loggedOutMutingPaused' : 'toast.loggedOutBlockingPaused'),
 						config,
 						{
 							warn: true,
@@ -368,19 +381,20 @@ api.storage.local.onChanged.addListener(items => {
 				if (e.message) {
 					console.error(logstr, e.message, e);
 				}
+				if (typeof e.messageKey === 'string' && e.messageKey in en) {
+					MakeToast(t(locale, e.messageKey as MessageKey, e.messageParams), config, { error: true });
+					break;
+				}
 				const p = document.createElement('p');
-				p.appendChild(
-					document.createTextNode(
-						'an error occurred! check the console and create an issue on ',
+				const github = document.createElement('a');
+				github.href = 'https://github.com/nuochan/BB-Plus/issues';
+				github.textContent = 'GitHub';
+				p.append(
+					...buildTemplateParts(
+						t(locale, 'toast.errorReport'),
+						{},
+						{ github },
 					),
-				);
-				p.appendChild(
-					((): HTMLAnchorElement => {
-						const a = document.createElement('a');
-						a.href = 'https://github.com/nuochan/BB-Plus/issues';
-						a.innerText = 'GitHub';
-						return a;
-					})(),
 				);
 				MakeToast('', config, { error: true, elements: [p] });
 				break;

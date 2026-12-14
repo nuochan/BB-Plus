@@ -1,4 +1,5 @@
 import { resolveExtensionApi } from './api';
+import { DefaultLanguage } from './i18n/core';
 import { DefaultActionPacing } from './models/pacing';
 
 export const logstr: string = '[BB-Plus]';
@@ -32,6 +33,7 @@ export const DefaultOptions: Config = {
 	blockForUse: false,
 	blockForGrok: false,
 	silentMode: false,
+	language: DefaultLanguage,
 };
 export const [HistoryStateBlocked, HistoryStateUnblocked, HistoryStateGone] = [0, 1, 2];
 export const ReasonExternal: number = -1;
