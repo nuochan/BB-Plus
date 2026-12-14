@@ -252,8 +252,12 @@ try {
   await readyTab.evaluate(() => fetch('/i/api/graphql/fixture/HomeTimeline', {
     headers: { authorization: 'Bearer fixture', 'x-csrf-token': 'fixture_csrf' },
   }));
-  await page.waitForFunction(async key => Boolean((await chrome.storage.local.get(key))[key]), leaseKey);
-  const firstLease = await page.evaluate(async key => (await chrome.storage.local.get(key))[key], leaseKey);
+  let firstLease = null;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    firstLease = await page.evaluate(async key => (await chrome.storage.local.get(key))[key] ?? null, leaseKey);
+    if (firstLease?.refId) break;
+    await page.waitForTimeout(100);
+  }
   assert.ok(firstLease?.refId, 'an authenticated X tab must acquire the consumer lease');
   // A second authenticated X tab must respect the existing consumer lease.
   const secondTab = await context.newPage();
