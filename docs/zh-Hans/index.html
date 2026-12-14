@@ -5,12 +5,12 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta
 			name="description"
-			content="BB-Plus 是一款持续维护的开源浏览器扩展，用于在 X 上隐藏（静音）或屏蔽付费蓝标账号。纯本地运行、操作可撤销、安全限速，基于 MPL-2.0 免费开源。"
+			content="BB-Plus 是一款持续维护的开源浏览器扩展，用于在 X 上自动隐藏（静音）或屏蔽付费蓝标账号。纯本地运行、安全限速，基于 MPL-2.0 免费开源。"
 		/>
-		<meta property="og:title" content="BB-Plus" />
+		<meta property="og:title" content="BB-Plus — 夺回您的时间线。" />
 		<meta
 			property="og:description"
-			content="在 X 上隐藏（静音）或屏蔽付费蓝标账号。纯本地运行、操作可撤销、安全限速且开源。"
+			content="自动隐藏（静音）或屏蔽 X 上的付费蓝标账号。纯本地运行、开源且保护账号速率限制。"
 		/>
 		<meta property="og:type" content="website" />
 		<meta property="og:url" content="https://bb-plus.nuochen.dev/zh-Hans/" />
@@ -29,24 +29,37 @@
 			hreflang="x-default"
 			href="https://bb-plus.nuochen.dev/"
 		/>
-		<title>BB-Plus — 在 X 上隐藏或屏蔽付费蓝标账号</title>
+		<title>BB-Plus — 夺回您的时间线</title>
 	</head>
 	<body>
 		<!-- Synced counterparts: docs/index.html, docs/zh-Hans/index.html -->
 		<header class="topbar">
 			<div class="wrap topbar-inner">
 				<a class="brand" href="./">
-					<img src="../icon.png" width="28" height="28" alt="" />
+					<img src="../icon.png" width="26" height="26" alt="" />
 					<span>BB-Plus</span>
 				</a>
 				<div class="topbar-navs">
 					<nav class="topnav" aria-label="主导航">
-						<a href="#features">工作原理</a>
+						<a href="#how-it-works">工作原理</a>
 						<a href="#privacy">权限与隐私</a>
-						<a href="#mxga">MXGA 名单</a>
 						<a href="#faq">常见问题</a>
-						<a href="./privacy.html">隐私政策</a>
-						<a href="https://github.com/nuochan/BB-Plus">GitHub</a>
+						<a href="https://github.com/nuochan/BB-Plus">
+							<svg
+								class="topnav-icon"
+								viewBox="0 0 16 16"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.4"
+								aria-hidden="true"
+							>
+								<path
+									d="M8 1.6l1.95 3.95 4.35.63-3.15 3.07.74 4.34L8 11.54l-3.89 2.05.74-4.34L1.7 6.18l4.35-.63L8 1.6z"
+									stroke-linejoin="round"
+								/>
+							</svg>
+							<span>GitHub</span>
+						</a>
 					</nav>
 					<nav class="lang-nav" aria-label="语言">
 						<a href="../" hreflang="en" lang="en">English</a>
@@ -57,236 +70,371 @@
 			</div>
 		</header>
 
-		<main class="wrap">
-			<div class="hero" id="install">
-				<div class="hero-head">
-					<img
-						class="hero-icon"
-						src="../icon.png"
-						width="76"
-						height="76"
-						alt="BB-Plus 图标"
-					/>
-					<div>
-						<h1>BB-Plus</h1>
-						<p class="lead">
-							在 X 上隐藏（静音）或屏蔽付费蓝标账号。纯本地运行、操作可撤销、安全限速且开源。
+		<main>
+			<div class="hero-band" id="install">
+				<div class="wrap hero-inner">
+					<p class="eyebrow">100% 本地运行 &middot; 开源免费 &middot; 限速安全保护</p>
+					<h1>夺回您的时间线。</h1>
+					<p class="hero-lead">
+						BB-Plus 自动隐藏（静音）或屏蔽 X 上的付费蓝标账号，让您的信息流回归真实、纯本地运行，远离算法噪音。
+					</p>
+
+					<div class="cta-row" aria-label="浏览器商店下载">
+						<a
+							class="cta-btn cta-primary"
+							data-browser="chrome"
+							href="https://chromewebstore.google.com/detail/bb-plus/ifjmkfhiinealfiffokjfepkglejgdej"
+						>
+							<svg class="cta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+								<circle cx="12" cy="12" r="9.2" />
+								<circle cx="12" cy="12" r="3.4" />
+								<path d="M12 8.6h8.2M8.9 13.7L4.7 6.6M15.1 13.7l-4.2 7.2" />
+							</svg>
+							<span>添加到 Chrome<span class="cta-free"> &mdash; 免费</span></span>
+						</a>
+
+						<a
+							class="cta-btn"
+							data-browser="edge"
+							href="https://microsoftedge.microsoft.com/addons/detail/bb-plus/jagmgmheddjbgdkeaganpehmohbihemd"
+						>
+							<svg class="cta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+								<path d="M20.2 14.3A8.5 8.5 0 1 1 12 3.5c4.5 0 8.1 3.2 8.5 7.4H11a3 3 0 1 0 3 3h6.2z" stroke-linejoin="round" />
+							</svg>
+							<span>添加到 Edge<span class="cta-free"> &mdash; 免费</span></span>
+						</a>
+
+						<a
+							class="cta-btn"
+							data-browser="firefox"
+							href="https://addons.mozilla.org/firefox/addon/bb-plus/"
+						>
+							<svg class="cta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+								<path d="M12 3.2a8.8 8.8 0 1 0 8.8 8.8c0-3.3-1.8-6.2-4.5-7.7.4 1.6-.2 3.4-1.7 4.2-.8-1.9-2.4-2.8-4.2-2.7 1.3 1.1 1.6 2.8.8 4.2a3.3 3.3 0 1 0 4.6 3.5" stroke-linecap="round" stroke-linejoin="round" />
+							</svg>
+							<span>添加到 Firefox<span class="cta-free"> &mdash; 免费</span></span>
+						</a>
+					</div>
+
+					<p class="hero-meta-link">
+						<a href="https://github.com/nuochan/BB-Plus">在 GitHub 查看源代码（MPL-2.0）</a>
+						<span class="hero-meta-sep" aria-hidden="true">&middot;</span>
+						<a href="https://github.com/nuochan/BB-Plus/releases">版本发布（v1.0.1 已上线）</a>
+					</p>
+
+					<p class="browser-banner" id="browser-note" role="status"></p>
+
+					<ul class="trust-list" aria-label="核心承诺">
+						<li><span class="trust-check" aria-hidden="true">&#10003;</span> 无外部服务器</li>
+						<li><span class="trust-check" aria-hidden="true">&#10003;</span> 安全随机限速</li>
+						<li><span class="trust-check" aria-hidden="true">&#10003;</span> 自动跳过已关注账号</li>
+					</ul>
+
+					<div class="preview-stage" role="img" aria-label="BB-Plus 在浏览器中运行于 X 主页的界面预览：以安全随机限速自动隐藏付费蓝标账号">
+						<div class="browser-window" aria-hidden="true">
+							<div class="browser-chrome">
+								<div class="browser-tabbar">
+									<div class="window-dots">
+										<span class="dot-red"></span>
+										<span class="dot-yellow"></span>
+										<span class="dot-green"></span>
+									</div>
+									<div class="browser-tab">
+										<span class="browser-tab-x">X</span>
+										<span>X / 主页 &mdash; BB-Plus 运行中</span>
+									</div>
+									<span class="browser-tab-plus">+</span>
+								</div>
+							</div>
+
+							<div class="browser-toolbar">
+								<div class="browser-nav-btns">
+									<span>&larr;</span>
+									<span>&rarr;</span>
+									<span>&#8635;</span>
+								</div>
+								<div class="browser-url">x.com/home</div>
+								<div class="browser-ext-pill">
+									<img src="../icon.png" width="15" height="15" alt="" />
+								</div>
+							</div>
+
+							<div class="browser-viewport">
+								<div class="x-sidebar">
+									<span class="x-logo">X</span>
+									<svg class="x-nav-dot active" viewBox="0 0 24 24" fill="currentColor">
+										<path d="M12 3l8 7v10h-5.5v-6h-5v6H4V10l8-7z" />
+									</svg>
+									<svg class="x-nav-dot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<circle cx="11" cy="11" r="6.5" />
+										<path d="M20 20l-4.2-4.2" stroke-linecap="round" />
+									</svg>
+									<svg class="x-nav-dot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<path d="M6 15.5V10a6 6 0 1 1 12 0v5.5l2 2H4l2-2z" stroke-linejoin="round" />
+									</svg>
+									<svg class="x-nav-dot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+										<path d="M4.5 7l7.5 5.5L19.5 7" />
+									</svg>
+								</div>
+
+								<div class="x-feed">
+									<div class="x-feed-title">主页</div>
+									<div class="x-post">
+										<span class="x-avatar"></span>
+										<div class="x-lines">
+											<span class="x-line short"></span>
+											<span class="x-line wide"></span>
+											<span class="x-line med"></span>
+											<div class="x-actions">
+												<span></span><span></span><span></span>
+											</div>
+										</div>
+									</div>
+									<div class="x-post">
+										<span class="x-avatar"></span>
+										<div class="x-lines">
+											<span class="x-line short"></span>
+											<span class="x-line wide"></span>
+											<div class="x-actions">
+												<span></span><span></span><span></span>
+											</div>
+										</div>
+									</div>
+									<div class="x-post">
+										<span class="x-avatar"></span>
+										<div class="x-lines">
+											<span class="x-line short"></span>
+											<span class="x-line med"></span>
+										</div>
+									</div>
+								</div>
+
+								<div class="preview-popup">
+									<div class="popup-head">
+										<span class="popup-brand">
+											<img src="../icon.png" width="16" height="16" alt="" />
+											<span>BB-Plus</span>
+											<span class="popup-ver">v1.0.1</span>
+										</span>
+										<span class="popup-status">
+											<span class="popup-status-dot"></span>
+											<span>运行中</span>
+										</span>
+									</div>
+
+									<div class="popup-row">
+										<span class="popup-label">操作：</span>
+										<span class="popup-opt">
+											<span class="popup-box checked">&#10003;</span>
+											<span>静音（推荐）</span>
+										</span>
+										<span class="popup-opt">
+											<span class="popup-box"></span>
+											<span>屏蔽</span>
+										</span>
+									</div>
+									<p class="popup-stat">今日已静音 142 个账号 &middot; 队列中 0 个</p>
+
+									<hr class="popup-divider" />
+
+									<p class="popup-subhead">安全限速（45&ndash;240 秒随机延迟）</p>
+									<div class="popup-checks">
+										<span><span class="trust-check">&#10003;</span> 已跳过关注账号</span>
+										<span><span class="trust-check">&#10003;</span> 已跳过旧版认证</span>
+									</div>
+
+									<hr class="popup-divider" />
+
+									<div class="popup-row">
+										<span class="popup-label">快捷选项：</span>
+										<span class="popup-opt">
+											<span class="popup-box checked">&#10003;</span>
+											<span>隐藏推广帖</span>
+										</span>
+									</div>
+								</div>
+
+								<div class="preview-toast">
+									<span class="trust-check">&#10003;</span>
+									<span>已过滤 14 个付费蓝标账号</span>
+								</div>
+							</div>
+						</div>
+
+						<p class="preview-caption">
+							在浏览器后台静默运行。所有历史记录与队列数据均 100% 保存在本地。
 						</p>
 					</div>
 				</div>
-
-				<ul class="pills" aria-label="核心特性">
-					<li>纯本地运行 &middot; 无开发者服务器</li>
-					<li>默认静音 &middot; 可撤销操作</li>
-					<li>无统计分析或追踪</li>
-					<li>MPL-2.0 开源协议</li>
-				</ul>
-
-				<div class="install-grid" aria-label="浏览器商店下载">
-					<a
-						class="store-card"
-						data-browser="chrome"
-						href="https://chromewebstore.google.com/detail/bb-plus/ifjmkfhiinealfiffokjfepkglejgdej"
-					>
-						<div>
-							<div class="store-top">
-								<span class="store-name">Google Chrome</span>
-								<span class="badge badge-live">v1.0.1 已上线</span>
-							</div>
-							<span class="badge badge-detected">当前浏览器</span>
-							<p class="store-sub">
-								适用于桌面版 Chrome 及 Chromium 内核浏览器的 Chrome 应用商店页面。
-							</p>
-						</div>
-						<span class="store-cta">前往 Chrome 应用商店安装 &rarr;</span>
-					</a>
-
-					<a
-						class="store-card"
-						data-browser="edge"
-						href="https://microsoftedge.microsoft.com/addons/detail/bb-plus/jagmgmheddjbgdkeaganpehmohbihemd"
-					>
-						<div>
-							<div class="store-top">
-								<span class="store-name">Microsoft Edge</span>
-								<span class="badge badge-live">v1.0.1 已上线</span>
-							</div>
-							<span class="badge badge-detected">当前浏览器</span>
-							<p class="store-sub">
-								适用于桌面版 Edge 的 Microsoft Edge 加载项商店页面。
-							</p>
-						</div>
-						<span class="store-cta">前往 Edge 加载项商店安装 &rarr;</span>
-					</a>
-
-					<a
-						class="store-card"
-						data-browser="firefox"
-						href="https://addons.mozilla.org/firefox/addon/bb-plus/"
-					>
-						<div>
-							<div class="store-top">
-								<span class="store-name">Mozilla Firefox</span>
-								<span class="badge badge-live">v1.0.1 已上线</span>
-							</div>
-							<span class="badge badge-detected">当前浏览器</span>
-							<p class="store-sub">
-								适用于桌面版 Firefox 的 Firefox 附加组件商店（AMO）页面。
-							</p>
-						</div>
-						<span class="store-cta">前往 Firefox 附加组件商店安装 &rarr;</span>
-					</a>
-				</div>
-
-				<p class="browser-banner" id="browser-note" role="status"></p>
-
-				<p class="platform-note">
-					<strong>仅支持桌面版 Chrome、Microsoft Edge 和 Firefox。</strong>
-					macOS 版 Safari 支持已推迟至三浏览器版本发布之后；不支持移动端浏览器。经校验的发布归档也可在
-					<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>
-					获取。说明：扩展程序自身界面与 GitHub 仓库文档当前为英文。
-				</p>
 			</div>
 
-			<section id="features">
-				<h2>默认安全设计</h2>
-				<p class="section-intro">
-					BB-Plus 是已停止维护的 Blue Blocker 项目的持续维护分支，针对 X 当前的网页客户端与 API 进行了适配，并引入了更安全的默认策略与自动化测试。
-				</p>
-				<div class="grid-2">
-					<div class="card">
-						<h3>默认静音，按需屏蔽</h3>
-						<p>
-							默认启用隐藏（静音）而非直接屏蔽，使操作更易于撤销，且不会改变双方的可见性状态。如需改为屏蔽，在弹出菜单中切换开关即可。
-						</p>
-					</div>
-					<div class="card">
-						<h3>避免误伤重要账号</h3>
-						<p>
-							默认跳过您关注的账号、关注您的账号、旧版认证账号（2023 年 4 月 4 日快照）、政府与企业关联账号，以及关注者数量高于可配置阈值（默认 500）的账号。
-						</p>
-					</div>
-					<div class="card">
-						<h3>限速执行，保护账号会话</h3>
-						<p>
-							命中的账号会进入本地队列，默认按随机延迟处理（也可选 45 至 240 秒固定间隔），并配合批次休眠、单会话 300 次上限、跨标签页互斥锁以及自动触发的速率限制冷却机制。
-						</p>
-					</div>
-					<div class="card">
-						<h3>透明的本地记录与撤销</h3>
-						<p>
-							可在队列（Queue）页面复核待处理账号，在屏蔽历史（Block History）页面查看或清空操作记录（条目会在 30 天后自动过期），通过白名单（Safelist）保护特定账号，或逐条撤销操作。
-						</p>
+			<section class="highlights" id="how-it-works" aria-label="核心特性">
+				<div class="wrap">
+					<div class="grid-3">
+						<div class="highlight-card">
+							<h2>100% 本地与隐私保护</h2>
+							<p>
+								无外部服务器、无遥测且零追踪。每一项判断、日志记录与队列条目均完全保留在您的浏览器本地。
+							</p>
+						</div>
+
+						<div class="highlight-card">
+							<h2>速率限制安全保护</h2>
+							<p>
+								内置 45&ndash;240 秒随机延迟、批次休眠、单会话 300 次上限以及自动 429 冷却机制，帮助保护账号免受 X 速率限制。
+							</p>
+						</div>
+
+						<div class="highlight-card">
+							<h2>智能白名单跳过</h2>
+							<p>
+								自动跳过您关注的账号、关注您的账号、旧版认证账号（2023 年 4 月 4 日快照）、政府与企业关联账号，以及关注者高于可配置阈值（默认 500）的账号。
+							</p>
+						</div>
 					</div>
 				</div>
 			</section>
 
-			<section id="privacy">
-				<h2>权限说明与纯本地隐私保护</h2>
-				<p class="section-intro">
-					与 X 交互的浏览器扩展在安装时申请的站点权限可能显得较宽泛。以下准确列出 BB-Plus 访问的内容以及绝不会离开您浏览器的数据。
-				</p>
-				<ul class="list-clean">
-					<li>
-						<strong>仅访问 <code>x.com</code> 与 <code>twitter.com</code>：</strong>
-						BB-Plus 仅读取 X 页面本身已加载的时间线、个人资料与关注关系响应，以识别付费蓝标账号，并使用您当前已登录的会话直接向 X 官方网页接口发送静音或屏蔽请求。扩展绝不读取其他网站，也绝不索要您的密码。
-					</li>
-					<li>
-						<strong>无开发者服务器或追踪：</strong>
-						所有规则、队列条目与屏蔽历史均保留在您的浏览器本地。BB-Plus 不包含统计分析、广告、遥测或任何由开发者运营的后端服务，且默认排除隐私浏览与无痕窗口（<code>incognito: not_allowed</code>）。
-					</li>
-					<li>
-						<strong>浏览器存储与定时清理：</strong>
-						<code>storage</code> 与 <code>unlimitedStorage</code> 权限用于保存您的偏好设置、手动白名单、本地队列、屏蔽历史及导入的名单 ID；<code>alarms</code> 权限用于每日定时清理超过 30 天的历史记录条目。
-					</li>
-					<li>
-						<strong>首次运行披露与一键撤回同意：</strong>
-						在您接受安装时展示的本地隐私披露说明前，扩展不会将任何账号加入队列。您可随时打开
-						<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>
-						暂停 X 页面处理并清除本地队列、历史记录及导入的 MXGA ID，同时保留经浏览器同步的常规设置与手动白名单。
-					</li>
-				</ul>
-				<div class="callout">
-					<p>
-						完整的数据流说明、可选网络请求以及隐私联系方式载于
-						<a href="./privacy.html">BB-Plus 隐私政策</a>。
+			<section class="detail-section" id="privacy">
+				<div class="wrap-narrow">
+					<h2>权限说明与纯本地隐私保护</h2>
+					<p class="section-intro">
+						与 X 交互的浏览器扩展在安装时申请的站点权限可能显得较宽泛。以下准确列出 BB-Plus 访问的内容以及绝不会离开您浏览器的数据。
 					</p>
+					<div class="grid-2">
+						<div class="card">
+							<h3>仅访问 <code>x.com</code> 与 <code>twitter.com</code></h3>
+							<p>
+								仅读取 X 页面本身已加载的时间线、个人资料与关注关系响应以识别付费蓝标账号，并使用您当前已登录的会话直接向 X 官方网页接口发送静音或屏蔽请求。绝不读取其他网站，也绝不索要您的密码。
+							</p>
+						</div>
+						<div class="card">
+							<h3>无开发者服务器或追踪</h3>
+							<p>
+								所有规则、队列条目与屏蔽历史均保留在浏览器本地，零统计分析、零广告、零遥测。默认排除隐私浏览与无痕窗口（<code>incognito: not_allowed</code>）。
+							</p>
+						</div>
+						<div class="card">
+							<h3>浏览器存储与定时清理</h3>
+							<p>
+								<code>storage</code> 与 <code>unlimitedStorage</code> 保存您的偏好设置、手动白名单、本地队列、屏蔽历史及导入的名单 ID；<code>alarms</code> 每日定时清理超过 30 天的屏蔽历史条目。
+							</p>
+						</div>
+						<div class="card">
+							<h3>首次运行披露与一键撤回同意</h3>
+							<p>
+								在您接受安装时展示的本地隐私披露说明前，扩展不会将任何账号加入队列。随时可打开
+								<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>
+								暂停 X 处理并清除本地队列、历史记录及导入的 MXGA ID，同时保留已同步的设置与手动白名单。
+							</p>
+						</div>
+					</div>
+					<div class="callout">
+						<p>
+							完整的数据流说明、可选网络请求以及隐私联系方式载于
+							<a href="./privacy.html">BB-Plus 隐私政策</a>。
+						</p>
+					</div>
 				</div>
 			</section>
 
-			<section id="mxga">
-				<h2>可选社区名单与扩展规则</h2>
-				<p class="section-intro">
-					所有可选功能均保持关闭或静默状态，直至您主动触发或启用。
-				</p>
-				<ul class="list-clean">
-					<li>
-						<strong>Make X Great Again（MXGA）导入与导出：</strong>
-						支持离线导入本地 MXGA v1 快照文件（不发起任何网络请求），也可在 MXGA 页面点击拉取按钮从 <code>x.zuoluo.tv</code> 获取公开黑名单或白名单（不发送任何 X 账号数据）。符合条件的黑名单条目会在预览排除计数后追加至队列；白名单条目作为本地白名单生效。您还可导出 <code>mxga-backup</code> 文件供 MXGA 备份导入器使用。
-					</li>
-					<li>
-						<strong>清晰的开源许可边界：</strong>
-						BB-Plus 采用 MPL-2.0 协议开源，不内置任何 MXGA 代码或数据。您导入的快照仍受 MXGA 的 AGPL-3.0 条款约束，名单收录争议归属 MXGA 项目处理。
-					</li>
-					<li>
-						<strong>可选过滤规则与第三方集成：</strong>
-						提供针对推广帖、禁用词或用户名、蓝标专属功能、提及 <code>@grok</code> 的账号以及静默模式（Silent mode，隐藏弹窗提示）的可选开关。可选第三方扩展集成默认关闭，需确认带版本号的阻断提示后方可启用，且随时可撤回授权。
-					</li>
-				</ul>
+			<section class="detail-section" id="mxga">
+				<div class="wrap-narrow">
+					<h2>可选社区名单与扩展规则</h2>
+					<p class="section-intro">
+						所有可选功能均保持关闭或静默状态，直至您主动触发或启用。
+					</p>
+					<div class="grid-2">
+						<div class="card">
+							<h3>Make X Great Again（MXGA）导入与导出</h3>
+							<p>
+								支持离线导入本地 MXGA v1 快照文件，或按需从 <code>x.zuoluo.tv</code> 获取公开名单（不发送任何 X 账号数据）。黑名单条目会先预览排除计数再加入队列；白名单条目作为本地白名单生效。随时可导出 <code>mxga-backup</code> 文件。
+							</p>
+						</div>
+						<div class="card">
+							<h3>清晰的 MPL-2.0 / AGPL-3.0 许可边界</h3>
+							<p>
+								BB-Plus 采用 MPL-2.0 协议开源，不内置任何 MXGA 代码或数据。您导入的快照仍受 MXGA 的 AGPL-3.0 条款约束，名单收录争议归属 MXGA 项目处理。
+							</p>
+						</div>
+						<div class="card">
+							<h3>可选过滤控制项</h3>
+							<p>
+								提供针对推广帖、禁用词或用户名、蓝标专属功能、提及 <code>@grok</code> 的账号以及静默模式（Silent mode，隐藏通知弹窗）的可选开关。
+							</p>
+						</div>
+						<div class="card">
+							<h3>透明历史记录、撤销与第三方集成</h3>
+							<p>
+								可在 Queue 页面复核待处理账号，通过通知弹窗或 Block History 逐条撤销操作，或标记 <strong>Never block</strong> 保护账号。可选第三方扩展集成默认关闭，需确认带版本号的阻断提示后方可启用。
+							</p>
+						</div>
+					</div>
+				</div>
 			</section>
 
-			<section id="faq">
-				<h2>常见问题</h2>
-				<div class="faq-list">
-					<details>
-						<summary>为什么 BB-Plus 默认隐藏（静音）账号而不是直接屏蔽？</summary>
-						<p>
-							静音可以将付费蓝标账号移出您的时间线，同时更便于撤销，也不会改变双方的可见性状态。如果您偏好彻底屏蔽，可在弹出菜单的 General 标签页取消勾选
-							<strong>mute users instead of blocking them</strong>。
-						</p>
-					</details>
+			<section class="detail-section" id="faq">
+				<div class="wrap-narrow">
+					<h2>常见问题</h2>
+					<div class="faq-list">
+						<details>
+							<summary>为什么 BB-Plus 默认隐藏（静音）账号而不是直接屏蔽？</summary>
+							<p>
+								静音可以将付费蓝标账号移出您的时间线，同时更便于撤销，也不会改变双方的可见性状态。如果您偏好彻底屏蔽，可在弹出菜单的 General 标签页取消勾选
+								<strong>mute users instead of blocking them</strong>。
+							</p>
+						</details>
 
-					<details>
-						<summary>为什么扩展要在两次操作之间等待，而不是立即处理全部账号？</summary>
-						<p>
-							短时间内突发发送大量静音或屏蔽请求可能触发 X 的速率限制或账号锁定。BB-Plus 默认采用随机延迟间隔（也可切换为 45 至 240 秒固定间隔），并结合批次休眠、单会话 300 次操作上限，以及收到 HTTP 429 响应时的自动冷却机制。
-						</p>
-					</details>
+						<details>
+							<summary>为什么扩展要在两次操作之间等待，而不是立即处理全部账号？</summary>
+							<p>
+								短时间内突发发送大量静音或屏蔽请求可能触发 X 的速率限制或账号锁定。BB-Plus 默认采用随机延迟间隔（也可切换为 45 至 240 秒固定间隔），并结合批次休眠、单会话 300 次操作上限、跨标签页互斥锁以及收到 HTTP 429 响应时的自动冷却机制。
+							</p>
+						</details>
 
-					<details>
-						<summary>如何撤销操作、保护特定账号或撤回隐私同意？</summary>
-						<p>
-							您可点击通知弹窗或 Block History 页面上的 <strong>Undo</strong> 按钮撤销操作，或在队列（Queue）条目上选择 <strong>Never block</strong> 将该账号加入白名单。如需暂停 X 页面处理并清除本地队列、历史记录与导入的 MXGA 数据，请打开
-							<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>。
-						</p>
-					</details>
+						<details>
+							<summary>如何撤销操作、保护特定账号或撤回隐私同意？</summary>
+							<p>
+								您可点击通知弹窗或 Block History 页面上的 <strong>Undo</strong> 按钮撤销操作，或在队列（Queue）条目上选择 <strong>Never block</strong> 将该账号加入白名单。如需暂停 X 页面处理并清除本地队列、历史记录与导入的 MXGA 数据，请打开
+								<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>。
+							</p>
+						</details>
 
-					<details>
-						<summary>为什么 BB-Plus 是 Blue Blocker 的分支？</summary>
-						<p>
-							上游 Blue Blocker 已于 2025 年 6 月停止更新，且不再接受 Pull Request。随后的浏览器与 X API 变更导致其后台服务脚本与时间线解析失效。BB-Plus 通过容错解析器、安全限速、隐私控制以及自动化 CI 检查恢复了兼容性，并从 0.1.0 起采用独立版本号序列。
-						</p>
-					</details>
+						<details>
+							<summary>为什么 BB-Plus 是 Blue Blocker 的分支？</summary>
+							<p>
+								上游 Blue Blocker 已于 2025 年 6 月停止更新，且不再接受 Pull Request。随后的浏览器与 X API 变更导致其后台服务脚本与时间线解析失效。BB-Plus 通过容错解析器、安全限速、隐私控制以及自动化 CI 检查恢复了兼容性，并从 0.1.0 起采用独立版本号序列。
+							</p>
+						</details>
 
-					<details>
-						<summary>BB-Plus 是否支持 Safari 或移动端浏览器？</summary>
-						<p>
-							暂不支持。BB-Plus 当前面向桌面版 Chrome、Microsoft Edge 与 Firefox。Safari 打包与 macOS 运行时验证已推迟至三浏览器版本发布之后。
-						</p>
-					</details>
+						<details>
+							<summary>BB-Plus 是否支持 Safari 或移动端浏览器？</summary>
+							<p>
+								暂不支持。BB-Plus 当前面向桌面版 Chrome、Microsoft Edge 与 Firefox。Safari 打包与 macOS 运行时验证已推迟至三浏览器版本发布之后，暂不支持移动端浏览器。
+							</p>
+						</details>
 
-					<details>
-						<summary>某个账号在不符合我规则的情况下被处理了，该如何反馈问题？</summary>
-						<p>
-							若账号在违背您已配置规则的情况下被静音或屏蔽，这属于程序缺陷而非申诉流程。请通过
-							<a href="https://github.com/nuochan/BB-Plus/issues">GitHub Issues</a>
-							提交报告，或发送邮件至
-							<a href="mailto:bb-plus@nuochen.dev">bb-plus@nuochen.dev</a>。安全漏洞请通过
-							<a href="https://github.com/nuochan/BB-Plus/security/advisories/new"
-								>GitHub 私密漏洞报告渠道</a
-							>私下提交。
-						</p>
-					</details>
+						<details>
+							<summary>某个账号在不符合我规则的情况下被处理了，该如何反馈问题？</summary>
+							<p>
+								若账号在违背您已配置规则的情况下被静音或屏蔽，这属于程序缺陷而非申诉流程。请通过
+								<a href="https://github.com/nuochan/BB-Plus/issues">GitHub Issues</a>
+								提交报告，或发送邮件至
+								<a href="mailto:bb-plus@nuochen.dev">bb-plus@nuochen.dev</a>。安全漏洞请通过
+								<a href="https://github.com/nuochan/BB-Plus/security/advisories/new"
+									>GitHub 私密漏洞报告渠道</a
+								>私下提交。
+							</p>
+						</details>
+					</div>
+
+					<p class="platform-note">
+						<strong>仅支持桌面版 Chrome、Microsoft Edge 和 Firefox。</strong>
+						经校验的发布归档也可在
+						<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>
+						获取。说明：扩展程序自身界面与 GitHub 仓库文档当前为英文。
+					</p>
 				</div>
 			</section>
 		</main>
@@ -301,7 +449,7 @@
 					<a href="mailto:bb-plus@nuochen.dev">bb-plus@nuochen.dev</a>
 				</div>
 				<p>
-					BB-Plus 是 Blue Blocker 的持续维护非官方开源分支，采用 MPL-2.0 协议许可，与 X Corp. 或 Blue Blocker 维护者均无关联。
+					BB-Plus 基于 MPL-2.0 协议开源，是 Blue Blocker 的持续维护非官方分支，与 X Corp. 或 Blue Blocker 维护者均无关联。
 				</p>
 			</div>
 		</footer>
@@ -332,8 +480,13 @@
 					return;
 				}
 				if (detected) {
-					var card = document.querySelector('[data-browser="' + detected + '"]');
-					if (card) card.classList.add("recommended");
+					var buttons = document.querySelectorAll(".cta-btn[data-browser]");
+					for (var i = 0; i < buttons.length; i++) {
+						buttons[i].classList.toggle(
+							"cta-primary",
+							buttons[i].getAttribute("data-browser") === detected
+						);
+					}
 				}
 			})();
 		</script>
