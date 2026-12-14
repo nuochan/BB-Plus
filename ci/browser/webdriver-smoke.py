@@ -94,6 +94,45 @@ def async_call(driver, source, *args):
     return result.get("value")
 
 
+def reset_cooldown(driver):
+    return async_call(driver, """
+        return await new Promise((resolve, reject) => {
+            const open = indexedDB.open('blue-blocker-db');
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+                const db = open.result;
+                const tx = db.transaction('block_queue', 'readwrite');
+                const store = tx.objectStore('block_queue');
+                const req = store.get(['bb-plus', 'delivery']);
+                req.onsuccess = () => {
+                    const control = req.result || { user_id: ['bb-plus', 'delivery'] };
+                    control.notBefore = 0;
+                    store.put(control);
+                };
+                tx.oncomplete = () => { db.close(); resolve(true); };
+                tx.onabort = () => { db.close(); reject(tx.error); };
+            };
+        });
+    """)
+
+
+def db_counts(driver):
+    return async_call(driver, """
+        return await new Promise((resolve, reject) => {
+            const open = indexedDB.open('blue-blocker-db');
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+                const db = open.result;
+                const tx = db.transaction(['block_queue', 'blocked_users'], 'readonly');
+                const queue = tx.objectStore('block_queue').index('queue').count();
+                const history = tx.objectStore('blocked_users').count();
+                tx.oncomplete = () => { db.close(); resolve([queue.result, history.result]); };
+                tx.onabort = () => { db.close(); reject(tx.error); };
+            };
+        });
+    """)
+
+
 def smoke(driver, origin, manifest, extension_id, firefox=False):
     wait = WebDriverWait(driver, 30)
     assert manifest["incognito"] == "not_allowed", "the package must disable private-window access"
@@ -107,10 +146,21 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     """) is True
 
     # Verify the installed background worker/page and its IndexedDB messaging
-    # path with a synthetic account. No X pages are open, so nothing is sent to X.
+    # path with synthetic accounts. No X pages are open, so nothing is sent to X.
     claim = "return await api.runtime.sendMessage({action: 'claim_user_from_queue'});"
     empty = {"status": "SUCCESS", "result": {"status": "empty"}}
     assert async_call(driver, claim)["status"] == "ERROR", "claim requires startup consent"
+
+    # Seed legacy BlockQueue (one numeric ID + one malformed row) before consent to verify
+    # safe migration on first database access after acceptance.
+    async_call(driver, """
+        await api.storage.local.set({
+            BlockQueue: [
+                { user_id: 900001, user: { name: 'Legacy numeric', screen_name: 'legacy_numeric' }, reason: 1 },
+                { user_id: null, user: { name: 'Malformed legacy', screen_name: 'malformed_legacy' }, reason: 1 },
+            ],
+        });
+    """)
 
     popup_handle = driver.current_window_handle
     if not firefox:
@@ -120,31 +170,192 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     wait.until(EC.element_to_be_clickable((By.ID, "accept"))).click()
     driver.switch_to.window(popup_handle)
     wait.until(lambda d: async_call(d, "return (await api.storage.local.get('startupConsentVersion')).startupConsentVersion;") == 1)
-    assert async_call(driver, claim) == empty
-    fixture = {
-        "user_id": "999999999999999999",
-        "user": {"name": "CI fixture", "screen_name": "ci_fixture"},
-        "reason": 0,
-    }
-    response = async_call(driver, "return await api.runtime.sendMessage({action: 'add_user_to_queue', data: args[0]});", fixture)
-    assert response["status"] == "SUCCESS", response
-    response = async_call(driver, claim)
-    assert response["status"] == "SUCCESS", response
-    result = response["result"]
-    assert result["status"] == "claimed" and result["user"] == fixture, response
+
+    migrated = async_call(driver, claim)
+    assert migrated["status"] == "SUCCESS", migrated
+    assert migrated["result"]["status"] == "claimed" and migrated["result"]["user"]["user_id"] == "900001", migrated
+    remaining_legacy = async_call(driver, "return (await api.storage.local.get('BlockQueue')).BlockQueue;")
+    assert isinstance(remaining_legacy, list) and len(remaining_legacy) == 1 and remaining_legacy[0]["user_id"] is None, remaining_legacy
     finished = async_call(driver, """
         return await api.runtime.sendMessage({
             action: 'finish_queued_action',
             data: {token: args[0], outcome: {kind: 'discard'}},
         });
-    """, result["token"])
+    """, migrated["result"]["token"])
     assert finished == {"status": "SUCCESS", "result": True}, finished
+    async_call(driver, "await api.storage.local.set({ BlockQueue: null });")
     assert async_call(driver, claim) == empty
 
+    # Protection check: manual and MXGA safelists persist, MXGA removes queued rows,
+    # and queue import excludes both safelists.
+    manual_user = {"user_id": "900003", "user": {"name": "Manual safe", "screen_name": "manual_safe"}, "reason": 1}
+    mxga_user = {"user_id": "900002", "user": {"name": "MXGA safe", "screen_name": "mxga_safe"}, "reason": 1}
+    safelist_check = async_call(driver, """
+        const added = await api.runtime.sendMessage({ action: 'add_user_to_queue', data: args[0] });
+        if (added.status !== 'SUCCESS') throw new Error('Could not enqueue MXGA safelist fixture');
+        const manual = await api.runtime.sendMessage({
+            action: 'change_safelist',
+            data: { kind: 'manual-add', entries: [['900003', 'manual_safe']] },
+        });
+        const mxga = await api.runtime.sendMessage({
+            action: 'change_safelist',
+            data: { kind: 'mxga-add', ids: ['900002'] },
+        });
+        const unblocked = (await api.storage.sync.get('unblocked')).unblocked;
+        return { manual, mxga, unblocked };
+    """, mxga_user)
+    assert safelist_check["manual"]["status"] == "SUCCESS", safelist_check
+    assert safelist_check["unblocked"].get("900003") == "manual_safe", safelist_check
+    assert safelist_check["mxga"]["status"] == "SUCCESS" and safelist_check["mxga"]["result"]["queueUpdate"] == "complete", safelist_check
+    assert async_call(driver, claim) == empty, "MXGA safelisted row must be removed from the queue"
+
+    if not firefox:
+        driver.switch_to.new_window("tab")
+    open_page(driver, origin + "/src/pages/queue/index.html", firefox)
+    import_check = async_call(driver, """
+        return await api.runtime.sendMessage({ action: 'import_queue', data: { users: args[0] } });
+    """, [manual_user, mxga_user])
+    assert import_check["status"] == "SUCCESS", import_check
+    assert import_check["result"]["added"] == 0 and import_check["result"]["safelisted"] == 2, import_check
+    driver.switch_to.window(popup_handle)
+
+    # Concurrent delivery (single reservation) + ambiguous hold -> Queue UI review & retry.
+    held_fixture = {
+        "user_id": "900004",
+        "user": {"name": "Held fixture", "screen_name": "held_fixture"},
+        "reason": 1,
+    }
+    response = async_call(driver, "return await api.runtime.sendMessage({action: 'add_user_to_queue', data: args[0]});", held_fixture)
+    assert response["status"] == "SUCCESS", response
+    competing = async_call(driver, """
+        return await Promise.all([
+            api.runtime.sendMessage({ action: 'claim_user_from_queue' }),
+            api.runtime.sendMessage({ action: 'claim_user_from_queue' }),
+        ]);
+    """)
+    assert sorted(item["result"]["status"] for item in competing) == ["claimed", "waiting"], competing
+    claimed_row = next(item["result"] for item in competing if item["result"]["status"] == "claimed")
+    assert claimed_row["user"] == held_fixture, claimed_row
+    began = async_call(driver, "return await api.runtime.sendMessage({action: 'begin_queued_action', data: {token: args[0]}});", claimed_row["token"])
+    assert began["status"] == "SUCCESS" and isinstance(began["result"], (int, float)), began
+    held_done = async_call(driver, """
+        return await api.runtime.sendMessage({
+            action: 'finish_queued_action',
+            data: { token: args[0], outcome: { kind: 'hold' } },
+        });
+    """, claimed_row["token"])
+    assert held_done == {"status": "SUCCESS", "result": True}, held_done
+    reset_cooldown(driver)
+    assert async_call(driver, claim) == empty, "held actions must not be auto-dispatched"
+
+    if not firefox:
+        driver.switch_to.new_window("tab")
+    open_page(driver, origin + "/src/pages/queue/index.html", firefox)
+    wait.until(lambda d: "Outcome unknown." in d.find_element(By.ID, "block-queue").text)
+    if not firefox:
+        driver.execute_script("window.confirm = () => { window.retryConfirmed = true; return true; };")
+    retry_btn = wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, "button.queue-retry")))
+    retry_btn.click()
+    if firefox:
+        wait.until(EC.alert_is_present()).accept()
+    else:
+        assert driver.execute_script("return window.retryConfirmed"), "retrying a held row must request confirmation"
+    wait.until(lambda d: "Outcome unknown." not in d.find_element(By.ID, "block-queue").text)
+    driver.switch_to.window(popup_handle)
+    reclaimed = async_call(driver, claim)
+    assert reclaimed["status"] == "SUCCESS" and reclaimed["result"]["status"] == "claimed" and reclaimed["result"]["user"]["user_id"] == "900004", reclaimed
+    discarded = async_call(driver, """
+        return await api.runtime.sendMessage({
+            action: 'finish_queued_action',
+            data: { token: args[0], outcome: { kind: 'discard' } },
+        });
+    """, reclaimed["result"]["token"])
+    assert discarded == {"status": "SUCCESS", "result": True}, discarded
+
+    # Atomic confirmed mute & block delivery, History display, wrong-action Undo rejection, and matching Undo.
+    for user_id, handle, action in [("900011", "mute_wd", "mute"), ("900012", "block_wd", "block")]:
+        reset_cooldown(driver)
+        delivery = async_call(driver, """
+            const [userId, handle, action] = args;
+            const user = { user_id: userId, user: { name: action + ' wd', screen_name: handle }, reason: 1 };
+            const send = (a, d) => api.runtime.sendMessage({ action: a, data: d });
+            await send('add_user_to_queue', user);
+            const c = await send('claim_user_from_queue');
+            if (c.result?.user?.user_id !== userId) throw new Error('Could not claim ' + userId);
+            const b = await send('begin_queued_action', { token: c.result.token });
+            if (!Number.isFinite(b.result)) throw new Error('Could not begin ' + userId);
+            const payload = { token: c.result.token, userId, outcome: { kind: 'record', state: 0, action } };
+            return [await send('finish_queued_action', payload), await send('finish_queued_action', payload)];
+        """, user_id, handle, action)
+        assert delivery == [{"status": "SUCCESS", "result": True}, {"status": "SUCCESS", "result": False}], delivery
+
+    if not firefox:
+        driver.switch_to.new_window("tab")
+    open_page(driver, origin + "/src/pages/history/index.html", firefox)
+    wait.until(lambda d: "current state: muted" in d.find_element(By.ID, "block-history").text
+               and "current state: blocked" in d.find_element(By.ID, "block-history").text)
+    wrong_undo = async_call(driver, "return await api.runtime.sendMessage({action: 'remove_user_from_history', data: {user_id: '900011', action: 'block'}});")
+    assert wrong_undo["status"] == "SUCCESS", wrong_undo
+    driver.refresh()
+    wait.until(lambda d: "current state: muted" in d.find_element(By.ID, "block-history").text)
+    undo_results = async_call(driver, """
+        return await Promise.all([
+            api.runtime.sendMessage({ action: 'remove_user_from_history', data: { user_id: '900011', action: 'mute' } }),
+            api.runtime.sendMessage({ action: 'remove_user_from_history', data: { user_id: '900012', action: 'block' } }),
+        ]);
+    """)
+    assert all(r["status"] == "SUCCESS" for r in undo_results), undo_results
+    driver.refresh()
+    wait.until(lambda d: "current state: unmuted" in d.find_element(By.ID, "block-history").text
+               and "current state: unblocked" in d.find_element(By.ID, "block-history").text)
+    driver.switch_to.window(popup_handle)
+
+    # Shared 429 cooldown + consent withdrawal Cancel vs Confirm + local reset +
+    # synced safelist and anonymous cooldown survival across reconsent.
+    reset_cooldown(driver)
+    cooldown_info = async_call(driver, """
+        const user = { user_id: '900013', user: { name: 'Cooldown wd', screen_name: 'cooldown_wd' }, reason: 1 };
+        const send = (a, d) => api.runtime.sendMessage({ action: a, data: d });
+        await send('add_user_to_queue', user);
+        const c = await send('claim_user_from_queue');
+        if (c.result?.user?.user_id !== '900013') throw new Error('Could not claim cooldown fixture');
+        const b = await send('begin_queued_action', { token: c.result.token });
+        if (!Number.isFinite(b.result)) throw new Error('Could not begin cooldown fixture');
+        const retryAt = Date.now() + 120_000;
+        const done = await send('finish_queued_action', {
+            token: c.result.token,
+            userId: '900013',
+            outcome: { kind: 'release', retryAt },
+        });
+        const waiting = await send('claim_user_from_queue');
+        await api.storage.local.set({ BlockCounter: 2 });
+        return { retryAt, done, waiting };
+    """)
+    assert cooldown_info["done"] == {"status": "SUCCESS", "result": True}, cooldown_info
+    assert cooldown_info["waiting"]["status"] == "SUCCESS" and cooldown_info["waiting"]["result"]["status"] == "waiting", cooldown_info
+    assert cooldown_info["waiting"]["result"]["retryAt"] >= cooldown_info["retryAt"], cooldown_info
+
+    if not firefox:
+        driver.switch_to.new_window("tab")
     open_page(driver, origin + "/src/pages/consent/index.html", firefox)
     if not firefox:
         # Edge's headless WebDriver does not expose this extension-page dialog.
         # The Chromium Playwright smoke handles the native dialog separately.
+        driver.execute_script("""
+            window.confirm = () => { window.withdrawalCancelled = true; return false; };
+        """)
+    wait.until(EC.element_to_be_clickable((By.ID, "withdraw"))).click()
+    if firefox:
+        wait.until(EC.alert_is_present()).dismiss()
+    else:
+        assert driver.execute_script("return window.withdrawalCancelled"), "dismissing withdrawal must cancel reset"
+    assert async_call(driver, "return (await api.storage.local.get(['startupConsentVersion', 'BlockCounter']));") == {
+        "startupConsentVersion": 1,
+        "BlockCounter": 2,
+    }, "cancelling withdrawal must preserve consent and local state"
+    assert db_counts(driver) == [1, 2], "cancelling withdrawal must preserve Queue and History"
+
+    if not firefox:
         driver.execute_script("""
             window.confirm = () => { window.withdrawalConfirmed = true; return true; };
         """)
@@ -156,6 +367,30 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     assert wait.until(EC.element_to_be_clickable((By.ID, "accept")))
     assert driver.find_element(By.ID, "consent-status").text == "Consent withdrawn. Local BB-Plus data cleared."
     assert async_call(driver, claim)["status"] == "ERROR", "withdrawal must pause the queue"
+    assert async_call(driver, "return await api.storage.local.get(['BlockCounter', 'mxgaWhitelist']);") == {}, "withdrawal must clear local data"
+    assert db_counts(driver) == [0, 0], "withdrawal must clear IndexedDB Queue and History"
+    assert async_call(driver, "return (await api.storage.sync.get('unblocked')).unblocked;").get("900003") == "manual_safe", "withdrawal must retain synced manual safelist"
+
+    # Reconsent must resume Queue operations while preserving the active anonymous 429 cooldown.
+    wait.until(EC.element_to_be_clickable((By.ID, "accept"))).click()
+    driver.switch_to.window(popup_handle)
+    wait.until(lambda d: async_call(d, "return (await api.storage.local.get('startupConsentVersion')).startupConsentVersion;") == 1)
+    reconsent_check = async_call(driver, """
+        const user = { user_id: '900014', user: { name: 'Reconsent wd', screen_name: 'reconsent_wd' }, reason: 1 };
+        await api.runtime.sendMessage({ action: 'add_user_to_queue', data: user });
+        return await api.runtime.sendMessage({ action: 'claim_user_from_queue' });
+    """)
+    assert reconsent_check["status"] == "SUCCESS" and reconsent_check["result"]["status"] == "waiting", reconsent_check
+    assert reconsent_check["result"]["retryAt"] >= cooldown_info["retryAt"], "active 429 cooldown must survive withdrawal and reconsent"
+    reset_cooldown(driver)
+    resumed = async_call(driver, claim)
+    assert resumed["status"] == "SUCCESS" and resumed["result"]["status"] == "claimed" and resumed["result"]["user"]["user_id"] == "900014", resumed
+    assert async_call(driver, """
+        return await api.runtime.sendMessage({
+            action: 'finish_queued_action',
+            data: { token: args[0], outcome: { kind: 'discard' } },
+        });
+    """, resumed["result"]["token"]) == {"status": "SUCCESS", "result": True}
 
     open_page(driver, origin + "/src/pages/integrations/index.html", firefox)
     wait.until(EC.visibility_of_element_located((By.ID, "integrations-warning")))
@@ -171,7 +406,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     driver.find_element(By.ID, "revoke-button").click()
     wait.until(EC.visibility_of_element_located((By.ID, "integrations-warning")))
     assert async_call(driver, "return (await api.storage.local.get('integrationConsent')).integrationConsent;") is None
-    print("PASS: extension identity, popup, sync storage, background/IndexedDB queue round-trip, disclosure controls, integration consent persistence and revocation")
+    print("PASS: extension identity, popup, sync storage, legacy migration, safelist protection, concurrent claim, held review/retry, History/Undo, shared 429 cooldown, consent withdrawal/reconsent, and integration consent")
 
 
 def edge():
