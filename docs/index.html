@@ -7,10 +7,10 @@
 			name="description"
 			content="BB-Plus is a maintained, open-source browser extension that mutes or blocks paid blue-check accounts on X. Local-only, reversible, safely paced, and free under MPL-2.0."
 		/>
-		<meta property="og:title" content="BB-Plus" />
+		<meta property="og:title" content="BB-Plus — Take back your timeline." />
 		<meta
 			property="og:description"
-			content="Mutes or blocks paid blue-check accounts on X. Local-only, reversible, safely paced, and open source."
+			content="Automatically mutes or blocks paid blue-check accounts on X. 100% local, open source, and rate-limit safe."
 		/>
 		<meta property="og:type" content="website" />
 		<meta property="og:url" content="https://bb-plus.nuochen.dev/" />
@@ -29,24 +29,37 @@
 			hreflang="x-default"
 			href="https://bb-plus.nuochen.dev/"
 		/>
-		<title>BB-Plus — Mute or block paid blue-check accounts on X</title>
+		<title>BB-Plus — Take back your timeline</title>
 	</head>
 	<body>
 		<!-- Synced counterparts: docs/index.html, docs/zh-Hans/index.html -->
 		<header class="topbar">
 			<div class="wrap topbar-inner">
 				<a class="brand" href="./">
-					<img src="./icon.png" width="28" height="28" alt="" />
+					<img src="./icon.png" width="26" height="26" alt="" />
 					<span>BB-Plus</span>
 				</a>
 				<div class="topbar-navs">
 					<nav class="topnav" aria-label="Primary">
-						<a href="#features">How it works</a>
-						<a href="#privacy">Permissions &amp; privacy</a>
-						<a href="#mxga">MXGA lists</a>
+						<a href="#how-it-works">How It Works</a>
+						<a href="#privacy">Privacy</a>
 						<a href="#faq">FAQ</a>
-						<a href="./privacy.html">Privacy policy</a>
-						<a href="https://github.com/nuochan/BB-Plus">GitHub</a>
+						<a href="https://github.com/nuochan/BB-Plus">
+							<svg
+								class="topnav-icon"
+								viewBox="0 0 16 16"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.4"
+								aria-hidden="true"
+							>
+								<path
+									d="M8 1.6l1.95 3.95 4.35.63-3.15 3.07.74 4.34L8 11.54l-3.89 2.05.74-4.34L1.7 6.18l4.35-.63L8 1.6z"
+									stroke-linejoin="round"
+								/>
+							</svg>
+							<span>GitHub</span>
+						</a>
 					</nav>
 					<nav class="lang-nav" aria-label="Language">
 						<span aria-current="page">English</span>
@@ -57,300 +70,427 @@
 			</div>
 		</header>
 
-		<main class="wrap">
-			<div class="hero" id="install">
-				<div class="hero-head">
-					<img
-						class="hero-icon"
-						src="./icon.png"
-						width="76"
-						height="76"
-						alt="BB-Plus icon"
-					/>
-					<div>
-						<h1>BB-Plus</h1>
-						<p class="lead">
-							Mutes or blocks paid blue-check accounts on X. Local-only,
-							reversible, safely paced, and open source.
+		<main>
+			<div class="hero-band" id="install">
+				<div class="wrap hero-inner">
+					<p class="eyebrow">100% Local &middot; Open Source &middot; Rate-Limit Safe</p>
+					<h1>Take back your timeline.</h1>
+					<p class="hero-lead">
+						BB-Plus automatically mutes or blocks paid blue-check accounts on X.
+						Keep your feed authentic, local, and free of algorithmic noise.
+					</p>
+
+					<div class="cta-row" aria-label="Browser store downloads">
+						<a
+							class="cta-btn cta-primary"
+							data-browser="chrome"
+							href="https://chromewebstore.google.com/detail/bb-plus/ifjmkfhiinealfiffokjfepkglejgdej"
+						>
+							<svg class="cta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+								<circle cx="12" cy="12" r="9.2" />
+								<circle cx="12" cy="12" r="3.4" />
+								<path d="M12 8.6h8.2M8.9 13.7L4.7 6.6M15.1 13.7l-4.2 7.2" />
+							</svg>
+							<span>Add to Chrome<span class="cta-free"> &mdash; Free</span></span>
+						</a>
+
+						<a
+							class="cta-btn"
+							data-browser="edge"
+							href="https://microsoftedge.microsoft.com/addons/detail/bb-plus/jagmgmheddjbgdkeaganpehmohbihemd"
+						>
+							<svg class="cta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+								<path d="M20.2 14.3A8.5 8.5 0 1 1 12 3.5c4.5 0 8.1 3.2 8.5 7.4H11a3 3 0 1 0 3 3h6.2z" stroke-linejoin="round" />
+							</svg>
+							<span>Add to Edge<span class="cta-free"> &mdash; Free</span></span>
+						</a>
+
+						<a
+							class="cta-btn"
+							data-browser="firefox"
+							href="https://addons.mozilla.org/firefox/addon/bb-plus/"
+						>
+							<svg class="cta-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+								<path d="M12 3.2a8.8 8.8 0 1 0 8.8 8.8c0-3.3-1.8-6.2-4.5-7.7.4 1.6-.2 3.4-1.7 4.2-.8-1.9-2.4-2.8-4.2-2.7 1.3 1.1 1.6 2.8.8 4.2a3.3 3.3 0 1 0 4.6 3.5" stroke-linecap="round" stroke-linejoin="round" />
+							</svg>
+							<span>Add to Firefox<span class="cta-free"> &mdash; Free</span></span>
+						</a>
+					</div>
+
+					<p class="hero-meta-link">
+						<a href="https://github.com/nuochan/BB-Plus">View source code on GitHub (MPL-2.0)</a>
+						<span class="hero-meta-sep" aria-hidden="true">&middot;</span>
+						<a href="https://github.com/nuochan/BB-Plus/releases">Releases (v1.0.1 Live)</a>
+					</p>
+
+					<p class="browser-banner" id="browser-note" role="status"></p>
+
+					<ul class="trust-list" aria-label="Key guarantees">
+						<li><span class="trust-check" aria-hidden="true">&#10003;</span> No external servers</li>
+						<li><span class="trust-check" aria-hidden="true">&#10003;</span> Safe randomized pacing</li>
+						<li><span class="trust-check" aria-hidden="true">&#10003;</span> Spares accounts you follow</li>
+					</ul>
+
+					<div class="preview-stage" role="img" aria-label="Preview of BB-Plus active in a browser window on X, muting paid blue-check accounts with safe randomized pacing">
+						<div class="browser-window" aria-hidden="true">
+							<div class="browser-chrome">
+								<div class="browser-tabbar">
+									<div class="window-dots">
+										<span class="dot-red"></span>
+										<span class="dot-yellow"></span>
+										<span class="dot-green"></span>
+									</div>
+									<div class="browser-tab">
+										<span class="browser-tab-x">X</span>
+										<span>X / Home &mdash; BB-Plus Active</span>
+									</div>
+									<span class="browser-tab-plus">+</span>
+								</div>
+							</div>
+
+							<div class="browser-toolbar">
+								<div class="browser-nav-btns">
+									<span>&larr;</span>
+									<span>&rarr;</span>
+									<span>&#8635;</span>
+								</div>
+								<div class="browser-url">x.com/home</div>
+								<div class="browser-ext-pill">
+									<img src="./icon.png" width="15" height="15" alt="" />
+								</div>
+							</div>
+
+							<div class="browser-viewport">
+								<div class="x-sidebar">
+									<span class="x-logo">X</span>
+									<svg class="x-nav-dot active" viewBox="0 0 24 24" fill="currentColor">
+										<path d="M12 3l8 7v10h-5.5v-6h-5v6H4V10l8-7z" />
+									</svg>
+									<svg class="x-nav-dot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<circle cx="11" cy="11" r="6.5" />
+										<path d="M20 20l-4.2-4.2" stroke-linecap="round" />
+									</svg>
+									<svg class="x-nav-dot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<path d="M6 15.5V10a6 6 0 1 1 12 0v5.5l2 2H4l2-2z" stroke-linejoin="round" />
+									</svg>
+									<svg class="x-nav-dot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+										<path d="M4.5 7l7.5 5.5L19.5 7" />
+									</svg>
+								</div>
+
+								<div class="x-feed">
+									<div class="x-feed-title">Home</div>
+									<div class="x-post">
+										<span class="x-avatar"></span>
+										<div class="x-lines">
+											<span class="x-line short"></span>
+											<span class="x-line wide"></span>
+											<span class="x-line med"></span>
+											<div class="x-actions">
+												<span></span><span></span><span></span>
+											</div>
+										</div>
+									</div>
+									<div class="x-post">
+										<span class="x-avatar"></span>
+										<div class="x-lines">
+											<span class="x-line short"></span>
+											<span class="x-line wide"></span>
+											<div class="x-actions">
+												<span></span><span></span><span></span>
+											</div>
+										</div>
+									</div>
+									<div class="x-post">
+										<span class="x-avatar"></span>
+										<div class="x-lines">
+											<span class="x-line short"></span>
+											<span class="x-line med"></span>
+										</div>
+									</div>
+								</div>
+
+								<div class="preview-popup">
+									<div class="popup-head">
+										<span class="popup-brand">
+											<img src="./icon.png" width="16" height="16" alt="" />
+											<span>BB-Plus</span>
+											<span class="popup-ver">v1.0.1</span>
+										</span>
+										<span class="popup-status">
+											<span class="popup-status-dot"></span>
+											<span>Active</span>
+										</span>
+									</div>
+
+									<div class="popup-row">
+										<span class="popup-label">Action:</span>
+										<span class="popup-opt">
+											<span class="popup-box checked">&#10003;</span>
+											<span>Mute (Recommended)</span>
+										</span>
+										<span class="popup-opt">
+											<span class="popup-box"></span>
+											<span>Block</span>
+										</span>
+									</div>
+									<p class="popup-stat">142 accounts muted today &middot; 0 in queue</p>
+
+									<hr class="popup-divider" />
+
+									<p class="popup-subhead">Safe Pacing (45&ndash;240s randomized delay)</p>
+									<div class="popup-checks">
+										<span><span class="trust-check">&#10003;</span> Followed accounts spared</span>
+										<span><span class="trust-check">&#10003;</span> Legacy verified spared</span>
+									</div>
+
+									<hr class="popup-divider" />
+
+									<div class="popup-row">
+										<span class="popup-label">Quick options:</span>
+										<span class="popup-opt">
+											<span class="popup-box checked">&#10003;</span>
+											<span>Hide promoted posts</span>
+										</span>
+									</div>
+								</div>
+
+								<div class="preview-toast">
+									<span class="trust-check">&#10003;</span>
+									<span>14 paid blue-check accounts filtered out</span>
+								</div>
+							</div>
+						</div>
+
+						<p class="preview-caption">
+							Runs quietly in your browser. All history and queue data stays 100% local.
 						</p>
 					</div>
 				</div>
-
-				<ul class="pills" aria-label="Key properties">
-					<li>Local-only &middot; No developer server</li>
-					<li>Mute by default &middot; Reversible</li>
-					<li>No analytics or tracking</li>
-					<li>MPL-2.0 open source</li>
-				</ul>
-
-				<div class="install-grid" aria-label="Browser store downloads">
-					<a
-						class="store-card"
-						data-browser="chrome"
-						href="https://chromewebstore.google.com/detail/bb-plus/ifjmkfhiinealfiffokjfepkglejgdej"
-					>
-						<div>
-							<div class="store-top">
-								<span class="store-name">Google Chrome</span>
-								<span class="badge badge-live">v1.0.1 Live</span>
-							</div>
-							<span class="badge badge-detected">Your browser</span>
-							<p class="store-sub">
-								Chrome Web Store listing for desktop Chrome and Chromium browsers.
-							</p>
-						</div>
-						<span class="store-cta">Install from Chrome Web Store &rarr;</span>
-					</a>
-
-					<a
-						class="store-card"
-						data-browser="edge"
-						href="https://microsoftedge.microsoft.com/addons/detail/bb-plus/jagmgmheddjbgdkeaganpehmohbihemd"
-					>
-						<div>
-							<div class="store-top">
-								<span class="store-name">Microsoft Edge</span>
-								<span class="badge badge-live">v1.0.1 Live</span>
-							</div>
-							<span class="badge badge-detected">Your browser</span>
-							<p class="store-sub">
-								Microsoft Edge Add-ons listing for desktop Edge.
-							</p>
-						</div>
-						<span class="store-cta">Install from Edge Add-ons &rarr;</span>
-					</a>
-
-					<a
-						class="store-card"
-						data-browser="firefox"
-						href="https://addons.mozilla.org/firefox/addon/bb-plus/"
-					>
-						<div>
-							<div class="store-top">
-								<span class="store-name">Mozilla Firefox</span>
-								<span class="badge badge-live">v1.0.1 Live</span>
-							</div>
-							<span class="badge badge-detected">Your browser</span>
-							<p class="store-sub">
-								Firefox Add-ons (AMO) listing for desktop Firefox.
-							</p>
-						</div>
-						<span class="store-cta">Install from Firefox Add-ons &rarr;</span>
-					</a>
-				</div>
-
-				<p class="browser-banner" id="browser-note" role="status"></p>
-
-				<p class="platform-note">
-					<strong>Desktop Chrome, Microsoft Edge, and Firefox only.</strong>
-					Safari on macOS is deferred until after the three-browser release;
-					mobile browsers are not supported. Verified release archives are also
-					available on
-					<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>.
-				</p>
 			</div>
 
-			<section id="features">
-				<h2>Safe by default</h2>
-				<p class="section-intro">
-					BB-Plus is a maintained fork of the unmaintained Blue Blocker project,
-					updated for X's current client and API with safer defaults and
-					automated tests.
-				</p>
-				<div class="grid-2">
-					<div class="card">
-						<h3>Mute first, block by choice</h3>
-						<p>
-							Muting is enabled by default so actions remain easy to reverse
-							without making accounts mutually invisible. Switching to blocking
-							is one toggle away in the popup.
-						</p>
-					</div>
-					<div class="card">
-						<h3>Spares accounts you care about</h3>
-						<p>
-							Skips accounts you follow, accounts that follow you,
-							legacy-verified accounts (4 April 2023 snapshot), government and
-							business-affiliated accounts, and accounts above a configurable
-							follower threshold (default 500).
-						</p>
-					</div>
-					<div class="card">
-						<h3>Paced to protect your session</h3>
-						<p>
-							Matched accounts wait in a local queue and process with randomized
-							delays by default — or a fixed 45 to 240 second interval — with
-							batch rests, a 300-action session cap, cross-tab locking, and
-							automatic rate-limit cooldowns.
-						</p>
-					</div>
-					<div class="card">
-						<h3>Transparent local history and undo</h3>
-						<p>
-							Review pending accounts on the Queue page, inspect or clear
-							recorded actions on Block History (entries expire automatically
-							after 30 days), protect accounts with a safelist, or undo actions
-							individually.
-						</p>
+			<section class="highlights" id="how-it-works" aria-label="Core highlights">
+				<div class="wrap">
+					<div class="grid-3">
+						<div class="highlight-card">
+							<h2>100% Local &amp; Private</h2>
+							<p>
+								No external servers, no telemetry, and zero tracking. Every
+								decision, log, and queue entry stays entirely inside your
+								browser.
+							</p>
+						</div>
+
+						<div class="highlight-card">
+							<h2>Rate-Limit Protected</h2>
+							<p>
+								Built-in randomized delays (45&ndash;240s), batch rests, a
+								300-action session cap, and automatic 429 cooldowns help protect
+								your account from X rate limits.
+							</p>
+						</div>
+
+						<div class="highlight-card">
+							<h2>Smart Safelist</h2>
+							<p>
+								Automatically spares accounts you follow, followers,
+								legacy-verified users (4 April 2023 snapshot), and accounts
+								above configurable follower thresholds (default 500).
+							</p>
+						</div>
 					</div>
 				</div>
 			</section>
 
-			<section id="privacy">
-				<h2>Permissions and local-only privacy</h2>
-				<p class="section-intro">
-					Browser extensions that interact with X request site permissions that
-					can look broad on install. Here is exactly what BB-Plus accesses and
-					what never leaves your browser.
-				</p>
-				<ul class="list-clean">
-					<li>
-						<strong>Access to <code>x.com</code> and <code>twitter.com</code> only:</strong>
-						BB-Plus reads the timeline, profile, and relationship responses the
-						X page already loads to identify paid blue-check accounts, and sends
-						mute or block requests directly to X's own web endpoints using your
-						active signed-in session. It never reads other websites and never
-						asks for your password.
-					</li>
-					<li>
-						<strong>No developer server or tracking:</strong>
-						All rules, queue entries, and block history stay inside your
-						browser. BB-Plus includes no analytics, no advertising, no telemetry,
-						and no developer-operated backend. Private browsing and Incognito
-						windows are excluded (<code>incognito: not_allowed</code>).
-					</li>
-					<li>
-						<strong>Browser storage and cleanup alarm:</strong>
-						<code>storage</code> and <code>unlimitedStorage</code> hold your
-						preferences, manual safelist, local queue, block history, and
-						imported list IDs; <code>alarms</code> schedules daily cleanup of
-						History entries older than 30 days.
-					</li>
-					<li>
-						<strong>First-run disclosure and one-click withdrawal:</strong>
-						Nothing is queued until you accept the local disclosure shown on
-						install. Open
-						<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>
-						at any time to pause X processing and clear local Queue, History,
-						and imported MXGA IDs while preserving your browser-synced settings
-						and manual safelist.
-					</li>
-				</ul>
-				<div class="callout">
-					<p>
-						Full data-flow details, optional network requests, and privacy
-						contact information are documented in the
-						<a href="./privacy.html">BB-Plus Privacy Policy</a>.
+			<section class="detail-section" id="privacy">
+				<div class="wrap-narrow">
+					<h2>Permissions and local-only privacy</h2>
+					<p class="section-intro">
+						Extensions that interact with X request site permissions that can
+						look broad on install. Here is exactly what BB-Plus accesses and
+						what never leaves your browser.
 					</p>
+					<div class="grid-2">
+						<div class="card">
+							<h3>Access to <code>x.com</code> and <code>twitter.com</code> only</h3>
+							<p>
+								Reads the timeline, profile, and relationship responses the X
+								page already loads to identify paid blue-check accounts, and
+								sends mute or block requests directly to X using your active
+								signed-in session. Never reads other sites or asks for your
+								password.
+							</p>
+						</div>
+						<div class="card">
+							<h3>No developer server or tracking</h3>
+							<p>
+								All rules, queue entries, and block history stay inside your
+								browser with zero analytics, advertising, or telemetry. Private
+								browsing and Incognito windows are excluded
+								(<code>incognito: not_allowed</code>).
+							</p>
+						</div>
+						<div class="card">
+							<h3>Browser storage and cleanup alarm</h3>
+							<p>
+								<code>storage</code> and <code>unlimitedStorage</code> hold your
+								preferences, manual safelist, local queue, block history, and
+								imported list IDs; <code>alarms</code> schedules daily cleanup
+								of Block History entries older than 30 days.
+							</p>
+						</div>
+						<div class="card">
+							<h3>First-run disclosure and one-click withdrawal</h3>
+							<p>
+								Nothing queues until you accept the local install disclosure.
+								Open
+								<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>
+								anytime to pause X processing and clear local Queue, History,
+								and imported MXGA IDs while keeping synced settings and your
+								safelist.
+							</p>
+						</div>
+					</div>
+					<div class="callout">
+						<p>
+							Full data-flow details, optional network requests, and privacy
+							contact information are documented in the
+							<a href="./privacy.html">BB-Plus Privacy Policy</a>.
+						</p>
+					</div>
 				</div>
 			</section>
 
-			<section id="mxga">
-				<h2>Optional community lists and rules</h2>
-				<p class="section-intro">
-					Every optional feature stays off or idle until you explicitly trigger
-					or enable it.
-				</p>
-				<ul class="list-clean">
-					<li>
-						<strong>Make X Great Again (MXGA) import and export:</strong>
-						Import a local MXGA v1 snapshot file with zero network requests, or
-						press a fetch button on the MXGA page to retrieve public blacklist
-						or whitelist lists from <code>x.zuoluo.tv</code> (no X account data
-						is sent). Eligible blacklist entries preview with exclusion counts
-						and append to your Queue; whitelist entries act as a local safelist.
-						You can also export an <code>mxga-backup</code> file for MXGA's
-						backup importer.
-					</li>
-					<li>
-						<strong>Clear licence boundary:</strong>
-						BB-Plus is licensed under MPL-2.0 and bundles no MXGA code or data.
-						Any snapshot you import remains under MXGA's AGPL-3.0 terms, and
-						list inclusion disputes belong to MXGA.
-					</li>
-					<li>
-						<strong>Optional moderation rules and integrations:</strong>
-						Opt-in controls are available for promoted posts, disallowed words
-						or usernames, blue-only features, accounts mentioning
-						<code>@grok</code>, and Silent mode (hides popups). Optional
-						third-party extension integrations remain disabled behind a
-						blocking, versioned warning and can be revoked at any time.
-					</li>
-				</ul>
+			<section class="detail-section" id="mxga">
+				<div class="wrap-narrow">
+					<h2>Optional community lists and rules</h2>
+					<p class="section-intro">
+						Every optional feature stays off or idle until you explicitly
+						trigger or enable it.
+					</p>
+					<div class="grid-2">
+						<div class="card">
+							<h3>Make X Great Again (MXGA) import &amp; export</h3>
+							<p>
+								Import a local MXGA v1 snapshot file offline, or fetch public
+								lists from <code>x.zuoluo.tv</code> on demand (no X account data
+								is sent). Eligible blacklist entries preview with exclusion
+								counts before queueing; whitelist entries act as a local
+								safelist. Export an <code>mxga-backup</code> file anytime.
+							</p>
+						</div>
+						<div class="card">
+							<h3>Clear MPL-2.0 / AGPL-3.0 boundary</h3>
+							<p>
+								BB-Plus is licensed under MPL-2.0 and bundles no MXGA code or
+								data. Any snapshot you import remains under MXGA's AGPL-3.0
+								terms, and list inclusion disputes belong to MXGA.
+							</p>
+						</div>
+						<div class="card">
+							<h3>Opt-in moderation controls</h3>
+							<p>
+								Enable optional filters for promoted posts, disallowed words or
+								usernames, blue-only features, accounts mentioning
+								<code>@grok</code>, and Silent mode (hides notification toasts).
+							</p>
+						</div>
+						<div class="card">
+							<h3>Transparent history, undo &amp; integrations</h3>
+							<p>
+								Inspect pending items on Queue, undo actions individually from
+								toasts or Block History, or mark accounts
+								<strong>Never block</strong>. Optional third-party extension
+								integrations stay disabled behind a blocking warning until
+								explicitly enabled.
+							</p>
+						</div>
+					</div>
+				</div>
 			</section>
 
-			<section id="faq">
-				<h2>Frequently asked questions</h2>
-				<div class="faq-list">
-					<details>
-						<summary>Why does BB-Plus mute accounts instead of blocking them by default?</summary>
-						<p>
-							Muting removes paid blue-check accounts from your timeline while
-							remaining easy to reverse and avoiding mutual visibility changes.
-							If you prefer full blocking, uncheck
-							<strong>mute users instead of blocking them</strong> in the
-							General popup tab.
-						</p>
-					</details>
+			<section class="detail-section" id="faq">
+				<div class="wrap-narrow">
+					<h2>Frequently asked questions</h2>
+					<div class="faq-list">
+						<details>
+							<summary>Why does BB-Plus mute accounts instead of blocking them by default?</summary>
+							<p>
+								Muting removes paid blue-check accounts from your timeline while
+								remaining easy to reverse and avoiding mutual visibility
+								changes. If you prefer full blocking, uncheck
+								<strong>mute users instead of blocking them</strong> in the
+								General popup tab.
+							</p>
+						</details>
 
-					<details>
-						<summary>Why does it wait between actions instead of handling everyone immediately?</summary>
-						<p>
-							Sending bursts of mute or block requests can trigger X rate limits
-							or account locks. BB-Plus spaces actions out with randomized
-							delays by default (or a fixed 45 to 240 second interval), batch
-							rests, a 300-action session cap, and automatic cooldowns on HTTP
-							429 responses.
-						</p>
-					</details>
+						<details>
+							<summary>Why does it wait between actions instead of handling everyone immediately?</summary>
+							<p>
+								Sending bursts of mute or block requests can trigger X rate
+								limits or account locks. BB-Plus spaces actions out with
+								randomized delays by default (or a fixed 45 to 240 second
+								interval), batch rests, a 300-action session cap, cross-tab
+								locking, and automatic cooldowns on HTTP 429 responses.
+							</p>
+						</details>
 
-					<details>
-						<summary>How do I undo an action, protect an account, or withdraw consent?</summary>
-						<p>
-							Use the <strong>Undo</strong> button on a notification toast or on
-							the Block History page to reverse an action, or select
-							<strong>Never block</strong> on any Queue entry to add that
-							account to your safelist. To pause X processing and clear local
-							Queue, History, and imported MXGA data, open
-							<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>.
-						</p>
-					</details>
+						<details>
+							<summary>How do I undo an action, protect an account, or withdraw consent?</summary>
+							<p>
+								Use the <strong>Undo</strong> button on a notification toast or
+								on the Block History page to reverse an action, or select
+								<strong>Never block</strong> on any Queue entry to add that
+								account to your safelist. To pause X processing and clear local
+								Queue, History, and imported MXGA data, open
+								<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>.
+							</p>
+						</details>
 
-					<details>
-						<summary>Why is BB-Plus a fork of Blue Blocker?</summary>
-						<p>
-							Upstream Blue Blocker stopped receiving updates in June 2025 and
-							no longer accepts pull requests. Subsequent browser and X API
-							changes broke its service worker and timeline parsing. BB-Plus
-							restores compatibility with schema-tolerant parsers, safe pacing,
-							privacy controls, and automated CI checks under its own version
-							line starting at 0.1.0.
-						</p>
-					</details>
+						<details>
+							<summary>Why is BB-Plus a fork of Blue Blocker?</summary>
+							<p>
+								Upstream Blue Blocker stopped receiving updates in June 2025 and
+								no longer accepts pull requests. Subsequent browser and X API
+								changes broke its service worker and timeline parsing. BB-Plus
+								restores compatibility with schema-tolerant parsers, safe
+								pacing, privacy controls, and automated CI checks under its own
+								version line starting at 0.1.0.
+							</p>
+						</details>
 
-					<details>
-						<summary>Does BB-Plus work on Safari or mobile browsers?</summary>
-						<p>
-							Not yet. BB-Plus currently targets desktop Chrome, Microsoft Edge,
-							and Firefox. Safari packaging and macOS runtime verification are
-							deferred until after the three-browser release.
-						</p>
-					</details>
+						<details>
+							<summary>Does BB-Plus work on Safari or mobile browsers?</summary>
+							<p>
+								Not yet. BB-Plus currently targets desktop Chrome, Microsoft
+								Edge, and Firefox. Safari packaging and macOS runtime
+								verification are deferred until after the three-browser release,
+								and mobile browsers are not supported.
+							</p>
+						</details>
 
-					<details>
-						<summary>An account was acted on despite my rules — how do I report a bug?</summary>
-						<p>
-							An account muted or blocked contrary to your configured rules is a
-							bug, not a moderation appeal. Report it on
-							<a href="https://github.com/nuochan/BB-Plus/issues">GitHub Issues</a>
-							or email
-							<a href="mailto:bb-plus@nuochen.dev">bb-plus@nuochen.dev</a>.
-							Please report security vulnerabilities privately through
-							<a href="https://github.com/nuochan/BB-Plus/security/advisories/new"
-								>GitHub Private Vulnerability Reporting</a
-							>.
-						</p>
-					</details>
+						<details>
+							<summary>An account was acted on despite my rules &mdash; how do I report a bug?</summary>
+							<p>
+								An account muted or blocked contrary to your configured rules is
+								a bug, not a moderation appeal. Report it on
+								<a href="https://github.com/nuochan/BB-Plus/issues">GitHub Issues</a>
+								or email
+								<a href="mailto:bb-plus@nuochen.dev">bb-plus@nuochen.dev</a>.
+								Please report security vulnerabilities privately through
+								<a href="https://github.com/nuochan/BB-Plus/security/advisories/new"
+									>GitHub Private Vulnerability Reporting</a
+								>.
+							</p>
+						</details>
+					</div>
+
+					<p class="platform-note">
+						<strong>Desktop Chrome, Microsoft Edge, and Firefox only.</strong>
+						Verified release archives are also published on
+						<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>.
+					</p>
 				</div>
 			</section>
 		</main>
@@ -365,9 +505,8 @@
 					<a href="mailto:bb-plus@nuochen.dev">bb-plus@nuochen.dev</a>
 				</div>
 				<p>
-					BB-Plus is a maintained, unofficial open-source fork of Blue Blocker,
-					licensed under MPL-2.0. It is not affiliated with X Corp. or the Blue
-					Blocker maintainers.
+					BB-Plus is open source under MPL-2.0. A maintained fork of Blue Blocker.
+					Not affiliated with X Corp. or the Blue Blocker maintainers.
 				</p>
 			</div>
 		</footer>
@@ -398,8 +537,13 @@
 					return;
 				}
 				if (detected) {
-					var card = document.querySelector('[data-browser="' + detected + '"]');
-					if (card) card.classList.add("recommended");
+					var buttons = document.querySelectorAll(".cta-btn[data-browser]");
+					for (var i = 0; i < buttons.length; i++) {
+						buttons[i].classList.toggle(
+							"cta-primary",
+							buttons[i].getAttribute("data-browser") === detected
+						);
+					}
 				}
 			})();
 		</script>
