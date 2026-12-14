@@ -23,7 +23,7 @@
 		/>
 		<title>BB-Plus 隐私政策</title>
 	</head>
-	<body>
+	<body id="top">
 		<!-- Synced counterparts: privacy.md, docs/privacy.html, docs/zh-Hans/privacy.html -->
 		<!-- privacy-source-sha256: 73dcaf96cc88b389caf2a18594e9ab7f2bd1bd7e17f775e880ab14f3a87db96f -->
 		<main class="policy">
@@ -163,5 +163,36 @@
 				>，且仅提供说明请求所需的最少信息。在适用法律范围内，您可申请访问、更正、删除、限制处理或携带数据，反对相关处理，或向数据保护监管机构投诉。项目维护者无法查看仅保存在您浏览器本地的记录，请使用上述本地控件管理这些数据。
 			</p>
 		</main>
+		<a
+			class="back-to-top"
+			id="back-to-top"
+			href="#top"
+			aria-label="返回顶部"
+			title="返回顶部"
+		>
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M12 19V5" />
+				<path d="M5 12l7-7 7 7" />
+			</svg>
+		</a>
+		<script>
+			(function () {
+				document.documentElement.classList.add("js");
+				var topBtn = document.getElementById("back-to-top");
+				if (!topBtn) return;
+				var updateTopBtn = function () {
+					topBtn.classList.toggle("visible", window.scrollY > 360);
+				};
+				window.addEventListener("scroll", updateTopBtn, { passive: true });
+				updateTopBtn();
+				topBtn.addEventListener("click", function (e) {
+					e.preventDefault();
+					var reduce =
+						window.matchMedia &&
+						window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+					window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+				});
+			})();
+		</script>
 	</body>
 </html>
