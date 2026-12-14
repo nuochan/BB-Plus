@@ -31,7 +31,7 @@
 		/>
 		<title>BB-Plus — Take back your timeline</title>
 	</head>
-	<body>
+	<body id="top">
 		<!-- Synced counterparts: docs/index.html, docs/zh-Hans/index.html -->
 		<header class="topbar">
 			<div class="wrap topbar-inner">
@@ -540,8 +540,37 @@
 			</div>
 		</footer>
 
+		<a
+			class="back-to-top"
+			id="back-to-top"
+			href="#top"
+			aria-label="Back to top"
+			title="Back to top"
+		>
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M12 19V5" />
+				<path d="M5 12l7-7 7 7" />
+			</svg>
+		</a>
+
 		<script>
 			(function () {
+				document.documentElement.classList.add("js");
+				var topBtn = document.getElementById("back-to-top");
+				if (topBtn) {
+					var updateTopBtn = function () {
+						topBtn.classList.toggle("visible", window.scrollY > 360);
+					};
+					window.addEventListener("scroll", updateTopBtn, { passive: true });
+					updateTopBtn();
+					topBtn.addEventListener("click", function (e) {
+						e.preventDefault();
+						var reduce =
+							window.matchMedia &&
+							window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+						window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+					});
+				}
 				var ua = navigator.userAgent || "";
 				var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
 				var banner = document.getElementById("browser-note");
