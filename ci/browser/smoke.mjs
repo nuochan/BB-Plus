@@ -51,51 +51,60 @@ try {
       timeout: 30000,
     });
   const id = new URL(worker.url()).host;
+  const origin = 'chrome-extension://' + id;
+  const popupUrl = origin + '/' + manifest.action.default_popup;
+  const consentUrl = origin + '/src/pages/consent/index.html';
 
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
 
-  await page.goto('chrome-extension://' + id + '/' + manifest.action.default_popup);
-  await page.locator('body').waitFor({ state: 'visible' });
+  const preConsentPopup = await context.newPage();
+  preConsentPopup.on('pageerror', error => errors.push(error.message));
+  await preConsentPopup.goto(popupUrl);
+  await preConsentPopup.getByRole('heading', { name: 'Consent required' }).waitFor();
+  assert.equal(await preConsentPopup.locator('.tabs').isVisible(), false, 'settings must be masked before startup consent');
+  assert.equal(await preConsentPopup.locator('.blocked-users-count').isVisible(), false, 'History and Queue pills must be masked before startup consent');
+  await preConsentPopup.close();
+
+  await page.goto(consentUrl);
   assert.equal(await page.evaluate(() => chrome.runtime.id), id);
   await page.evaluate(() => chrome.storage.sync.set({ suspendedBlockCollection: true, skipVerified: false }));
   const response = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
   assert.equal(response.status, 'ERROR', 'the background refuses a claim before startup consent');
-  assert.ok((await page.locator('body').innerText()).trim().length > 0, 'popup must render');
 
   assert.equal(await page.evaluate(async () => (await chrome.storage.local.get({ startupConsentVersion: 0 })).startupConsentVersion), 0);
-  const origin = 'chrome-extension://' + id;
-  await page.waitForFunction(() => document.querySelector('#blocked-user-queue-length').textContent === '0');
   await page.evaluate(() => chrome.storage.local.set({
     BlockQueue: [{ user_id: '1003', user: { name: 'Migrated account', screen_name: 'migrated' }, reason: 1 }],
   }));
   const queuePage = await context.newPage();
   await queuePage.goto(origin + '/src/pages/queue/index.html');
-  // Wait for the row to be in the QUEUE INDEX, not merely for the popup counter
-  // to read 1: QueueLength() falls back to the legacy BlockQueue length when the
-  // database read fails, so the counter alone can describe a row that the claim
-  // cannot see.
-  await page.waitForFunction(async () => {
-    if ((await chrome.storage.local.get('BlockQueue')).BlockQueue !== null) return false;
-    const stored = await new Promise(resolve => {
-      const request = indexedDB.open('blue-blocker-db');
-      request.onerror = () => resolve(-1);
-      request.onsuccess = () => {
-        const database = request.result;
-        try {
-          const transaction = database.transaction('block_queue', 'readonly');
-          const count = transaction.objectStore('block_queue').index('queue').count();
-          count.onsuccess = () => { const rows = count.result; database.close(); resolve(rows); };
-          count.onerror = () => { database.close(); resolve(-1); };
-        } catch {
-          database.close();
-          resolve(-1);
-        }
-      };
+  // The popup counter can fall back to legacy storage. Check the index the claim actually reads.
+  let migratedStored = -1;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    migratedStored = await page.evaluate(async () => {
+      if ((await chrome.storage.local.get('BlockQueue')).BlockQueue !== null) return -1;
+      return await new Promise(resolve => {
+        const request = indexedDB.open('blue-blocker-db');
+        request.onerror = () => resolve(-1);
+        request.onsuccess = () => {
+          const database = request.result;
+          try {
+            const transaction = database.transaction('block_queue', 'readonly');
+            const count = transaction.objectStore('block_queue').index('queue').count();
+            count.onsuccess = () => { const rows = count.result; database.close(); resolve(rows); };
+            count.onerror = () => { database.close(); resolve(-1); };
+          } catch {
+            database.close();
+            resolve(-1);
+          }
+        };
+      });
     });
-    return stored === 1 && document.querySelector('#blocked-user-queue-length').textContent === '1';
-  });
+    if (migratedStored === 1) break;
+    await page.waitForTimeout(100);
+  }
+  assert.equal(migratedStored, 1, 'legacy BlockQueue row must migrate into the queue index');
   const initialXPage = await context.newPage();
   const probeInterception = fixturePage => fixturePage.evaluate(async () => {
     const clone = Response.prototype.clone;
@@ -114,9 +123,27 @@ try {
   await initialXPage.close();
 
   const consentPage = await context.newPage();
-  await consentPage.goto(origin + '/src/pages/consent/index.html');
+  await consentPage.goto(consentUrl);
   await consentPage.locator('#accept').click();
-  await page.waitForFunction(async () => (await chrome.storage.local.get('startupConsentVersion')).startupConsentVersion === 1);
+  let consentVersion = 0;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    consentVersion = await page.evaluate(async () => (await chrome.storage.local.get('startupConsentVersion')).startupConsentVersion ?? 0);
+    if (consentVersion === 1) break;
+    await page.waitForTimeout(100);
+  }
+  assert.equal(consentVersion, 1, 'accepting startup consent must persist startupConsentVersion');
+  await page.goto(popupUrl);
+  await page.locator('#button-general').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#consent-required').isVisible(), false, 'consent mask must stay hidden after acceptance');
+  const historyPill = page.locator('a.header-pill[href="/src/pages/history/index.html"]');
+  const queuePill = page.locator('a.header-pill[href="/src/pages/queue/index.html"]');
+  assert.equal(await historyPill.isVisible(), true, 'History pill must be visible after consent');
+  assert.equal(await queuePill.isVisible(), true, 'Queue pill must be visible after consent');
+  assert.match((await historyPill.innerText()).trim(), /History/);
+  assert.equal(await historyPill.locator('#blocked-users-count').count(), 1);
+  assert.match((await queuePill.innerText()).trim(), /Queue/);
+  assert.equal(await queuePill.locator('#blocked-user-queue-length').count(), 1);
+  await page.waitForFunction(() => document.querySelector('#blocked-user-queue-length').textContent === '1');
 
   const migrated = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
   assert.equal(migrated.status, 'SUCCESS');
@@ -211,6 +238,15 @@ try {
     input.dispatchEvent(new Event('input'));
   }, resetFixture);
   await lateImport.waitForFunction(() => typeof window.finishFixtureImport === 'function');
+  await page.locator('#button-advanced').click();
+  await page.locator('#advanced').waitFor({ state: 'visible' });
+  const maskedDisplay = await page.locator('#advanced').evaluate(tab => {
+    document.body.classList.remove('settings-ready');
+    const display = getComputedStyle(tab).display;
+    document.body.classList.add('settings-ready');
+    return display;
+  });
+  assert.equal(maskedDisplay, 'none', 'the consent mask overrides the active tab before reload');
   privacyPage.once('dialog', dialog => dialog.dismiss());
   await privacyPage.locator('#withdraw').click();
   assert.equal(await page.evaluate(async () => (await chrome.storage.local.get('resetFixture')).resetFixture), true,
@@ -218,6 +254,9 @@ try {
   privacyPage.once('dialog', dialog => dialog.accept());
   await privacyPage.locator('#withdraw').click();
   await privacyPage.getByText('Consent withdrawn. Local BB-Plus data cleared.').waitFor();
+  await page.getByRole('heading', { name: 'Consent required' }).waitFor();
+  await page.locator('#advanced').waitFor({ state: 'hidden' });
+  await page.locator('.blocked-users-count').waitFor({ state: 'hidden' });
   await lateImport.evaluate(() => window.finishFixtureImport());
   await lateImport.getByText('Import interrupted by the local data reset.').waitFor();
   await lateImport.close();
@@ -240,9 +279,47 @@ try {
   assert.equal(await probeInterception(xPage), 0, 'the hook stops cloning traffic after withdrawal');
   const withdrawn = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
   assert.equal(withdrawn.status, 'ERROR', 'withdrawal pauses the queue');
-  await privacyPage.locator('#accept').click();
+  await privacyPage.close();
+  const reopenedPopup = await context.newPage();
+  reopenedPopup.on('pageerror', error => errors.push(error.message));
+  const reviewDisclosure = async () => {
+    await reopenedPopup.goto(popupUrl);
+    await reopenedPopup.getByRole('heading', { name: 'Consent required' }).waitFor();
+    assert.equal(await reopenedPopup.locator('.tabs').isVisible(), false, 'settings require startup consent');
+    assert.equal(await reopenedPopup.locator('.blocked-users-count').isVisible(), false, 'Queue and History links require startup consent');
+    await reopenedPopup.evaluate(() => {
+      chrome.management.uninstallSelf = async options => {
+        window.uninstallOptions = options;
+        throw new Error('Uninstall cancelled in fixture');
+      };
+    });
+    const uninstall = reopenedPopup.getByRole('button', { name: 'Uninstall BB-Plus' });
+    await uninstall.click();
+    await reopenedPopup.getByText('BB-Plus is still installed.', { exact: true }).waitFor();
+    assert.equal(await uninstall.isEnabled(), true, 'cancelling uninstall restores the button');
+    assert.deepEqual(await reopenedPopup.evaluate(() => window.uninstallOptions), { showConfirmDialog: true });
+    const [disclosure] = await Promise.all([
+      reopenedPopup.waitForEvent('popup'),
+      reopenedPopup.getByRole('link', { name: 'Review disclosure' }).click(),
+    ]);
+    await disclosure.waitForURL(consentUrl);
+    await disclosure.locator('#accept').waitFor({ state: 'visible' });
+    return disclosure;
+  };
+  await (await reviewDisclosure()).close();
+  // Verify the masked popup follows a saved Simplified Chinese preference, then restore auto.
+  await reopenedPopup.evaluate(() => chrome.storage.sync.set({ language: 'zh-Hans' }));
+  await reopenedPopup.getByRole('heading', { name: '需要隐私同意' }).waitFor();
+  await reopenedPopup.getByRole('link', { name: '查看披露说明' }).waitFor();
+  await reopenedPopup.evaluate(() => chrome.storage.sync.set({ language: 'auto' }));
+  await reopenedPopup.getByRole('heading', { name: 'Consent required' }).waitFor();
+  const reopenedConsent = await reviewDisclosure();
+  await reopenedConsent.locator('#accept').click();
+  await reopenedPopup.close();
   await xPage.locator('#injected-blue-block-xhr[data-active="true"]').waitFor({ state: 'attached' });
   assert.equal(await probeInterception(xPage), 1, 'the existing hook resumes after renewed acceptance');
+  await page.locator('#button-general').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#consent-required').isVisible(), false, 'acceptance restores settings');
   const leaseKey = 'QueueConsumerCriticalPoint';
   assert.equal(await page.evaluate(async key => (await chrome.storage.local.get(key))[key] ?? null, leaseKey), null,
     'an accepted X tab without headers does not take the consumer lease');
@@ -510,11 +587,11 @@ try {
   const restartedErrors = [];
   restartedPage.on('pageerror', error => restartedErrors.push(error.message));
   await restartedPage.goto('chrome-extension://' + restartedId + '/' + manifest.action.default_popup);
-  await restartedPage.locator('body').waitFor({ state: 'visible' });
+  await restartedPage.getByRole('heading', { name: 'Consent required' }).waitFor();
   const restartedConsent = await context.newPage();
   await restartedConsent.goto('chrome-extension://' + restartedId + '/src/pages/consent/index.html');
   await restartedConsent.locator('#accept').click();
-  await restartedPage.waitForFunction(async () => (await chrome.storage.local.get('startupConsentVersion')).startupConsentVersion === 1);
+  await restartedPage.locator('#button-general').waitFor({ state: 'visible' });
   const restartedState = await restartedPage.evaluate(async () => {
     const unblocked = (await chrome.storage.sync.get('unblocked')).unblocked;
     const waiting = await chrome.runtime.sendMessage({ action: 'claim_user_from_queue' });
