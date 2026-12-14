@@ -137,9 +137,9 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     wait = WebDriverWait(driver, 30)
     assert manifest["incognito"] == "not_allowed", "the package must disable private-window access"
     popup = manifest["browser_action" if firefox else "action"]["default_popup"]
-    open_page(driver, origin + "/" + popup, firefox)
+    integrations_url = origin + "/src/pages/integrations/index.html"
+    open_page(driver, integrations_url, firefox)
     assert driver.execute_script("return (globalThis.browser || chrome).runtime.id") == extension_id
-    assert driver.find_element(By.TAG_NAME, "body").text.strip(), "popup did not render"
     assert async_call(driver, """
         await api.storage.sync.set({ suspendedBlockCollection: true, skipVerified: false });
         return (await api.storage.sync.get('suspendedBlockCollection')).suspendedBlockCollection;
@@ -162,7 +162,16 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
         });
     """)
 
-    popup_handle = driver.current_window_handle
+    control_handle = driver.current_window_handle
+    if not firefox:
+        driver.switch_to.new_window("tab")
+    open_page(driver, origin + "/" + popup, firefox)
+    assert wait.until(EC.visibility_of_element_located((By.ID, "consent-required-heading"))).text == "Consent required"
+    assert not driver.find_element(By.CLASS_NAME, "tabs").is_displayed()
+    assert not driver.find_element(By.CLASS_NAME, "blocked-users-count").is_displayed()
+    driver.close()
+    driver.switch_to.window(control_handle)
+
     if not firefox:
         driver.switch_to.new_window("tab")
     open_page(driver, origin + "/src/pages/queue/index.html", firefox)
@@ -170,15 +179,24 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
         const q = (await api.storage.local.get('BlockQueue')).BlockQueue;
         return Array.isArray(q) && q.length === 1 && q[0].user_id === null;
     """))
-    driver.switch_to.window(popup_handle)
+    driver.switch_to.window(control_handle)
 
     if not firefox:
         driver.switch_to.new_window("tab")
     open_page(driver, origin + "/src/pages/consent/index.html", firefox)
     assert wait.until(EC.visibility_of_element_located((By.ID, "refuse")))
     wait.until(EC.element_to_be_clickable((By.ID, "accept"))).click()
-    driver.switch_to.window(popup_handle)
+    driver.switch_to.window(control_handle)
     wait.until(lambda d: async_call(d, "return (await api.storage.local.get('startupConsentVersion')).startupConsentVersion;") == 1)
+
+    if not firefox:
+        driver.switch_to.new_window("tab")
+    open_page(driver, origin + "/" + popup, firefox)
+    wait.until(EC.visibility_of_element_located((By.ID, "button-general")))
+    assert len(driver.find_elements(By.CSS_SELECTOR, "a.header-pill")) == 2
+    assert all(el.is_displayed() for el in driver.find_elements(By.CSS_SELECTOR, "a.header-pill"))
+    driver.close()
+    driver.switch_to.window(control_handle)
 
     migrated = async_call(driver, claim)
     assert migrated["status"] == "SUCCESS", migrated
@@ -226,7 +244,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     """, [manual_user, mxga_user])
     assert import_check["status"] == "SUCCESS", import_check
     assert import_check["result"]["added"] == 0 and import_check["result"]["safelisted"] == 2, import_check
-    driver.switch_to.window(popup_handle)
+    driver.switch_to.window(control_handle)
 
     # Concurrent delivery (single reservation) + ambiguous hold -> Queue UI review & retry.
     held_fixture = {
@@ -270,7 +288,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     else:
         assert driver.execute_script("return window.retryConfirmed"), "retrying a held row must request confirmation"
     wait.until(lambda d: "Outcome unknown." not in d.find_element(By.ID, "block-queue").text)
-    driver.switch_to.window(popup_handle)
+    driver.switch_to.window(control_handle)
     reclaimed = async_call(driver, claim)
     assert reclaimed["status"] == "SUCCESS" and reclaimed["result"]["status"] == "claimed" and reclaimed["result"]["user"]["user_id"] == "900004", reclaimed
     discarded = async_call(driver, """
@@ -317,7 +335,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     driver.refresh()
     wait.until(lambda d: "current state: unmuted" in d.find_element(By.ID, "block-history").text
                and "current state: unblocked" in d.find_element(By.ID, "block-history").text)
-    driver.switch_to.window(popup_handle)
+    driver.switch_to.window(control_handle)
 
     # Shared 429 cooldown + consent withdrawal Cancel vs Confirm + local reset +
     # synced safelist and anonymous cooldown survival across reconsent.
@@ -380,9 +398,29 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     assert db_counts(driver) == [0, 0], "withdrawal must clear IndexedDB Queue and History"
     assert async_call(driver, "return (await api.storage.sync.get('unblocked')).unblocked;").get("900003") == "manual_safe", "withdrawal must retain synced manual safelist"
 
+    # After withdrawal, opening the popup must mask settings and link back to the disclosure page.
+    driver.close()
+    driver.switch_to.window(control_handle)
+    if not firefox:
+        driver.switch_to.new_window("tab")
+    open_page(driver, origin + "/" + popup, firefox)
+    assert wait.until(EC.visibility_of_element_located((By.ID, "consent-required-heading"))).text == "Consent required"
+    assert not driver.find_element(By.CLASS_NAME, "tabs").is_displayed()
+    assert not driver.find_element(By.CLASS_NAME, "blocked-users-count").is_displayed()
+    popup_handle = driver.current_window_handle
+    previous = set(driver.window_handles)
+    driver.find_element(By.LINK_TEXT, "Review disclosure").click()
+    wait.until(EC.new_window_is_opened(previous))
+    driver.switch_to.window((set(driver.window_handles) - previous).pop())
+    wait.until(EC.url_to_be(origin + "/src/pages/consent/index.html"))
+    wait.until(EC.visibility_of_element_located((By.ID, "accept")))
+
     # Reconsent must resume Queue operations while preserving the active anonymous 429 cooldown.
     wait.until(EC.element_to_be_clickable((By.ID, "accept"))).click()
     driver.switch_to.window(popup_handle)
+    wait.until(EC.visibility_of_element_located((By.ID, "button-general")))
+    driver.close()
+    driver.switch_to.window(control_handle)
     wait.until(lambda d: async_call(d, "return (await api.storage.local.get('startupConsentVersion')).startupConsentVersion;") == 1)
     reconsent_check = async_call(driver, """
         const user = { user_id: '900014', user: { name: 'Reconsent wd', screen_name: 'reconsent_wd' }, reason: 1 };
@@ -401,7 +439,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
         });
     """, resumed["result"]["token"]) == {"status": "SUCCESS", "result": True}
 
-    open_page(driver, origin + "/src/pages/integrations/index.html", firefox)
+    open_page(driver, integrations_url, firefox)
     wait.until(EC.visibility_of_element_located((By.ID, "integrations-warning")))
     assert not driver.find_element(By.ID, "integrations-ui").is_displayed()
     assert not driver.find_element(By.ID, "consent-accept").is_enabled()

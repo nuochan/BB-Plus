@@ -2,10 +2,11 @@ import { api, DefaultOptions, logstr } from '../constants.js';
 import { abbreviate, clearSafelist, commafy, exportSafelist } from '../utilities.js';
 import { QueueLength } from '../background/db.js';
 import { FixedIntervalSeconds, normalizeActionPacing } from '../models/pacing.js';
-import { LocalResetPendingKey } from '../models/startup_consent.js';
+import { hasStartupConsent, LocalResetPendingKey, StartupConsentDefaults } from '../models/startup_consent.js';
 import {
 	applyDocumentI18n,
 	DefaultLanguage,
+	loadLocale,
 	normalizeLanguagePreference,
 	resolveActiveLocale,
 	t,
@@ -15,6 +16,8 @@ import type { SupportedLocale } from '../i18n/index.js';
 import './style.css';
 
 let currentLocale: SupportedLocale = resolveActiveLocale(DefaultLanguage);
+let consentUnavailable = false;
+let uninstallFailed = false;
 
 function formatSeconds(seconds: number | string): string {
 	return t(currentLocale, 'popup.appearance.secondsShort', { seconds });
@@ -194,9 +197,6 @@ function updateDisallowedWordsInUsernames(changeEvent: Event) {
 		.then(() => updateSavedStatus('blockstrings-status'));
 }
 
-// start this immediately so that it's ready when the document loads
-const popupPromise = api.storage.local.get({ popupActiveTab: 'general' });
-
 function updateSavedStatus(name: string, savedText?: string) {
 	const label = savedText ?? t(currentLocale, 'common.saved');
 	// Update status to let user know options were saved.
@@ -217,6 +217,16 @@ function applyPopupLocale(locale: SupportedLocale) {
 	currentLocale = locale;
 	applyDocumentI18n(document, locale);
 	document.title = t(locale, 'pageTitle.popup');
+	if (consentUnavailable) {
+		const heading = document.getElementById('consent-required-heading');
+		const message = document.getElementById('consent-required-message');
+		if (heading) heading.textContent = t(locale, 'popup.consent.unavailableHeading');
+		if (message) message.textContent = t(locale, 'popup.consent.unavailableMessage');
+	}
+	if (uninstallFailed) {
+		const status = document.getElementById('uninstall-status');
+		if (status) status.textContent = t(locale, 'popup.consent.stillInstalled');
+	}
 	refreshPopupTimerDisplay();
 }
 
@@ -271,8 +281,72 @@ function configureActionPacing(value: Config['actionPacing']) {
 }
 
 // restore state from storage
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+	api.storage.local.onChanged.addListener(items => {
+		const consent = items.startupConsentVersion;
+		const reset = items[LocalResetPendingKey];
+		if (consent?.newValue !== consent?.oldValue || reset?.newValue !== reset?.oldValue) {
+			document.body.classList.remove('settings-ready');
+			window.location.reload();
+		}
+	});
+
 	applyPopupLocale(currentLocale);
+	const languageSelect = document.getElementById('language-select') as HTMLSelectElement | null;
+	watchLocale((locale, preference) => {
+		if (languageSelect) languageSelect.value = preference;
+		applyPopupLocale(locale);
+	});
+
+	const [startup, localeResult] = await Promise.all([
+		api.storage.local
+			.get({
+				...StartupConsentDefaults,
+				[LocalResetPendingKey]: false,
+				popupActiveTab: 'general',
+			})
+			.catch(error => {
+				console.error(logstr, 'could not read startup consent', error);
+				return null;
+			}),
+		loadLocale().catch(() => null),
+	]);
+	if (localeResult) {
+		applyPopupLocale(localeResult.locale);
+	}
+	if (!startup || !hasStartupConsent(startup) || startup[LocalResetPendingKey]) {
+		if (!startup) {
+			consentUnavailable = true;
+			document.getElementById('consent-required-heading')!.textContent = t(
+				currentLocale,
+				'popup.consent.unavailableHeading',
+			);
+			document.getElementById('consent-required-message')!.textContent = t(
+				currentLocale,
+				'popup.consent.unavailableMessage',
+			);
+		}
+		const uninstall = document.querySelector<HTMLButtonElement>('#uninstall')!;
+		const status = document.getElementById('uninstall-status')!;
+		uninstall.addEventListener('click', async () => {
+			uninstall.disabled = true;
+			uninstallFailed = false;
+			status.textContent = '';
+			try {
+				if (typeof api.management?.uninstallSelf !== 'function') {
+					throw new Error('uninstall unavailable');
+				}
+				await api.management.uninstallSelf({ showConfirmDialog: true });
+			} catch {
+				uninstallFailed = true;
+				status.textContent = t(currentLocale, 'popup.consent.stillInstalled');
+			} finally {
+				uninstall.disabled = false;
+			}
+		});
+		document.getElementById('consent-required')!.hidden = false;
+		return;
+	}
 
 	const version = document.getElementById('version') as HTMLElement;
 	version.textContent = `v${api.runtime.getManifest().version}`;
@@ -355,12 +429,8 @@ document.addEventListener('DOMContentLoaded', () => {
 	registerTab('moderation');
 	registerTab('appearance');
 	registerTab('advanced', { scroll: true });
-	popupPromise
-		.then(items =>
-			// change old installation tabs to general tab on first startup
-			tabs.hasOwnProperty(items.popupActiveTab) ? items : { popupActiveTab: 'general' },
-		)
-		.then(items => selectTab(items.popupActiveTab));
+	selectTab(tabs.hasOwnProperty(startup.popupActiveTab) ? startup.popupActiveTab : 'general');
+	document.body.classList.add('settings-ready');
 
 	// checkboxes
 	const blockedUsersCount = document.getElementById('blocked-users-count') as HTMLElement;
@@ -386,12 +456,6 @@ document.addEventListener('DOMContentLoaded', () => {
 	const skipCheckmark = document.getElementById('skip-checkmark') as HTMLInputElement;
 	const disallowedWordsCheckmark = document.getElementById('blockstrings') as HTMLInputElement;
 	const disallowedWordsInput = document.getElementById('blockstrings-input') as HTMLInputElement;
-	const languageSelect = document.getElementById('language-select') as HTMLSelectElement | null;
-
-	watchLocale((locale, preference) => {
-		if (languageSelect) languageSelect.value = preference;
-		applyPopupLocale(locale);
-	});
 
 	api.storage.sync.get(DefaultOptions).then(_config => {
 		const config = _config as Config;
