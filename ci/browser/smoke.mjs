@@ -252,9 +252,71 @@ try {
   await readyTab.evaluate(() => fetch('/i/api/graphql/fixture/HomeTimeline', {
     headers: { authorization: 'Bearer fixture', 'x-csrf-token': 'fixture_csrf' },
   }));
-  await page.waitForFunction(async key => Boolean((await chrome.storage.local.get(key))[key]), leaseKey);
+  let firstLease = null;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    firstLease = await page.evaluate(async key => (await chrome.storage.local.get(key))[key] ?? null, leaseKey);
+    if (firstLease?.refId) break;
+    await page.waitForTimeout(100);
+  }
+  assert.ok(firstLease?.refId, 'an authenticated X tab must acquire the consumer lease');
+  // A second authenticated X tab must respect the existing consumer lease.
+  const secondTab = await context.newPage();
+  await secondTab.goto('https://x.com/');
+  await secondTab.waitForFunction(() => !window.fetch.toString().includes('[native code]'));
+  await secondTab.evaluate(() => fetch('/i/api/graphql/fixture/HomeTimeline', {
+    headers: { authorization: 'Bearer fixture', 'x-csrf-token': 'fixture_csrf' },
+  }));
+  await secondTab.waitForTimeout(250);
+  const contestedLease = await page.evaluate(async key => (await chrome.storage.local.get(key))[key], leaseKey);
+  assert.equal(contestedLease?.refId, firstLease.refId, 'a second X tab must not steal an active consumer lease');
+  // A 401/403 logout broadcast must clear tab credentials and release the lease.
+  await page.evaluate(() => chrome.storage.local.set({ MultiTabEvent: { type: 'UserLogoutEvent' } }));
+  let leaseAfterLogout = firstLease;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    leaseAfterLogout = await page.evaluate(async key => (await chrome.storage.local.get(key))[key] ?? null, leaseKey);
+    if (leaseAfterLogout === null) break;
+    await page.waitForTimeout(100);
+  }
+  assert.equal(leaseAfterLogout, null, 'UserLogoutEvent must release the active consumer lease');
+  await secondTab.close();
   await readyTab.close();
   await xPage.close();
+
+  // Protection check: manual and MXGA safelists persist, MXGA removes queued rows,
+  // and queue import skips both safelists.
+  const protectedManual = { user_id: '1015', user: { name: 'Protected manual', screen_name: 'protected_manual' }, reason: 1 };
+  const protectedMxga = { user_id: '1016', user: { name: 'Protected mxga', screen_name: 'protected_mxga' }, reason: 1 };
+  const safelistResult = await page.evaluate(async mxgaUser => {
+    const added = await chrome.runtime.sendMessage({ action: 'add_user_to_queue', data: mxgaUser });
+    if (added.status !== 'SUCCESS') throw new Error('Could not enqueue safelist fixture');
+    const manual = await chrome.runtime.sendMessage({
+      action: 'change_safelist',
+      data: { kind: 'manual-add', entries: [['1015', 'protected_manual']] },
+    });
+    const mxga = await chrome.runtime.sendMessage({
+      action: 'change_safelist',
+      data: { kind: 'mxga-add', ids: ['1016'] },
+    });
+    const unblocked = (await chrome.storage.sync.get('unblocked')).unblocked;
+    return { manual, mxga, unblocked };
+  }, protectedMxga);
+  assert.equal(safelistResult.manual.status, 'SUCCESS');
+  assert.equal(safelistResult.unblocked?.['1015'], 'protected_manual');
+  assert.equal(safelistResult.mxga.status, 'SUCCESS');
+  assert.equal(safelistResult.mxga.result.queueUpdate, 'complete');
+  const afterSafelist = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
+  assert.deepEqual(afterSafelist, { status: 'SUCCESS', result: { status: 'empty' } },
+    'MXGA safelisted account must be removed from the queue');
+  const safelistImportPage = await context.newPage();
+  await safelistImportPage.goto(origin + '/src/pages/queue/index.html');
+  const safelistImport = await safelistImportPage.evaluate(users => chrome.runtime.sendMessage({
+    action: 'import_queue',
+    data: { users },
+  }), [protectedManual, protectedMxga]);
+  assert.equal(safelistImport.status, 'SUCCESS');
+  assert.equal(safelistImport.result.added, 0, 'safelisted accounts must not be imported');
+  assert.equal(safelistImport.result.safelisted, 2, 'both manual and MXGA safelists must exclude imports');
+  await safelistImportPage.close();
 
   const uncertain = {
     user_id: '1004', user: { name: 'Unconfirmed account', screen_name: 'unconfirmed' }, reason: 1,
@@ -369,8 +431,107 @@ try {
   await page.locator('#integrations-warning').waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, [], 'extension pages must not throw uncaught errors');
+
+  // Seed state before a full browser + MV3 service worker restart on the same profile:
+  // one held action, one pending action under a shared 429 cooldown, History, and synced safelist.
+  const cooldownDeadline = Date.now() + 120_000;
+  await worker.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 120_000;
+  });
+  await page.evaluate(async ({ retryAt }) => {
+    const send = (action, data) => chrome.runtime.sendMessage({ action, data });
+    const heldUser = { user_id: '2001', user: { name: 'Restart held', screen_name: 'restart_held' }, reason: 1 };
+    const queuedUser = { user_id: '2002', user: { name: 'Restart queued', screen_name: 'restart_queued' }, reason: 1 };
+    await send('add_user_to_queue', heldUser);
+    const heldClaim = await send('claim_user_from_queue');
+    if (heldClaim.result?.user?.user_id !== '2001') throw new Error('Restart held fixture could not claim');
+    const heldBegin = await send('begin_queued_action', { token: heldClaim.result.token });
+    if (!Number.isFinite(heldBegin.result)) throw new Error('Restart held fixture could not begin');
+    const heldDone = await send('finish_queued_action', { token: heldClaim.result.token, outcome: { kind: 'hold' } });
+    if (!heldDone.result) throw new Error('Restart held fixture could not hold');
+    // Advance past the per-block gap in IndexedDB control only by adding the queued user and
+    // writing a shared 429 cooldown via a second reservation.
+    await send('add_user_to_queue', queuedUser);
+    await new Promise((resolve, reject) => {
+      const open = indexedDB.open('blue-blocker-db');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('block_queue', 'readwrite');
+        const store = tx.objectStore('block_queue');
+        const req = store.get(['bb-plus', 'delivery']);
+        req.onsuccess = () => {
+          const control = req.result ?? { user_id: ['bb-plus', 'delivery'] };
+          control.notBefore = 0;
+          store.put(control);
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+    const limitedClaim = await send('claim_user_from_queue');
+    if (limitedClaim.result?.user?.user_id !== '2002') throw new Error('Restart cooldown fixture could not claim');
+    const limitedBegin = await send('begin_queued_action', { token: limitedClaim.result.token });
+    if (!Number.isFinite(limitedBegin.result)) throw new Error('Restart cooldown fixture could not begin');
+    const limitedDone = await send('finish_queued_action', {
+      token: limitedClaim.result.token,
+      userId: '2002',
+      outcome: { kind: 'release', retryAt },
+    });
+    if (!limitedDone.result) throw new Error('Restart cooldown fixture could not persist 429 cooldown');
+  }, { retryAt: cooldownDeadline });
+
   await checkQueueDatabase(context);
-  console.log('Chromium smoke passed: service worker, popup, consent page, integration warning/accept/revoke');
+  await context.close();
+  context = null;
+
+  // Relaunch Chromium on the same persistent profile to verify real browser + MV3 service
+  // worker restart recovery of IndexedDB (held row, pending row, shared 429 cooldown) and
+  // synced safelist. Note: --load-extension fires onInstalled(reason='install') on launch,
+  // so re-accept startup consent before querying the restarted worker.
+  context = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium',
+    headless: true,
+    args: [
+      '--disable-extensions-except=' + extension,
+      '--load-extension=' + extension,
+    ],
+  });
+  context.setDefaultTimeout(15000);
+  const restartedWorker = context.serviceWorkers().find(isExtensionWorker)
+    ?? await context.waitForEvent('serviceworker', {
+      predicate: isExtensionWorker,
+      timeout: 30000,
+    });
+  const restartedId = new URL(restartedWorker.url()).host;
+  assert.equal(restartedId, id, 'restarted profile must preserve extension identity');
+  const restartedPage = await context.newPage();
+  const restartedErrors = [];
+  restartedPage.on('pageerror', error => restartedErrors.push(error.message));
+  await restartedPage.goto('chrome-extension://' + restartedId + '/' + manifest.action.default_popup);
+  await restartedPage.locator('body').waitFor({ state: 'visible' });
+  const restartedConsent = await context.newPage();
+  await restartedConsent.goto('chrome-extension://' + restartedId + '/src/pages/consent/index.html');
+  await restartedConsent.locator('#accept').click();
+  await restartedPage.waitForFunction(async () => (await chrome.storage.local.get('startupConsentVersion')).startupConsentVersion === 1);
+  const restartedState = await restartedPage.evaluate(async () => {
+    const unblocked = (await chrome.storage.sync.get('unblocked')).unblocked;
+    const waiting = await chrome.runtime.sendMessage({ action: 'claim_user_from_queue' });
+    return { unblocked, waiting };
+  });
+  assert.equal(restartedState.unblocked?.['1015'], 'protected_manual', 'synced safelist must survive browser restart');
+  assert.equal(restartedState.waiting.status, 'SUCCESS');
+  assert.equal(restartedState.waiting.result.status, 'waiting', 'shared 429 cooldown must survive browser restart');
+  assert.ok(restartedState.waiting.result.retryAt >= cooldownDeadline, 'persisted cooldown deadline must survive restart');
+  const restartedQueue = await context.newPage();
+  await restartedQueue.goto('chrome-extension://' + restartedId + '/src/pages/queue/index.html');
+  await restartedQueue.getByText('Outcome unknown.', { exact: false }).waitFor();
+  await restartedQueue.getByText('@restart_queued', { exact: false }).waitFor();
+  await restartedQueue.close();
+  await restartedPage.close();
+  assert.deepEqual(restartedErrors, [], 'restarted extension pages must not throw uncaught errors');
+  console.log('Chromium smoke passed: service worker, popup, consent page, integration warning/accept/revoke, cross-tab lease/logout, safelist, and restart recovery');
 } finally {
   await context?.close();
   await rm(profile, { recursive: true, force: true });
