@@ -13,71 +13,76 @@
 		<main>
 			<section id="integrations-warning" aria-labelledby="warning-heading" hidden>
 				<header>
-					<h1 id="warning-heading">Third-party integrations</h1>
-					<p>
+					<h1 id="warning-heading" data-i18n="integrations.warningHeading">Third-party integrations</h1>
+					<p data-i18n="integrations.warningIntro">
 						BB-Plus can send X account data to an extension you configure and accept
 						mute or block requests from it.
 					</p>
 				</header>
 				<div class="warning-panel">
-					<h2>Before you continue</h2>
+					<h2 data-i18n="integrations.beforeContinue">Before you continue</h2>
 					<ul>
 						<li>
-							<strong>Data shared</strong>
-							<p>
+							<strong data-i18n="integrations.dataSharedTitle">Data shared</strong>
+							<p data-i18n="integrations.dataSharedBody">
 								BB-Plus shares the numeric X account ID and handle with an extension
 								you enable for sending.
 							</p>
 						</li>
 						<li>
-							<strong>Third-party privacy</strong>
-							<p>
+							<strong data-i18n="integrations.privacyTitle">Third-party privacy</strong>
+							<p data-i18n="integrations.privacyBody">
 								BB-Plus does not control the other extension. Its own privacy policy
 								applies. Only enable extensions you trust.
 							</p>
 						</li>
 						<li>
-							<strong>Revoke consent</strong>
-							<p>You can revoke consent at any time to disable every integration.</p>
+							<strong data-i18n="integrations.revokeTitle">Revoke consent</strong>
+							<p data-i18n="integrations.revokeBody">You can revoke consent at any time to disable every integration.</p>
 						</li>
 					</ul>
 					<div class="warning-consent">
 						<label class="consent-check">
 							<input type="checkbox" id="consent-check" />
-							<span>I understand, and I accept this data sharing.</span>
+							<span data-i18n="integrations.consentLabel">I understand, and I accept this data sharing.</span>
 						</label>
 						<div class="warning-actions">
-							<button id="consent-accept" type="button" disabled>Continue</button>
-							<button id="consent-cancel" type="button">Cancel</button>
+							<button id="consent-accept" type="button" disabled data-i18n="integrations.continue">Continue</button>
+							<button id="consent-cancel" type="button" data-i18n="integrations.cancel">Cancel</button>
 						</div>
 					</div>
 				</div>
 			</section>
 
 			<section id="integrations-ui" hidden>
-				<h1>Manage Third-Party Integrations</h1>
-				<p class="subtitle">allow other extensions to connect to BB-Plus</p>
+				<h1 data-i18n="integrations.manageHeading">Manage Third-Party Integrations</h1>
+				<p class="subtitle" data-i18n="integrations.manageSubtitle">allow other extensions to connect to BB-Plus</p>
 				<div id="integrations">
 					<div>
 						<select>
-							<option value="0">disabled</option>
-							<option value="1">receive only</option>
-							<option value="2">send only</option>
-							<option value="3">send and receive</option>
+							<option value="0" data-i18n="integrations.state.disabled">disabled</option>
+							<option value="1" data-i18n="integrations.state.receiveOnly">receive only</option>
+							<option value="2" data-i18n="integrations.state.sendOnly">send only</option>
+							<option value="3" data-i18n="integrations.state.sendAndReceive">send and receive</option>
 						</select>
 						<input
 							class="button"
 							placeholder="external extension id"
+							data-i18n-placeholder="integrations.placeholder.id"
 							autocomplete="off" />
-						<input class="button" placeholder="extension name" autocomplete="off" />
-						<button>Remove</button>
+						<input
+							class="button"
+							placeholder="extension name"
+							data-i18n-placeholder="integrations.placeholder.name"
+							autocomplete="off" />
+						<button data-i18n="integrations.remove">Remove</button>
 					</div>
 				</div>
 				<div class="buttons">
 					<span id="save-status"></span>
-					<button id="save-button">Save</button>
-					<button id="add-button">Add New</button>
-					<button id="revoke-button">Revoke consent and disable all</button>
+					<button id="save-button" data-i18n="integrations.save">Save</button>
+					<button id="add-button" data-i18n="integrations.addNew">Add New</button>
+					<button id="revoke-button" data-i18n="integrations.revokeAll">Revoke consent and disable all</button>
 				</div>
 			</section>
 		</main>

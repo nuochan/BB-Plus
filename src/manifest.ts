@@ -3,8 +3,9 @@ import { defineManifest } from '@crxjs/vite-plugin';
 export default defineManifest({
 	name: 'BB-Plus',
 	short_name: 'BB-Plus',
-	description: 'Mutes or blocks paid blue-check accounts on X. Local-only, reversible, open source.',
-	version: '1.0.3',
+	description: '__MSG_extensionDescription__',
+	default_locale: 'en',
+	version: '1.1.0',
 	homepage_url: 'https://github.com/nuochan/BB-Plus',
 	manifest_version: 3,
 	incognito: 'not_allowed',

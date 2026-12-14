@@ -13,10 +13,11 @@
 		<span id="version"></span>
 		<h2><img src="/icon/icon-128.png" alt="BB-Plus" style="height: 1.2em" /> BB-Plus</h2>
 		<p class="blocked-users-count">
-			handled
+			<span data-i18n="popup.handledPrefix">handled</span>
 			<a id="blocked-users-count" href="/src/pages/history/index.html" target="_blank"></a>
-			accounts so far! (<span id="blocked-user-queue-length"></span> queued:
-			<a href="/src/pages/queue/index.html" target="_blank">view</a>)
+			<span data-i18n="popup.handledSuffix">accounts so far! (</span><span id="blocked-user-queue-length"></span>
+			<span data-i18n="popup.queuedMiddle">queued:</span>
+			<a href="/src/pages/queue/index.html" target="_blank" data-i18n="popup.queuedView">view</a><span data-i18n="popup.queuedClose">)</span>
 		</p>
 		<div class="tabs">
 			<a id="button-general">
@@ -27,7 +28,7 @@
 							d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z" />
 					</g>
 				</svg>
-				<span>General</span>
+				<span data-i18n="popup.tab.general">General</span>
 				<div class="border"></div>
 			</a>
 			<div class="separator"></div>
@@ -39,7 +40,7 @@
 							d="M23,12l-2.44-2.79l0.34-3.69l-3.61-0.82L15.4,1.5L12,2.96L8.6,1.5L6.71,4.69L3.1,5.5L3.44,9.2L1,12l2.44,2.79l-0.34,3.7 l3.61,0.82L8.6,22.5l3.4-1.47l3.4,1.46l1.89-3.19l3.61-0.82l-0.34-3.69L23,12z M10.09,16.72l-3.8-3.81l1.48-1.48l2.32,2.33 l5.85-5.87l1.48,1.48L10.09,16.72z" />
 					</g>
 				</svg>
-				<span>Twitter Blue</span>
+				<span data-i18n="popup.tab.verified">Twitter Blue</span>
 				<div class="border"></div>
 			</a>
 			<div class="separator"></div>
@@ -48,7 +49,7 @@
 					<path
 						d="M157.687,230.281a12.728,12.728,0,0,1-18-18L156,196,0,40V0H40L196,156l16.281-16.312a12.728,12.728,0,0,1,18,18L203,185l49.281,49.281a12.728,12.728,0,0,1-18,18L185,203ZM174,178l4-4L27,23H23v4Z" />
 				</svg>
-				<span>Moderation</span>
+				<span data-i18n="popup.tab.moderation">Moderation</span>
 				<div class="border"></div>
 			</a>
 			<div class="separator"></div>
@@ -58,11 +59,11 @@
 					<path
 						d="M7 14c-1.66 0-3 1.34-3 3 0 1.31-1.16 2-2 2 .92 1.22 2.49 2 4 2 2.21 0 4-1.79 4-4 0-1.66-1.34-3-3-3zm13.71-9.37l-1.34-1.34c-.39-.39-1.02-.39-1.41 0L9 12.25 11.75 15l8.96-8.96c.39-.39.39-1.02 0-1.41z" />
 				</svg>
-				<span>Appearance</span>
+				<span data-i18n="popup.tab.appearance">Appearance</span>
 				<div class="border"></div>
 			</a>
 			<div class="separator"></div>
-			<a id="button-advanced" href="#advanced" aria-controls="advanced" title="Advanced">
+			<a id="button-advanced" href="#advanced" aria-controls="advanced" title="Advanced" data-i18n-title="popup.tab.advanced">
 				<svg viewBox="0 0 24 24" class="material-icons" aria-hidden="true">
 					<path
 						d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h2m4 0h10M10 4v4m4 2v4m-8 2v4"
@@ -71,7 +72,7 @@
 						stroke-width="2"
 						stroke-linecap="round" />
 				</svg>
-				<span>Advanced</span>
+				<span data-i18n="popup.tab.advanced">Advanced</span>
 				<div class="border"></div>
 			</a>
 		</div>
@@ -97,7 +98,7 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>pause user collection</p>
+					<p data-i18n="popup.general.pauseCollection">pause user collection</p>
 				</label>
 				<span name="suspend-block-collection-status"></span>
 			</div>
@@ -106,7 +107,7 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>show a popup for each handled account</p>
+					<p data-i18n="popup.general.showPopups">show a popup for each handled account</p>
 				</label>
 				<span name="show-block-popups-status"></span>
 			</div>
@@ -115,7 +116,7 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>mute users instead of blocking them</p>
+					<p data-i18n="popup.general.muteInsteadOfBlock">mute users instead of blocking them</p>
 				</label>
 				<span name="mute-instead-of-block-status"></span>
 			</div>
@@ -124,7 +125,7 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>block people I follow</p>
+					<p data-i18n="popup.general.blockFollowing">block people I follow</p>
 				</label>
 				<span name="block-following-status"></span>
 			</div>
@@ -133,7 +134,7 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>block people who follow me</p>
+					<p data-i18n="popup.general.blockFollowers">block people who follow me</p>
 				</label>
 				<span name="block-followers-status"></span>
 			</div>
@@ -142,13 +143,24 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>skip blocking retweets from people I follow</p>
+					<p data-i18n="popup.general.skipFollowingQrts">skip blocking retweets from people I follow</p>
 				</label>
 				<span name="skip-following-qrts-status"></span>
 			</div>
+			<div class="option language-option">
+				<label for="language-select" data-i18n="common.language">Language</label>
+				<div class="language-control">
+					<select id="language-select" name="language">
+						<option value="auto" data-i18n="common.languageAuto">Auto (Browser)</option>
+						<option value="en">English</option>
+						<option value="zh-Hans">简体中文</option>
+					</select>
+					<span name="language-status"></span>
+				</div>
+			</div>
 			<section class="settings-section" aria-labelledby="startup-disclosure-heading">
-				<h3 id="startup-disclosure-heading">Privacy</h3>
-				<a href="/src/pages/consent/index.html" target="_blank" rel="noopener">Review or withdraw consent</a>
+				<h3 id="startup-disclosure-heading" data-i18n="popup.general.privacyHeading">Privacy</h3>
+				<a href="/src/pages/consent/index.html" target="_blank" rel="noopener" data-i18n="popup.general.reviewConsent">Review or withdraw consent</a>
 			</section>
 		</div>
 		<div class="tab" id="verified">
@@ -157,13 +169,13 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>skip blue checkmark users</p>
+					<p data-i18n="popup.verified.skipCheckmark">skip blue checkmark users</p>
 				</label>
 				<span name="skip-checkmark-status"></span>
 			</div>
 			<div class="skip-checkmark option" name="skip-checkmark-option">
 				<p>
-					∟ Twitter Blue users will not be handled!
+					<span data-i18n="popup.verified.skipCheckmarkWarn">∟ Twitter Blue users will not be handled!</span>
 					<img src="/icon/warn.png" alt="⚠️" class="emoji" />
 				</p>
 			</div>
@@ -171,11 +183,12 @@
 				<label
 					for="skip-verified"
 					name="skip-verified"
-					title="Uses a fixed snapshot from 4 April 2023; legacy verification ended in 2023.">
+					title="Uses a fixed snapshot from 4 April 2023; legacy verification ended in 2023."
+					data-i18n-title="popup.verified.skipLegacyTitle">
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>skip legacy verified users</p>
+					<p data-i18n="popup.verified.skipLegacy">skip legacy verified users</p>
 				</label>
 				<span name="skip-verified-status"></span>
 			</div>
@@ -186,7 +199,7 @@
 					</div>
 					<!-- prettier-ignore -->
 					<p>
-						skip users verified via businesses (<svg
+						<span data-i18n="popup.verified.skipBusinessPrefix">skip users verified via businesses (</span><svg
 							viewBox="0 0 22 22"
 							role="img"
 							class="gold-check"
@@ -228,7 +241,7 @@
 										fill="#d18800"></path>
 								</g>
 							</g>
-						</svg>)
+						</svg><span data-i18n="popup.verified.skipBusinessSuffix">)</span>
 					</p>
 				</label>
 				<span name="skip-affiliated-status"></span>
@@ -238,12 +251,12 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>skip government-verified accounts</p>
+					<p data-i18n="popup.verified.skipGovernment">skip government-verified accounts</p>
 				</label>
 				<span name="skip-government-status"></span>
 			</div>
 			<div class="option" name="skip-government-warning" style="display: none">
-				<p>⚠️ government-verified accounts can now be muted or blocked.</p>
+				<p data-i18n="popup.verified.skipGovernmentWarn">⚠️ government-verified accounts can now be muted or blocked.</p>
 			</div>
 			<div class="option" data-bb-skip-checkmark="">
 				<label for="skip-1mplus" name="skip-1mplus">
@@ -251,8 +264,9 @@
 						<div></div>
 					</div>
 					<p>
-						skip users with over
-						<span name="skip-follower-count-value">500</span> followers
+						<span data-i18n="popup.verified.skipFollowersPrefix">skip users with over</span>
+						<span name="skip-follower-count-value">500</span>
+						<span data-i18n="popup.verified.skipFollowersSuffix">followers</span>
 					</p>
 				</label>
 				<span name="skip-1mplus-status"></span>
@@ -261,7 +275,11 @@
 				class="skip-follower-count option"
 				name="skip-follower-count-option"
 				data-bb-skip-checkmark="">
-				<p>∟ threshold: <input type="number" name="skip-follower-count" /> followers</p>
+				<p>
+					<span data-i18n="popup.verified.thresholdPrefix">∟ threshold:</span>
+					<input type="number" name="skip-follower-count" />
+					<span data-i18n="popup.verified.thresholdSuffix">followers</span>
+				</p>
 				<span name="skip-follower-count-status"></span>
 			</div>
 			<div class="option">
@@ -269,13 +287,13 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>block users that use blue features</p>
+					<p data-i18n="popup.verified.blockForUse">block users that use blue features</p>
 				</label>
 				<span name="block-for-use-status"></span>
 			</div>
 			<div class="block-for-use option" name="block-for-use-option">
 				<p>
-					∟ this option blocks legacy verified users!
+					<span data-i18n="popup.verified.warnBlocksLegacy">∟ this option blocks legacy verified users!</span>
 					<img src="/icon/warn.png" alt="⚠️" class="emoji" />
 				</p>
 			</div>
@@ -286,13 +304,13 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>block users that mention @grok</p>
+					<p data-i18n="popup.moderation.blockForGrok">block users that mention @grok</p>
 				</label>
 				<span name="block-for-grok-status"></span>
 			</div>
 			<div class="block-for-grok option" name="block-for-grok-option">
 				<p>
-					∟ this option blocks unverified users!
+					<span data-i18n="popup.moderation.warnBlocksUnverified">∟ this option blocks unverified users!</span>
 					<img src="/icon/warn.png" alt="⚠️" class="emoji" />
 				</p>
 			</div>
@@ -301,13 +319,13 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>block users that promote tweets</p>
+					<p data-i18n="popup.moderation.blockPromoted">block users that promote tweets</p>
 				</label>
 				<span name="block-promoted-tweets-status"></span>
 			</div>
 			<div class="block-promoted-tweets option" name="block-promoted-tweets-option">
 				<p>
-					∟ this option blocks legacy verified users!
+					<span data-i18n="popup.verified.warnBlocksLegacy">∟ this option blocks legacy verified users!</span>
 					<img src="/icon/warn.png" alt="⚠️" class="emoji" />
 				</p>
 			</div>
@@ -316,7 +334,7 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>block users with words in their name</p>
+					<p data-i18n="popup.moderation.blockWords">block users with words in their name</p>
 				</label>
 				<span name="blockstrings-status"></span>
 			</div>
@@ -324,9 +342,10 @@
 				<textarea
 					name="blockstrings-input"
 					placeholder="Comma separated, Emojis allowed."
+					data-i18n-placeholder="popup.moderation.blockWordsPlaceholder"
 					id="blockstrings-input"></textarea>
 				<p>
-					∟ this option blocks unverified users!
+					<span data-i18n="popup.moderation.warnBlocksUnverified">∟ this option blocks unverified users!</span>
 					<img src="/icon/warn.png" alt="⚠️" class="emoji" />
 				</p>
 			</div>
@@ -337,7 +356,7 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>show a popup for each handled account</p>
+					<p data-i18n="popup.general.showPopups">show a popup for each handled account</p>
 				</label>
 				<span name="show-block-popups-status"></span>
 			</div>
@@ -346,25 +365,25 @@
 					<div class="checkmark">
 						<div></div>
 					</div>
-					<p>silent mode (hide all popups and errors)</p>
+					<p data-i18n="popup.appearance.silentMode">silent mode (hide all popups and errors)</p>
 				</label>
 				<span name="silent-mode-status"></span>
 			</div>
 			<div class="toasts-location option" name="show-block-popups-option">
 				<p>
-					∟ popup location:
+					<span data-i18n="popup.appearance.popupLocation">∟ popup location:</span>
 					<select name="toasts-location">
-						<option value="top-right">top right</option>
-						<option value="top-left">top left</option>
-						<option value="bottom-left">bottom left</option>
-						<option value="bottom-right">bottom right</option>
+						<option value="top-right" data-i18n="popup.appearance.topRight">top right</option>
+						<option value="top-left" data-i18n="popup.appearance.topLeft">top left</option>
+						<option value="bottom-left" data-i18n="popup.appearance.bottomLeft">bottom left</option>
+						<option value="bottom-right" data-i18n="popup.appearance.bottomRight">bottom right</option>
 					</select>
 				</p>
 				<span name="toasts-location-status"></span>
 			</div>
 			<div name="show-block-popups-option">
 				<div class="option">
-					<p>popup timer</p>
+					<p data-i18n="popup.appearance.popupTimer">popup timer</p>
 					<span name="popup-timer-status"></span>
 				</div>
 				<div class="slider">
@@ -377,40 +396,40 @@
 			<form id="action-pacing-settings" class="pacing-settings">
 				<fieldset disabled>
 					<div class="pacing-row">
-						<label for="action-pacing-mode">Action pacing</label>
+						<label for="action-pacing-mode" data-i18n="popup.advanced.pacingMode">Action pacing</label>
 						<select id="action-pacing-mode" aria-describedby="action-pacing-help">
-							<option value="randomized">Randomized</option>
-							<option value="fixed">Fixed interval</option>
+							<option value="randomized" data-i18n="popup.advanced.pacingRandomized">Randomized</option>
+							<option value="fixed" data-i18n="popup.advanced.pacingFixed">Fixed interval</option>
 						</select>
 					</div>
 					<div id="action-pacing-fixed" class="pacing-row" hidden>
-						<label for="action-pacing-interval">Interval in seconds</label>
+						<label for="action-pacing-interval" data-i18n="popup.advanced.pacingInterval">Interval in seconds</label>
 						<input id="action-pacing-interval" type="number" step="1" required disabled />
 					</div>
-					<p id="action-pacing-help">Startup waits, batch rests, and cooldowns apply in both modes.</p>
+					<p id="action-pacing-help" data-i18n="popup.advanced.pacingHelp">Startup waits, batch rests, and cooldowns apply in both modes.</p>
 					<div class="pacing-row">
-						<button class="button" type="submit">Save pacing</button>
+						<button class="button" type="submit" data-i18n="popup.advanced.savePacing">Save pacing</button>
 						<span id="action-pacing-status" role="status"></span>
 					</div>
 				</fieldset>
 			</form>
 			<section class="settings-section" aria-labelledby="advanced-imports-heading">
-				<h3 id="advanced-imports-heading">Import tools</h3>
+				<h3 id="advanced-imports-heading" data-i18n="popup.advanced.importToolsHeading">Import tools</h3>
 				<ul>
-					<li><a href="/src/pages/import/index.html" target="_blank" rel="noopener">MXGA lists</a></li>
-					<li><a href="/src/pages/queue/index.html#importer" target="_blank" rel="noopener">Import block queue</a></li>
+					<li><a href="/src/pages/import/index.html" target="_blank" rel="noopener" data-i18n="popup.advanced.mxgaLists">MXGA lists</a></li>
+					<li><a href="/src/pages/queue/index.html#importer" target="_blank" rel="noopener" data-i18n="popup.advanced.importQueue">Import block queue</a></li>
 				</ul>
 				<div class="pacing-row safelist-actions">
-					<span>Safelist</span>
-					<a href="/src/pages/safelist/index.html" target="_blank" rel="noopener" class="button" aria-label="Import safelist">Import</a>
-					<button name="export-safelist" type="button" class="button" aria-label="Export safelist">Export</button>
-					<button name="clear-safelist" type="button" class="button" aria-label="Clear safelist">Clear</button>
+					<span data-i18n="popup.advanced.safelist">Safelist</span>
+					<a href="/src/pages/safelist/index.html" target="_blank" rel="noopener" class="button" aria-label="Import safelist" data-i18n="popup.advanced.import" data-i18n-aria-label="popup.advanced.importSafelistAria">Import</a>
+					<button name="export-safelist" type="button" class="button" aria-label="Export safelist" data-i18n="popup.advanced.export" data-i18n-aria-label="popup.advanced.exportSafelistAria">Export</button>
+					<button name="clear-safelist" type="button" class="button" aria-label="Clear safelist" data-i18n="popup.advanced.clear" data-i18n-aria-label="popup.advanced.clearSafelistAria">Clear</button>
 				</div>
 				<p name="safelist-status" role="status"></p>
 			</section>
 			<section class="settings-section" aria-labelledby="integrations-heading">
-				<h3 id="integrations-heading">Third-party integrations</h3>
-				<a href="/src/pages/integrations/index.html" target="_blank" rel="noopener">Manage integrations</a>
+				<h3 id="integrations-heading" data-i18n="popup.advanced.integrationsHeading">Third-party integrations</h3>
+				<a href="/src/pages/integrations/index.html" target="_blank" rel="noopener" data-i18n="popup.advanced.manageIntegrations">Manage integrations</a>
 			</section>
 		</div>
 	</body>

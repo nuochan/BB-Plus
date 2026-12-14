@@ -1,8 +1,18 @@
 import { commafy, importQueueAccounts, notifyQueueReady, updateSafelist, UsernameElement } from '../../utilities';
 import { parseQueueImport } from '../../models/import_lists';
 import { LocalResetPendingKey } from '../../models/startup_consent';
-import { api, logstr, ReasonExternal, ReasonMap } from '../../constants';
+import { api, logstr } from '../../constants';
 import { ClearQueue, RemoveUsersFromQueue, RetryHeldQueueUser, WholeQueue } from '../../background/db';
+import {
+	applyDocumentI18n,
+	DefaultLanguage,
+	formatReason,
+	loadLocale,
+	resolveActiveLocale,
+	t,
+	watchLocale,
+} from '../../i18n/index';
+import type { SupportedLocale } from '../../i18n/index';
 import '../style.css';
 import './style.css';
 
@@ -11,6 +21,25 @@ const clearQueueButton = document.querySelector<HTMLButtonElement>('#clear-queue
 const clearStatus = document.getElementById('queue-clear-status') as HTMLElement;
 const dbLimitReached = document.getElementById('db-limit-reached') as HTMLElement;
 let clearingQueue = false;
+let currentLocale: SupportedLocale = resolveActiveLocale(DefaultLanguage);
+let loadedItems: QueuedAccount[] | null = null;
+let inputStatusHasCustomMessage = false;
+
+function applyQueueLocale(locale: SupportedLocale) {
+	currentLocale = locale;
+	applyDocumentI18n(document, locale);
+	document.title = t(locale, 'pageTitle.queue');
+	if (loadedItems !== null) {
+		renderQueue(loadedItems);
+	}
+	if (!inputStatusHasCustomMessage) {
+		const importLabel = document.getElementById('block-import-label');
+		const inputStatus = importLabel?.firstElementChild as HTMLElement | null;
+		if (inputStatus) {
+			inputStatus.textContent = t(locale, 'queue.import.defaultPrompt');
+		}
+	}
+}
 
 async function unqueueUser(userId: string, screenName: string, safelist: boolean) {
 	if (safelist) {
@@ -18,16 +47,16 @@ async function unqueueUser(userId: string, screenName: string, safelist: boolean
 	}
 
 	if (!await RemoveUsersFromQueue([userId])) {
-		throw new Error('This request is already in progress. Refresh the queue to review its outcome.');
+		throw new Error(t(currentLocale, 'queue.error.inProgress'));
 	}
 }
 
-async function loadQueue() {
-	const items = await WholeQueue();
+function renderQueue(items: QueuedAccount[]) {
+	loadedItems = items;
 	clearQueueButton.disabled = clearingQueue || items.length === 0;
 	dbLimitReached.hidden = items.length < 10_000;
 	if (items.length === 0) {
-		queueDiv.textContent = 'Your block queue is empty.';
+		queueDiv.textContent = t(currentLocale, 'queue.empty');
 		return;
 	}
 
@@ -44,8 +73,7 @@ async function loadQueue() {
 		}
 		const reasonLabel = document.createElement('span');
 		reasonLabel.className = 'queue-reason';
-		reasonLabel.textContent = external_reason?.trim() ||
-			(reason === ReasonExternal ? 'External request' : ReasonMap[reason] ?? 'Reason unavailable');
+		reasonLabel.textContent = formatReason(currentLocale, reason, external_reason);
 		account.appendChild(reasonLabel);
 		div.appendChild(account);
 		queueDiv.appendChild(div);
@@ -53,9 +81,10 @@ async function loadQueue() {
 		if (delivery) {
 			const status = document.createElement('p');
 			status.className = 'queue-status';
-			status.textContent = delivery === 'sending'
-				? 'Action in progress. Refresh the queue to check its outcome.'
-				: 'Outcome unknown. Check the account on X before retrying or removing it.';
+			status.textContent = t(
+				currentLocale,
+				delivery === 'sending' ? 'queue.status.sending' : 'queue.status.needsReview',
+			);
 			div.appendChild(status);
 		}
 		if (delivery === 'sending') continue;
@@ -81,14 +110,14 @@ async function loadQueue() {
 			actions.appendChild(button);
 			return button;
 		};
-		addButton('remove', () => unqueueUser(user_id, user.screen_name, false));
-		addButton('never block', () => unqueueUser(user_id, user.screen_name, true));
+		addButton(t(currentLocale, 'queue.action.remove'), () => unqueueUser(user_id, user.screen_name, false));
+		addButton(t(currentLocale, 'queue.action.neverBlock'), () => unqueueUser(user_id, user.screen_name, true));
 
 		if (delivery === 'needs-review') {
-			const retry = addButton('retry', async () => {
-				if (!confirm('Retry this action? First check whether the account is already muted or blocked on X.')) return;
+			const retry = addButton(t(currentLocale, 'queue.action.retry'), async () => {
+				if (!confirm(t(currentLocale, 'queue.retryConfirm'))) return;
 				if (!await RetryHeldQueueUser(user_id)) {
-					throw new Error('This queued action changed. Refresh the queue and review its status.');
+					throw new Error(t(currentLocale, 'queue.error.changed'));
 				}
 				await notifyQueueReady();
 			});
@@ -97,30 +126,47 @@ async function loadQueue() {
 	}
 }
 
+async function loadQueue() {
+	const items = await WholeQueue();
+	renderQueue(items);
+}
+
 clearQueueButton.addEventListener('click', async () => {
-	if (!confirm('Clear all queued accounts in this browser? An action already in progress can finish.')) return;
+	if (!confirm(t(currentLocale, 'queue.clearConfirm'))) return;
 	clearingQueue = true;
 	clearQueueButton.disabled = true;
 	clearStatus.textContent = '';
 	try {
 		const { inProgress } = await ClearQueue();
-		clearStatus.textContent = inProgress ? 'Queue cleared. One action was already in progress.' : 'Queue cleared.';
+		clearStatus.textContent = t(
+			currentLocale,
+			inProgress ? 'queue.clearDoneInProgress' : 'queue.clearDone',
+		);
 		await loadQueue().catch(error => {
 			console.error(logstr, 'could not refresh the cleared queue', error);
-			clearStatus.textContent += ' Refresh the page to update the list.';
+			clearStatus.textContent += ' ' + t(currentLocale, 'queue.clearRefreshHint');
 		});
 	} catch (error) {
 		console.error(logstr, 'could not clear the queue', error);
-		clearStatus.textContent = 'BB-Plus could not clear the queue. Please try again.';
+		clearStatus.textContent = t(currentLocale, 'queue.clearFailed');
 	} finally {
 		clearingQueue = false;
 		clearQueueButton.disabled = queueDiv.childElementCount === 0;
 	}
 });
 
-loadQueue().catch(error => console.error(logstr, 'could not load the queue', error));
+applyQueueLocale(currentLocale);
+watchLocale(applyQueueLocale);
+void loadLocale()
+	.then(({ locale }) => applyQueueLocale(locale))
+	.catch(() => undefined)
+	.finally(() => {
+		loadQueue().catch(error => console.error(logstr, 'could not load the queue', error));
+	});
 
 document.addEventListener('DOMContentLoaded', () => {
+	applyQueueLocale(currentLocale);
+
 	const importButton = document.getElementById('import-button') as HTMLElement;
 	const importArrow = document.getElementById('import-arrow') as HTMLElement;
 	const importBlock = document.getElementById('importer') as HTMLElement;
@@ -137,11 +183,10 @@ document.addEventListener('DOMContentLoaded', () => {
 		setImporterOpen(importBlock.hidden);
 	});
 
-	const defaultInputText = 'Choose or drop JSON files';
 	const input = document.getElementById('block-import') as HTMLInputElement;
 	const importLabel = document.getElementById('block-import-label') as HTMLElement;
 	const inputStatus = importLabel.firstElementChild as HTMLElement;
-	inputStatus.innerText = defaultInputText;
+	inputStatus.textContent = t(currentLocale, 'queue.import.defaultPrompt');
 	let resetGeneration = 0;
 	api.storage.local.onChanged.addListener(items => {
 		if (items[LocalResetPendingKey]?.newValue === true) resetGeneration++;
@@ -152,7 +197,8 @@ document.addEventListener('DOMContentLoaded', () => {
 		const batch = Array.from(files);
 		input.disabled = true;
 		input.value = '';
-		inputStatus.textContent = 'Importing…';
+		inputStatusHasCustomMessage = true;
+		inputStatus.textContent = t(currentLocale, 'queue.import.importing');
 		let added = 0;
 		let safelisted = 0;
 		let duplicates = 0;
@@ -163,8 +209,11 @@ document.addEventListener('DOMContentLoaded', () => {
 				try {
 					users = parseQueueImport(await file.text());
 				} catch (error) {
-					const message = error instanceof SyntaxError ? 'Invalid JSON.' : (error as Error).message;
-					issues.push(`File ${index + 1}: ${message}`);
+					const message =
+						error instanceof SyntaxError
+							? t(currentLocale, 'queue.import.invalidJson')
+							: (error as Error).message;
+					issues.push(t(currentLocale, 'queue.import.fileIssue', { index: index + 1, message }));
 					continue;
 				}
 				if (generation !== resetGeneration) return;
@@ -177,13 +226,19 @@ document.addEventListener('DOMContentLoaded', () => {
 			}
 		} catch (error) {
 			console.error(logstr, 'queue import could not finish', error);
-			issues.push('Could not finish saving the queue. Try again.');
+			issues.push(t(currentLocale, 'queue.import.saveFailed'));
 		} finally {
 			const interrupted = generation !== resetGeneration;
-			inputStatus.textContent = interrupted ? 'Import interrupted by the local data reset.' : [
-				`Added ${commafy(added)} accounts. Skipped ${commafy(safelisted)} safelisted and ${commafy(duplicates)} duplicate entries.`,
-				...issues,
-			].join(' ');
+			inputStatus.textContent = interrupted
+				? t(currentLocale, 'queue.import.interrupted')
+				: [
+						t(currentLocale, 'queue.import.summary', {
+							added: commafy(added),
+							safelisted: commafy(safelisted),
+							duplicates: commafy(duplicates),
+						}),
+						...issues,
+					].join(' ');
 			input.disabled = false;
 			if (added > 0 && !interrupted) {
 				await notifyQueueReady();

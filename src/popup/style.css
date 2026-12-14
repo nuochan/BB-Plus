@@ -183,6 +183,16 @@ h2 img {
 	margin: 0;
 }
 
+.language-option {
+	margin-top: 0.75em;
+}
+
+.language-control {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5em;
+}
+
 .pacing-settings {
 	margin: 0;
 }

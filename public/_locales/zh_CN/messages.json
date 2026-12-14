@@ -1,0 +1,6 @@
+{
+	"extensionDescription": {
+		"message": "自动静音或屏蔽 X 上的付费蓝标账号。纯本地运行、可随时撤销、完全开源。",
+		"description": "Extension description shown in browser add-on managers and web stores."
+	}
+}

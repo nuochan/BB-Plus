@@ -11,6 +11,15 @@ import {
 	isCurrentIntegrationConsent,
 	makeIntegrationConsent,
 } from '../../models/integration_consent';
+import {
+	applyDocumentI18n,
+	DefaultLanguage,
+	loadLocale,
+	resolveActiveLocale,
+	t,
+	watchLocale,
+} from '../../i18n/index';
+import type { SupportedLocale } from '../../i18n/index';
 import '../style.css';
 import './style.css';
 
@@ -23,6 +32,18 @@ interface Integration {
 const ConsentKey = 'integrationConsent';
 
 document.addEventListener('DOMContentLoaded', async () => {
+	let currentLocale: SupportedLocale = resolveActiveLocale(DefaultLanguage);
+
+	function applyIntegrationsLocale(locale: SupportedLocale) {
+		currentLocale = locale;
+		applyDocumentI18n(document, locale);
+		document.title = t(locale, 'pageTitle.integrations');
+	}
+
+	applyIntegrationsLocale(currentLocale);
+	watchLocale(applyIntegrationsLocale);
+	await loadLocale().then(({ locale }) => applyIntegrationsLocale(locale)).catch(() => undefined);
+
 	const warning = document.getElementById('integrations-warning') as HTMLElement;
 	const ui = document.getElementById('integrations-ui') as HTMLElement;
 	const consentCheck = document.getElementById('consent-check') as HTMLInputElement;
@@ -56,22 +77,26 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 		const optionDisabled = document.createElement('option');
 		optionDisabled.value = IntegrationStateDisabled.toString();
-		optionDisabled.innerText = 'disabled';
+		optionDisabled.dataset.i18n = 'integrations.state.disabled';
+		optionDisabled.textContent = t(currentLocale, 'integrations.state.disabled');
 		select.appendChild(optionDisabled);
 
 		const optionRecvOnly = document.createElement('option');
 		optionRecvOnly.value = IntegrationStateReceiveOnly.toString();
-		optionRecvOnly.innerText = 'receive only';
+		optionRecvOnly.dataset.i18n = 'integrations.state.receiveOnly';
+		optionRecvOnly.textContent = t(currentLocale, 'integrations.state.receiveOnly');
 		select.appendChild(optionRecvOnly);
 
 		const optionSendOnly = document.createElement('option');
 		optionSendOnly.value = IntegrationStateSendOnly.toString();
-		optionSendOnly.innerText = 'send only';
+		optionSendOnly.dataset.i18n = 'integrations.state.sendOnly';
+		optionSendOnly.textContent = t(currentLocale, 'integrations.state.sendOnly');
 		select.appendChild(optionSendOnly);
 
 		const optionSendRecv = document.createElement('option');
 		optionSendRecv.value = IntegrationStateSendAndReceive.toString();
-		optionSendRecv.innerText = 'send and receive';
+		optionSendRecv.dataset.i18n = 'integrations.state.sendAndReceive';
+		optionSendRecv.textContent = t(currentLocale, 'integrations.state.sendAndReceive');
 		select.appendChild(optionSendRecv);
 
 		select.value = integration.state.toString();
@@ -79,7 +104,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 		const extId = document.createElement('input');
 		extId.value = integration.id;
-		extId.placeholder = 'external extension id';
+		extId.dataset.i18nPlaceholder = 'integrations.placeholder.id';
+		extId.placeholder = t(currentLocale, 'integrations.placeholder.id');
 		extId.autocomplete = 'off';
 		extId.addEventListener('input', e => {
 			const input = e.target as HTMLInputElement;
@@ -91,7 +117,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 		const extName = document.createElement('input');
 		extName.value = integration.name;
-		extName.placeholder = 'extension name';
+		extName.dataset.i18nPlaceholder = 'integrations.placeholder.name';
+		extName.placeholder = t(currentLocale, 'integrations.placeholder.name');
 		extName.autocomplete = 'off';
 		extName.addEventListener('input', e => {
 			const input = e.target as HTMLInputElement;
@@ -101,8 +128,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 		div.appendChild(extName);
 
 		const remove = document.createElement('button');
-		remove.innerText = 'Remove';
-		remove.addEventListener('click', e => {
+		remove.dataset.i18n = 'integrations.remove';
+		remove.textContent = t(currentLocale, 'integrations.remove');
+		remove.addEventListener('click', () => {
 			const deleted = i[refid];
 			delete i[refid];
 			integrationsDiv.removeChild(div);
@@ -129,7 +157,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 		}
 		initialized = true;
 
-		integrationsDiv.innerText = '';
+		integrationsDiv.textContent = '';
 
 		api.storage.local
 			.get({ integrations: {} })
@@ -140,11 +168,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 				const saveButton = document.getElementById('save-button') as HTMLButtonElement;
 				const saveStatus = document.getElementById('save-status') as HTMLButtonElement;
 
-				addButton.addEventListener('click', e =>
+				addButton.addEventListener('click', () =>
 					add({ id: '', name: '', state: IntegrationStateDisabled }),
 				);
 				let saveTimeout: number | null = null;
-				saveButton.addEventListener('click', e => {
+				saveButton.addEventListener('click', () => {
 					console.debug(logstr, 'saving integrations:', i);
 					if (saveTimeout !== null) {
 						clearTimeout(saveTimeout);
@@ -159,8 +187,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 					}
 					api.storage.local.set({ integrations }).then(() => {
 						console.debug(logstr, 'saved integrations:', integrations);
-						saveStatus.innerText = 'saved!';
-						saveTimeout = setTimeout(() => (saveStatus.innerText = ''), 1000);
+						saveStatus.textContent = t(currentLocale, 'common.savedExclaim');
+						saveTimeout = setTimeout(() => (saveStatus.textContent = ''), 1000);
 					});
 				});
 

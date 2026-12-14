@@ -10,30 +10,29 @@
 	<!-- ♀ -->
 	<body>
 		<main>
-			<h1>Block Queue</h1>
+			<h1 data-i18n="queue.heading">Block Queue</h1>
 			<p class="subtitle">
-				Refresh to update pending positions.&nbsp;&nbsp;&nbsp;<a
+				<span data-i18n="queue.subtitleRefresh">Refresh to update pending positions.</span>&nbsp;&nbsp;&nbsp;<a
 					id="import-button"
 					href="#importer"
 					aria-controls="importer"
 					aria-expanded="false"
-					>import <span id="import-arrow" aria-hidden="true">▾</span></a
+					><span data-i18n="queue.importToggle">import</span> <span id="import-arrow" aria-hidden="true">▾</span></a
 				>
 			</p>
 			<p class="queue-timing">
-				<strong>Queue timing.</strong> The first action is scheduled after a random
-				1–3 minute wait. In Randomized mode, gaps usually range from 45 seconds to
-				4 minutes. Batch rests and rate-limit cooldowns can take longer in either mode.
+				<strong data-i18n="queue.timingTitle">Queue timing.</strong>
+				<span data-i18n="queue.timingBody">The first action is scheduled after a random 1–3 minute wait. In Randomized mode, gaps usually range from 45 seconds to 4 minutes. Batch rests and rate-limit cooldowns can take longer in either mode.</span>
 			</p>
 			<div class="queue-controls">
-				<button id="clear-queue" type="button" disabled>Clear Queue</button>
+				<button id="clear-queue" type="button" disabled data-i18n="queue.clearButton">Clear Queue</button>
 				<p id="queue-clear-status" role="status"></p>
 			</div>
-			<p id="db-limit-reached" class="subtitle" hidden>
+			<p id="db-limit-reached" class="subtitle" hidden data-i18n="queue.dbLimitReached">
 				Showing up to 10,000 accounts. Clear Queue applies to the entire queue.
 			</p>
 			<div id="importer" hidden>
-				<p>
+				<p data-i18n="queue.importerIntro">
 					Blocklist import currently only support json files. files must be arrays
 					containing the following type:
 				</p>
@@ -48,7 +47,7 @@ interface BlockUser {
 	external_reason?: string,
 }</pre
 				>
-				<p>where reason is an int that refers to one of the following values:</p>
+				<p data-i18n="queue.importerReasonLead">where reason is an int that refers to one of the following values:</p>
 				<pre>
 const ReasonExternal: number                = -1; // use external_reason
 const ReasonBlueVerified: number            = 0;  // twitter blue user
@@ -60,16 +59,16 @@ const ReasonDisallowedWordsOrEmojis: number = 5;  // disallowed words or emojis
 const ReasonUsingBlueFeatures: number       = 6;  // using Twitter Blue features</pre
 				>
 				<p>
-					reason can also be assigned <code>-1</code> and provided an
-					<code>external_reason</code>.<br />external reason should be omitted if reason
-					is not <code>-1</code>.
+					<span data-i18n="queue.importerExternalPrefix">reason can also be assigned</span> <code>-1</code>
+					<span data-i18n="queue.importerExternalMiddle1">and provided an</span>
+					<code>external_reason</code><span data-i18n="queue.importerExternalMiddle2">.</span><br /><span data-i18n="queue.importerExternalLine2">external reason should be omitted if reason is not</span> <code>-1</code><span data-i18n="queue.importerExternalSuffix">.</span>
 				</p>
 				<input id="block-import" type="file" accept=".json,application/json" autocomplete="off" multiple />
 				<label for="block-import" id="block-import-label" class="file-field"
-					><span role="status">Choose or drop JSON files</span></label
+					><span role="status" data-i18n="queue.import.defaultPrompt">Choose or drop JSON files</span></label
 				>
 			</div>
-			<div id="block-queue" class="toasts">loading...</div>
+			<div id="block-queue" class="toasts" data-i18n="common.loading">loading...</div>
 		</main>
 	</body>
 </html>

@@ -18,6 +18,7 @@ import {
 import type { SafelistChange } from './models/safelist';
 import { formatSafelistCsv } from './models/import_lists';
 import type { QueueImportResult } from './models/import_lists';
+import { DefaultLanguage, loadLocale, resolveActiveLocale, t } from './i18n/index';
 
 export function abbreviate(value: number): string {
 	if (value >= 995e7) {
@@ -301,11 +302,12 @@ export function showSafelistStatus(message: string) {
 }
 
 export async function clearSafelist() {
+	const locale = (await loadLocale().catch(() => ({ locale: resolveActiveLocale(DefaultLanguage) }))).locale;
 	try {
 		await updateSafelist({ kind: 'manual-clear' });
-		showSafelistStatus('Cleared the safelist.');
+		showSafelistStatus(t(locale, 'safelist.status.cleared'));
 	} catch (error) {
-		showSafelistStatus(`Could not clear the safelist. ${(error as Error).message}`);
+		showSafelistStatus(t(locale, 'safelist.status.clearFailed', { message: (error as Error).message }));
 	}
 }
 
@@ -317,7 +319,8 @@ export async function exportSafelist() {
 		anchor.download = 'bb-plus-safelist.csv';
 		anchor.click();
 	} catch (error) {
-		showSafelistStatus(`Could not export the safelist. ${(error as Error).message}`);
+		const locale = (await loadLocale().catch(() => ({ locale: resolveActiveLocale(DefaultLanguage) }))).locale;
+		showSafelistStatus(t(locale, 'safelist.status.exportFailed', { message: (error as Error).message }));
 	}
 }
 
