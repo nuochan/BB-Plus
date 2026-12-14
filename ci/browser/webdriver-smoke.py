@@ -151,8 +151,8 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     empty = {"status": "SUCCESS", "result": {"status": "empty"}}
     assert async_call(driver, claim)["status"] == "ERROR", "claim requires startup consent"
 
-    # Seed legacy BlockQueue (one numeric ID + one malformed row) before consent to verify
-    # safe migration on first database access after acceptance.
+    # Seed legacy BlockQueue (one numeric ID + one malformed row) before consent and
+    # open the Queue page so a fresh ConnectDb() runs MigrateLegacyQueue() into IndexedDB.
     async_call(driver, """
         await api.storage.local.set({
             BlockQueue: [
@@ -163,6 +163,15 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     """)
 
     popup_handle = driver.current_window_handle
+    if not firefox:
+        driver.switch_to.new_window("tab")
+    open_page(driver, origin + "/src/pages/queue/index.html", firefox)
+    wait.until(lambda d: async_call(d, """
+        const q = (await api.storage.local.get('BlockQueue')).BlockQueue;
+        return Array.isArray(q) && q.length === 1 && q[0].user_id === null;
+    """))
+    driver.switch_to.window(popup_handle)
+
     if not firefox:
         driver.switch_to.new_window("tab")
     open_page(driver, origin + "/src/pages/consent/index.html", firefox)
