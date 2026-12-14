@@ -888,6 +888,7 @@ h1 {
 .detail-section {
 	padding: 3rem 0;
 	border-bottom: 1px solid var(--border);
+	scroll-margin-top: 4.5rem;
 }
 
 .detail-section:last-of-type {
@@ -936,6 +937,39 @@ h1 {
 	color: var(--muted);
 	font-size: 0.92rem;
 	line-height: 1.6;
+}
+
+.step-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.step-card {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.9rem;
+}
+
+.step-num {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.9rem;
+	height: 1.9rem;
+	margin-top: 0.08rem;
+	border-radius: var(--radius-sm);
+	background: var(--btn-primary-bg);
+	color: var(--btn-primary-fg);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 0.78rem;
+	font-weight: 700;
+	line-height: 1;
+}
+
+.step-body {
+	min-width: 0;
 }
 
 .callout,

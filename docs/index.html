@@ -299,7 +299,7 @@
 				</div>
 			</div>
 
-			<section class="highlights" id="how-it-works" aria-label="Core highlights">
+			<section class="highlights" aria-label="Core highlights">
 				<div class="wrap">
 					<div class="grid-3">
 						<div class="highlight-card">
@@ -329,6 +329,67 @@
 							</p>
 						</div>
 					</div>
+				</div>
+			</section>
+
+			<section class="detail-section" id="how-it-works">
+				<div class="wrap-narrow">
+					<h2>How BB-Plus works</h2>
+					<p class="section-intro">
+						BB-Plus observes the timeline data your X tab already receives,
+						filters accounts locally against your rules, and spaces out mute or
+						block requests at a safe pace.
+					</p>
+					<ol class="grid-2 step-list">
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">01</span>
+							<div class="step-body">
+								<h3>Reads X responses already loaded in your tab</h3>
+								<p>
+									Inspects the timeline, search, and profile API payloads your
+									browser already fetches on <code>x.com</code> &mdash; no
+									background scraping, no external proxy, and no password
+									access.
+								</p>
+							</div>
+						</li>
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">02</span>
+							<div class="step-body">
+								<h3>Evaluates rules and safelists locally</h3>
+								<p>
+									Matches paid blue-check and optional rules in-browser while
+									sparing followed accounts, followers, legacy-verified users,
+									business or government accounts, and accounts above your
+									follower threshold.
+								</p>
+							</div>
+						</li>
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">03</span>
+							<div class="step-body">
+								<h3>Queues matches and paces requests safely</h3>
+								<p>
+									Stores matched accounts in local IndexedDB, elects a single
+									active X tab to dispatch, and sends mute (or block) requests
+									with randomized delays, batch rests, and automatic HTTP 429
+									cooldowns.
+								</p>
+							</div>
+						</li>
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">04</span>
+							<div class="step-body">
+								<h3>Keeps every action transparent and reversible</h3>
+								<p>
+									Shows an optional toast with one-click
+									<strong>Undo</strong> and logs handled accounts to a 30-day
+									local Block History, so you can reverse any action or mark
+									accounts <strong>Never block</strong> at any time.
+								</p>
+							</div>
+						</li>
+					</ol>
 				</div>
 			</section>
 
