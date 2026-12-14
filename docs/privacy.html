@@ -4,62 +4,47 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<link rel="icon" type="image/png" sizes="128x128" href="./icon.png" />
+		<link rel="stylesheet" href="./style.css" />
+		<link rel="canonical" href="https://bb-plus.nuochen.dev/privacy" />
+		<link
+			rel="alternate"
+			hreflang="en"
+			href="https://bb-plus.nuochen.dev/privacy"
+		/>
+		<link
+			rel="alternate"
+			hreflang="zh-Hans"
+			href="https://bb-plus.nuochen.dev/zh-Hans/privacy"
+		/>
+		<link
+			rel="alternate"
+			hreflang="x-default"
+			href="https://bb-plus.nuochen.dev/privacy"
+		/>
 		<title>BB-Plus Privacy Policy</title>
-		<style>
-			:root {
-				color-scheme: light dark;
-				--bg: #ffffff;
-				--fg: #1f2937;
-				--muted: #4b5563;
-				--accent: #1d9bf0;
-			}
-			@media (prefers-color-scheme: dark) {
-				:root {
-					--bg: #0f172a;
-					--fg: #e5e7eb;
-					--muted: #9ca3af;
-				}
-			}
-			body {
-				margin: 0;
-				background: var(--bg);
-				color: var(--fg);
-				font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif;
-			}
-			main {
-				max-width: 68ch;
-				margin: 0 auto;
-				padding: 2.5rem 1.25rem 4rem;
-			}
-			h1,
-			h2 {
-				line-height: 1.25;
-			}
-			h1 {
-				margin-bottom: 0.25rem;
-			}
-			h2 {
-				margin-top: 2rem;
-			}
-			p,
-			li {
-				color: var(--fg);
-			}
-			.muted {
-				color: var(--muted);
-			}
-			a {
-				color: var(--accent);
-			}
-			code {
-				font-size: 0.92em;
-			}
-		</style>
 	</head>
 	<body>
-		<main>
+		<!-- Synced counterparts: privacy.md, docs/privacy.html, docs/zh-Hans/privacy.html -->
+		<!-- privacy-source-sha256: 73dcaf96cc88b389caf2a18594e9ab7f2bd1bd7e17f775e880ab14f3a87db96f -->
+		<main class="policy">
+			<div class="policy-bar">
+				<a class="policy-home" href="./">
+					<img src="./icon.png" width="24" height="24" alt="" />
+					<span>BB-Plus</span>
+				</a>
+				<nav class="lang-nav" aria-label="Language">
+					<span aria-current="page">English</span>
+					<span class="sep" aria-hidden="true">/</span>
+					<a href="./zh-Hans/privacy.html" hreflang="zh-Hans" lang="zh-Hans"
+						>简体中文</a
+					>
+				</nav>
+			</div>
+
 			<h1>BB-Plus Privacy Policy</h1>
-			<p class="muted">Last updated: 9 December 2026.</p>
+			<p class="muted">
+				Last updated: <time datetime="2026-12-09">9 December 2026</time>.
+			</p>
 
 			<p>
 				BB-Plus is an unofficial, open-source fork of
@@ -90,11 +75,11 @@
 				<li>
 					<strong>Settings and local state.</strong> Settings and the manually
 					maintained safelist use browser sync and may be copied to other devices.
-					The queue, block history (including the action type when recorded), aggregate
-					toolbar count, and imported Make X Great Again account IDs are kept in
-					extension local storage and IndexedDB. When you import an
-					MXGA blacklist, BB-Plus checks the safelists and recent unavailable
-					results in local History before adding accounts to the queue.
+					The queue, block history (including the action type when recorded),
+					aggregate toolbar count, and imported Make X Great Again account IDs are
+					kept in extension local storage and IndexedDB. When you import an MXGA
+					blacklist, BB-Plus checks the safelists and recent unavailable results
+					in local History before adding accounts to the queue.
 				</li>
 			</ul>
 
@@ -108,8 +93,8 @@
 				<li>
 					<strong>Legacy-verified list.</strong> After you accept the startup
 					disclosure, the extension can download a pinned public CSV from GitHub
-					Gist when <strong>Skip legacy verified users</strong> is enabled.
-					The list request contains no X account data.
+					Gist when <strong>Skip legacy verified users</strong> is enabled. The
+					list request contains no X account data.
 				</li>
 				<li>
 					<strong>Make X Great Again.</strong> When you press a fetch button on
@@ -118,17 +103,19 @@
 					Importing a file does not make any network request.
 				</li>
 				<li>
-					<strong>Optional third-party integrations.</strong> A browser
-					extension you enable for sending can receive the numeric X account ID
-					and handle. BB-Plus can also accept mute or block requests from
-					extensions you enable for receiving. You can revoke integration
-					consent at any time. The receiving extension handles information
-					already sent under its own privacy policy.
+					<strong>Optional third-party integrations.</strong> A browser extension
+					you enable for sending can receive the numeric X account ID and handle.
+					BB-Plus can also accept mute or block requests from extensions you
+					enable for receiving. You can revoke integration consent at any time.
+					The receiving extension handles information already sent under its own
+					privacy policy.
 				</li>
 			</ul>
-			<p>GitHub and MXGA may receive standard connection information such as your IP
-				address and browser user agent when you download a list. Cloudflare receives
-				standard connection information when you open the hosted policy.</p>
+			<p>
+				GitHub and MXGA may receive standard connection information such as your IP
+				address and browser user agent when you download a list. Cloudflare
+				receives standard connection information when you open the hosted policy.
+			</p>
 			<p>
 				BB-Plus has no analytics, advertising, telemetry, or developer-operated
 				server. It does not sell data.
@@ -136,27 +123,36 @@
 
 			<h2>Storage and deletion</h2>
 			<p>
-				History entries expire after 30 days and are removed during scheduled cleanup or
-				when you open or export History or preview an MXGA blacklist.
-				Choose <strong>Clear History</strong> to delete them sooner.
-				Clearing local records leaves mutes and blocks already applied on X
-				in place. The Queue, Safelist, and MXGA pages let you remove their records.
-				The queue retains actions with an uncertain outcome for your review. An exported
-				file stays wherever you save it.
+				History entries expire after 30 days and are removed during scheduled
+				cleanup or when you open or export History or preview an MXGA blacklist.
+				Choose <strong>Clear History</strong> to delete them sooner. Clearing
+				local records leaves mutes and blocks already applied on X in place. Use
+				<strong>Clear Queue</strong> to remove queued accounts from this browser.
+				A request already in progress can finish, and its result may appear in
+				History or stay in the queue for review if its outcome is uncertain. The
+				Safelist and MXGA pages have their own removal controls. An exported file
+				stays wherever you save it.
 			</p>
-			<p>Uninstalling removes local extension data from that profile. Use the extension's
-				safelist controls and your browser's sync controls to manage synced data across
-				devices before uninstalling.</p>
+			<p>
+				Uninstalling removes local extension data from that profile. Use the
+				extension's safelist controls and your browser's sync controls to manage
+				synced data across devices before uninstalling.
+			</p>
 
 			<h2>Your choices</h2>
-			<p>The startup disclosure explains processing needed to apply the rules and actions
-				you choose. Withdrawing consent through <strong>General → Privacy</strong> pauses
-				X processing and queue delivery and clears local BB-Plus records after confirmation. The reset
-				includes the queue, block history, imported MXGA IDs, cached legacy-verified list
-				and local integration settings. Use <strong>Advanced → Safelist → Clear</strong>
-				to erase the separate browser-synced manual safelist. Browser-synced settings are
-				retained. Requests already started can finish on X. Private windows are excluded.
-				Third-party integration sharing also has a separate opt-in in the Integrations page.</p>
+			<p>
+				The startup disclosure explains processing needed to apply the rules and
+				actions you choose. Withdrawing consent through
+				<strong>General → Privacy</strong> pauses X processing and queue delivery
+				and clears local BB-Plus records after confirmation. The reset includes the
+				queue, block history, imported MXGA IDs, cached legacy-verified list and
+				local integration settings. Use
+				<strong>Advanced → Safelist → Clear</strong> to erase the separate
+				browser-synced manual safelist. Browser-synced settings are retained.
+				Requests already started can finish on X. Private windows are excluded.
+				Third-party integration sharing also has a separate opt-in in the
+				Integrations page.
+			</p>
 
 			<h2>Third parties</h2>
 			<ul>
@@ -177,8 +173,7 @@
 			<h2>Changes to this policy</h2>
 			<p>
 				The current version is kept in the repository at
-				<a
-					href="https://github.com/nuochan/BB-Plus/blob/main/privacy.md"
+				<a href="https://github.com/nuochan/BB-Plus/blob/main/privacy.md"
 					><code>privacy.md</code></a
 				>
 				and published at this page. Material changes are recorded in the
@@ -187,12 +182,13 @@
 
 			<h2>Privacy requests and rights</h2>
 			<p>
-				For privacy questions or requests, email <a href="mailto:gdpr@nuochen.dev">gdpr@nuochen.dev</a>.
-				Include only the information needed to explain your request. Where applicable,
-				you may request access, correction, deletion, restriction or portability, object
-				to processing, or complain to your data protection authority. The project maintainer
-				cannot inspect records kept solely in your browser. Use the local controls above
-				to manage those records.
+				For privacy questions or requests, email
+				<a href="mailto:gdpr@nuochen.dev">gdpr@nuochen.dev</a>. Include only the
+				information needed to explain your request. Where applicable, you may
+				request access, correction, deletion, restriction or portability, object
+				to processing, or complain to your data protection authority. The project
+				maintainer cannot inspect records kept solely in your browser. Use the
+				local controls above to manage those records.
 			</p>
 		</main>
 	</body>
