@@ -298,7 +298,7 @@
 				</div>
 			</div>
 
-			<section class="highlights" id="how-it-works" aria-label="核心特性">
+			<section class="highlights" aria-label="核心特性">
 				<div class="wrap">
 					<div class="grid-3">
 						<div class="highlight-card">
@@ -322,6 +322,53 @@
 							</p>
 						</div>
 					</div>
+				</div>
+			</section>
+
+			<section class="detail-section" id="how-it-works">
+				<div class="wrap-narrow">
+					<h2>BB-Plus 如何工作</h2>
+					<p class="section-intro">
+						BB-Plus 直接读取 X 标签页本身已加载的时间线数据，在浏览器本地按规则筛选账号，并以安全限速节奏逐个发送静音或屏蔽请求。
+					</p>
+					<ol class="grid-2 step-list">
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">01</span>
+							<div class="step-body">
+								<h3>读取当前标签页已加载的 X 响应</h3>
+								<p>
+									仅检查浏览器在 <code>x.com</code> 上原本就会拉取的时间线、搜索与个人资料 API 响应，无后台额外抓取、无外部代理，也不接触您的密码。
+								</p>
+							</div>
+						</li>
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">02</span>
+							<div class="step-body">
+								<h3>在本地套用规则与白名单筛选</h3>
+								<p>
+									在浏览器内匹配付费蓝标及可选规则，同时自动跳过您关注的账号、关注您的账号、旧版认证账号、企业或政府认证账号以及高于关注者阈值的账号。
+								</p>
+							</div>
+						</li>
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">03</span>
+							<div class="step-body">
+								<h3>本地排队并按安全节奏发送请求</h3>
+								<p>
+									将命中的账号存入本地 IndexedDB，通过跨标签页互斥锁选出一个活动标签页调度，结合随机延迟、批次休眠与自动 HTTP 429 冷却执行静音或屏蔽。
+								</p>
+							</div>
+						</li>
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">04</span>
+							<div class="step-body">
+								<h3>每项操作均透明记录且可随时撤销</h3>
+								<p>
+									通过可选提示弹窗提供一键 <strong>Undo</strong> 撤销，并在本地保存 30 天屏蔽历史，随时可撤销操作或将账号标记为 <strong>Never block</strong>。
+								</p>
+							</div>
+						</li>
+					</ol>
 				</div>
 			</section>
 
