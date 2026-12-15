@@ -9,6 +9,10 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.1.2 [2026.12.14]
+
+-   fix: point the English Data Collection Disclosure privacy policy link to `bb-plus.nuochen.dev/privacy`
+
 # v1.1.1 [2026.12.14]
 
 -   fix: lock the toolbar popup behind a consent prompt when startup consent is missing or withdrawn, with a confirmed uninstall option and localized messaging

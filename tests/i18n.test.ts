@@ -151,3 +151,20 @@ test('public/_locales messages.json files are valid and match manifest branding 
 	assert.ok(manifestSource.includes("default_locale: 'en'"));
 	assert.ok(manifestSource.includes("description: '__MSG_extensionDescription__'"));
 });
+
+test('consent disclosure privacy links use the canonical bb-plus.nuochen.dev domain', () => {
+	assert.equal(en['consent.policyHref'], 'https://bb-plus.nuochen.dev/privacy');
+	assert.equal(en['consent.policyLinkText'], 'bb-plus.nuochen.dev/privacy');
+	assert.equal(zhHans['consent.policyHref'], 'https://bb-plus.nuochen.dev/zh-Hans/privacy');
+	assert.equal(zhHans['consent.policyLinkText'], 'bb-plus.nuochen.dev/zh-Hans/privacy');
+
+	const consentHtml = readFileSync(resolve(ROOT, 'src/pages/consent/index.html'), 'utf8');
+	const policyAnchor = consentHtml.match(
+		/<a\s+[^>]*href="([^"]+)"[^>]*data-i18n-href="consent\.policyHref"[^>]*>([^<]+)<\/a>/,
+	);
+	assert.ok(policyAnchor, 'consent HTML must include the fallback privacy policy anchor');
+	const fallbackUrl = new URL(policyAnchor[1]);
+	assert.equal(fallbackUrl.origin, 'https://bb-plus.nuochen.dev');
+	assert.equal(fallbackUrl.pathname, '/privacy');
+	assert.equal(policyAnchor[2], 'bb-plus.nuochen.dev/privacy');
+});
