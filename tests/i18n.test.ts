@@ -159,6 +159,12 @@ test('consent disclosure privacy links use the canonical bb-plus.nuochen.dev dom
 	assert.equal(zhHans['consent.policyLinkText'], 'bb-plus.nuochen.dev/zh-Hans/privacy');
 
 	const consentHtml = readFileSync(resolve(ROOT, 'src/pages/consent/index.html'), 'utf8');
-	assert.ok(consentHtml.includes('href="https://bb-plus.nuochen.dev/privacy"'));
-	assert.ok(!consentHtml.includes('github.io'));
+	const policyAnchor = consentHtml.match(
+		/<a\s+[^>]*href="([^"]+)"[^>]*data-i18n-href="consent\.policyHref"[^>]*>([^<]+)<\/a>/,
+	);
+	assert.ok(policyAnchor, 'consent HTML must include the fallback privacy policy anchor');
+	const fallbackUrl = new URL(policyAnchor[1]);
+	assert.equal(fallbackUrl.origin, 'https://bb-plus.nuochen.dev');
+	assert.equal(fallbackUrl.pathname, '/privacy');
+	assert.equal(policyAnchor[2], 'bb-plus.nuochen.dev/privacy');
 });
