@@ -23,7 +23,7 @@
 		/>
 		<title>BB-Plus Privacy Policy</title>
 	</head>
-	<body>
+	<body id="top">
 		<!-- Synced counterparts: privacy.md, docs/privacy.html, docs/zh-Hans/privacy.html -->
 		<!-- privacy-source-sha256: 73dcaf96cc88b389caf2a18594e9ab7f2bd1bd7e17f775e880ab14f3a87db96f -->
 		<main class="policy">
@@ -191,5 +191,36 @@
 				local controls above to manage those records.
 			</p>
 		</main>
+		<a
+			class="back-to-top"
+			id="back-to-top"
+			href="#top"
+			aria-label="Back to top"
+			title="Back to top"
+		>
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M12 19V5" />
+				<path d="M5 12l7-7 7 7" />
+			</svg>
+		</a>
+		<script>
+			(function () {
+				document.documentElement.classList.add("js");
+				var topBtn = document.getElementById("back-to-top");
+				if (!topBtn) return;
+				var updateTopBtn = function () {
+					topBtn.classList.toggle("visible", window.scrollY > 360);
+				};
+				window.addEventListener("scroll", updateTopBtn, { passive: true });
+				updateTopBtn();
+				topBtn.addEventListener("click", function (e) {
+					e.preventDefault();
+					var reduce =
+						window.matchMedia &&
+						window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+					window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+				});
+			})();
+		</script>
 	</body>
 </html>

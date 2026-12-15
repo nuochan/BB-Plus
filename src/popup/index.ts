@@ -2,8 +2,26 @@ import { api, DefaultOptions, logstr } from '../constants.js';
 import { abbreviate, clearSafelist, commafy, exportSafelist } from '../utilities.js';
 import { QueueLength } from '../background/db.js';
 import { FixedIntervalSeconds, normalizeActionPacing } from '../models/pacing.js';
-import { LocalResetPendingKey } from '../models/startup_consent.js';
+import { hasStartupConsent, LocalResetPendingKey, StartupConsentDefaults } from '../models/startup_consent.js';
+import {
+	applyDocumentI18n,
+	DefaultLanguage,
+	loadLocale,
+	normalizeLanguagePreference,
+	resolveActiveLocale,
+	t,
+	watchLocale,
+} from '../i18n/index.js';
+import type { SupportedLocale } from '../i18n/index.js';
 import './style.css';
+
+let currentLocale: SupportedLocale = resolveActiveLocale(DefaultLanguage);
+let consentUnavailable = false;
+let uninstallFailed = false;
+
+function formatSeconds(seconds: number | string): string {
+	return t(currentLocale, 'popup.appearance.secondsShort', { seconds });
+}
 
 function checkHandler(
 	target: HTMLInputElement,
@@ -12,14 +30,12 @@ function checkHandler(
 	options: {
 		optionName?: string;
 		callback?: (t: HTMLInputElement, startup: boolean) => void;
-		statusText?: string;
-		confirmUncheck?: string;
+		confirmUncheck?: () => string;
 	} = {},
 ) {
 	// @ts-ignore
 	const value = config[key];
 	const optionName = options.optionName ?? target.id + '-option';
-	const statusText = options.statusText ?? 'saved';
 
 	target.checked = value;
 	const ele = [...document.getElementsByName(target.id)] as HTMLInputElement[];
@@ -55,7 +71,7 @@ function checkHandler(
 		if (
 			!target.checked &&
 			options.confirmUncheck &&
-			!window.confirm(options.confirmUncheck)
+			!window.confirm(options.confirmUncheck())
 		) {
 			// The user backed out: restore the visual state without saving.
 			target.checked = true;
@@ -128,7 +144,7 @@ function sliderMirror(
 			ele.forEach(i => (i.value = target.value));
 			document
 				.getElementsByName(target.name + '-value')
-				.forEach(v => (v.textContent = target.value.toString() + 's'));
+				.forEach(v => (v.textContent = formatSeconds(target.value)));
 		});
 	onInput({ target: ele[0] } as unknown as Event, ele);
 	ele.forEach(input => {
@@ -147,7 +163,7 @@ function sliderMirror(
 				target.value = config[key].toString();
 				return;
 			}
-			const textValue = targetValue.toString() + 's';
+			const textValue = formatSeconds(targetValue);
 			document
 				.getElementsByName(target.name + '-value')
 				.forEach(e => (e.innerText = textValue));
@@ -181,15 +197,37 @@ function updateDisallowedWordsInUsernames(changeEvent: Event) {
 		.then(() => updateSavedStatus('blockstrings-status'));
 }
 
-// start this immediately so that it's ready when the document loads
-const popupPromise = api.storage.local.get({ popupActiveTab: 'general' });
-
-function updateSavedStatus(name: string, savedText = 'saved') {
+function updateSavedStatus(name: string, savedText?: string) {
+	const label = savedText ?? t(currentLocale, 'common.saved');
 	// Update status to let user know options were saved.
 	document.getElementsByName(name).forEach(status => {
-		status.textContent = savedText;
+		status.textContent = label;
 		setTimeout(() => (status.textContent = null), 1000);
 	});
+}
+
+function refreshPopupTimerDisplay() {
+	const sliders = [...document.getElementsByName('popup-timer')] as HTMLInputElement[];
+	if (!sliders.length || !sliders[0].value) return;
+	const textValue = formatSeconds(sliders[0].value);
+	document.getElementsByName('popup-timer-value').forEach(e => (e.textContent = textValue));
+}
+
+function applyPopupLocale(locale: SupportedLocale) {
+	currentLocale = locale;
+	applyDocumentI18n(document, locale);
+	document.title = t(locale, 'pageTitle.popup');
+	if (consentUnavailable) {
+		const heading = document.getElementById('consent-required-heading');
+		const message = document.getElementById('consent-required-message');
+		if (heading) heading.textContent = t(locale, 'popup.consent.unavailableHeading');
+		if (message) message.textContent = t(locale, 'popup.consent.unavailableMessage');
+	}
+	if (uninstallFailed) {
+		const status = document.getElementById('uninstall-status');
+		if (status) status.textContent = t(locale, 'popup.consent.stillInstalled');
+	}
+	refreshPopupTimerDisplay();
 }
 
 function configureActionPacing(value: Config['actionPacing']) {
@@ -232,10 +270,10 @@ function configureActionPacing(value: Config['actionPacing']) {
 			await api.storage.sync.set({ actionPacing });
 			saved = actionPacing;
 			interval.valueAsNumber = saved.intervalSeconds;
-			status.textContent = 'Saved.';
+			status.textContent = t(currentLocale, 'common.savedPunctuated');
 		} catch (error) {
 			console.error(logstr, 'could not save action pacing', error);
-			status.textContent = 'Could not save.';
+			status.textContent = t(currentLocale, 'common.couldNotSave');
 		} finally {
 			controls.disabled = false;
 		}
@@ -243,7 +281,73 @@ function configureActionPacing(value: Config['actionPacing']) {
 }
 
 // restore state from storage
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+	api.storage.local.onChanged.addListener(items => {
+		const consent = items.startupConsentVersion;
+		const reset = items[LocalResetPendingKey];
+		if (consent?.newValue !== consent?.oldValue || reset?.newValue !== reset?.oldValue) {
+			document.body.classList.remove('settings-ready');
+			window.location.reload();
+		}
+	});
+
+	applyPopupLocale(currentLocale);
+	const languageSelect = document.getElementById('language-select') as HTMLSelectElement | null;
+	watchLocale((locale, preference) => {
+		if (languageSelect) languageSelect.value = preference;
+		applyPopupLocale(locale);
+	});
+
+	const [startup, localeResult] = await Promise.all([
+		api.storage.local
+			.get({
+				...StartupConsentDefaults,
+				[LocalResetPendingKey]: false,
+				popupActiveTab: 'general',
+			})
+			.catch(error => {
+				console.error(logstr, 'could not read startup consent', error);
+				return null;
+			}),
+		loadLocale().catch(() => null),
+	]);
+	if (localeResult) {
+		applyPopupLocale(localeResult.locale);
+	}
+	if (!startup || !hasStartupConsent(startup) || startup[LocalResetPendingKey]) {
+		if (!startup) {
+			consentUnavailable = true;
+			document.getElementById('consent-required-heading')!.textContent = t(
+				currentLocale,
+				'popup.consent.unavailableHeading',
+			);
+			document.getElementById('consent-required-message')!.textContent = t(
+				currentLocale,
+				'popup.consent.unavailableMessage',
+			);
+		}
+		const uninstall = document.querySelector<HTMLButtonElement>('#uninstall')!;
+		const status = document.getElementById('uninstall-status')!;
+		uninstall.addEventListener('click', async () => {
+			uninstall.disabled = true;
+			uninstallFailed = false;
+			status.textContent = '';
+			try {
+				if (typeof api.management?.uninstallSelf !== 'function') {
+					throw new Error('uninstall unavailable');
+				}
+				await api.management.uninstallSelf({ showConfirmDialog: true });
+			} catch {
+				uninstallFailed = true;
+				status.textContent = t(currentLocale, 'popup.consent.stillInstalled');
+			} finally {
+				uninstall.disabled = false;
+			}
+		});
+		document.getElementById('consent-required')!.hidden = false;
+		return;
+	}
+
 	const version = document.getElementById('version') as HTMLElement;
 	version.textContent = `v${api.runtime.getManifest().version}`;
 
@@ -325,12 +429,8 @@ document.addEventListener('DOMContentLoaded', () => {
 	registerTab('moderation');
 	registerTab('appearance');
 	registerTab('advanced', { scroll: true });
-	popupPromise
-		.then(items =>
-			// change old installation tabs to general tab on first startup
-			tabs.hasOwnProperty(items.popupActiveTab) ? items : { popupActiveTab: 'general' },
-		)
-		.then(items => selectTab(items.popupActiveTab));
+	selectTab(tabs.hasOwnProperty(startup.popupActiveTab) ? startup.popupActiveTab : 'general');
+	document.body.classList.add('settings-ready');
 
 	// checkboxes
 	const blockedUsersCount = document.getElementById('blocked-users-count') as HTMLElement;
@@ -359,11 +459,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
 	api.storage.sync.get(DefaultOptions).then(_config => {
 		const config = _config as Config;
+		const languagePreference = normalizeLanguagePreference(config.language);
+		applyPopupLocale(resolveActiveLocale(languagePreference));
+		if (languageSelect) {
+			languageSelect.value = languagePreference;
+			languageSelect.addEventListener('change', () => {
+				const selected = normalizeLanguagePreference(languageSelect.value);
+				applyPopupLocale(resolveActiveLocale(selected));
+				api.storage.sync
+					.set({ language: selected })
+					.then(() => console.debug(logstr, 'saved value', selected, 'in config.language'))
+					.then(() => updateSavedStatus('language-status'));
+			});
+		}
+
 		configureActionPacing(config.actionPacing);
 		checkHandler(suspendBlockCollection, config, 'suspendedBlockCollection', {
 			callback(target: HTMLInputElement, startup: boolean) {
 				if (!startup) {
-					updateSavedStatus(target.id + '-status', target.checked ? 'paused' : 'resumed');
+					updateSavedStatus(
+						target.id + '-status',
+						t(currentLocale, target.checked ? 'common.paused' : 'common.resumed'),
+					);
 				}
 				api.action?.setIcon({
 					path: target.checked ? '/icon/icon-128-greyscale.png' : '/icon/icon-128.png',
@@ -379,8 +496,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		checkHandler(skipVerified, config, 'skipVerified');
 		checkHandler(skipAffiliated, config, 'skipAffiliated');
 		checkHandler(skipGovernment, config, 'skipGovernment', {
-			confirmUncheck:
-				'Government-verified accounts, including official agencies, will be treated as blockable. Continue?',
+			confirmUncheck: () => t(currentLocale, 'popup.verified.skipGovernmentConfirm'),
 			callback(target: HTMLInputElement, startup: boolean) {
 				if (!startup) {
 					updateSavedStatus(target.id + '-status');
@@ -421,7 +537,7 @@ document.addEventListener('DOMContentLoaded', () => {
 			if (!Number.isFinite(value) || value < 0) {
 				// An empty or malformed field used to be stored as NaN, which
 				// silently disabled the follower threshold until re-entered.
-				updateSavedStatus(target.name + '-status', 'invalid');
+				updateSavedStatus(target.name + '-status', t(currentLocale, 'common.invalid'));
 				return;
 			}
 			const textValue = abbreviate(value);

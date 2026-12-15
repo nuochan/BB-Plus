@@ -12,43 +12,43 @@
 	<body>
 		<main>
 			<header>
-				<h1>MXGA lists</h1>
-				<p class="note">
+				<h1 data-i18n="import.heading">MXGA lists</h1>
+				<p class="note" data-i18n="import.subtitle">
 					BB-Plus processes fetched lists and downloaded snapshots locally.
 				</p>
 			</header>
 
 			<section class="panel" aria-labelledby="fetch-heading">
-				<h2 id="fetch-heading">Fetch from MXGA</h2>
+				<h2 id="fetch-heading" data-i18n="import.fetchHeading">Fetch from MXGA</h2>
 				<div class="actions">
 					<div class="field">
-						<label for="fetch-limit">Entry limit</label>
+						<label for="fetch-limit" data-i18n="import.entryLimit">Entry limit</label>
 						<input id="fetch-limit" type="number" min="1" max="2000" value="100" />
 					</div>
-					<button id="fetch-blacklist" type="button">Fetch blacklist</button>
-					<button id="fetch-whitelist" type="button">Fetch whitelist</button>
+					<button id="fetch-blacklist" type="button" data-i18n="import.fetchBlacklist">Fetch blacklist</button>
+					<button id="fetch-whitelist" type="button" data-i18n="import.fetchWhitelist">Fetch whitelist</button>
 				</div>
-				<p class="note">
+				<p class="note" data-i18n="import.fetchNote">
 					Requests to x.zuoluo.tv carry no account data. Fetch up to 500 blacklist entries
 					or 2,000 whitelist entries.
 				</p>
 			</section>
 
 			<section class="panel" aria-labelledby="file-heading">
-				<h2 id="file-heading">Import a downloaded snapshot</h2>
+				<h2 id="file-heading" data-i18n="import.fileHeading">Import a downloaded snapshot</h2>
 				<label for="import-file"
-					>Choose <code>blacklist/v1.json</code> or <code>whitelist/v1.json</code>.</label
+					><span data-i18n="import.fileLabelPrefix">Choose</span> <code>blacklist/v1.json</code> <span data-i18n="import.fileLabelOr">or</span> <code>whitelist/v1.json</code><span data-i18n="import.fileLabelSuffix">.</span></label
 				>
 				<input id="import-file" type="file" accept="application/json,.json" />
 				<p class="note">
-					Download snapshots from
+					<span data-i18n="import.fileNotePrefix">Download snapshots from</span>
 					<a
 						href="https://github.com/foru17/make-x-great-again/tree/data-mirror/data"
 						target="_blank"
 						rel="noopener"
+						data-i18n="import.fileNoteLink"
 						>the MXGA data-mirror branch</a
-					>. BB-Plus does not bundle MXGA code or data. The code is AGPL-3.0 and the data
-					remains under its own terms.
+					><span data-i18n="import.fileNoteSuffix">. BB-Plus does not bundle MXGA code or data. The code is AGPL-3.0 and the data remains under its own terms.</span>
 				</p>
 			</section>
 
@@ -64,51 +64,50 @@
 				<div id="blacklist-actions" class="preview-actions" hidden>
 					<div class="actions">
 						<div class="field">
-							<label for="queue-limit">Accounts to queue</label>
+							<label for="queue-limit" data-i18n="import.queueLimit">Accounts to queue</label>
 							<input id="queue-limit" type="number" min="1" max="5000" value="100" />
 						</div>
-						<button id="queue-import" type="button">Queue accounts</button>
+						<button id="queue-import" type="button" data-i18n="import.queueButton">Queue accounts</button>
 					</div>
 					<p id="candidate-counts" class="note" role="status"></p>
-					<p class="note">
+					<p class="note" data-i18n="import.rankingNote">
 						BB-Plus ranks eligible accounts by confidence, then by reporter count and publication date.
 						New MXGA imports join the end of Block Queue in that order.
 						Accounts marked unavailable in Block History are skipped for seven days.
 					</p>
 					<details id="ranked-candidates" hidden>
-						<summary>Preview first 10 ranked candidates</summary>
+						<summary data-i18n="import.previewFirst10">Preview first 10 ranked candidates</summary>
 						<ol id="ranked-candidate-list"></ol>
 					</details>
 				</div>
 
 				<div id="whitelist-actions" class="preview-actions" hidden>
-					<p class="note">
+					<p class="note" data-i18n="import.whitelistNote">
 						BB-Plus safelists these accounts and removes matching queued entries.
 					</p>
 					<div class="actions">
-						<button id="whitelist-import" type="button">Add to local safelist</button>
-						<button id="whitelist-clear" type="button">Clear imported safelist</button>
+						<button id="whitelist-import" type="button" data-i18n="import.whitelistImport">Add to local safelist</button>
+						<button id="whitelist-clear" type="button" data-i18n="import.whitelistClear">Clear imported safelist</button>
 					</div>
 					<p class="note">
-						Imported accounts in the local safelist: <span id="whitelist-count">0</span>
+						<span data-i18n="import.whitelistCountLabel">Imported accounts in the local safelist:</span> <span id="whitelist-count">0</span>
 					</p>
 				</div>
 			</section>
 
 			<section id="export" class="panel" aria-labelledby="export-heading">
-				<h2 id="export-heading">Export block history for MXGA</h2>
+				<h2 id="export-heading" data-i18n="import.exportHeading">Export block history for MXGA</h2>
 				<p class="note">
-					Exports an <code>mxga-backup</code> v1 file that MXGA imports as hidden
-					accounts. Each entry keeps its block reason. Only entries from an imported MXGA
-					blacklist can carry an MXGA verdict.
+					<span data-i18n="import.exportDescPrefix">Exports an</span> <code>mxga-backup</code>
+					<span data-i18n="import.exportDescSuffix">v1 file that MXGA imports as hidden accounts. Each entry keeps its block reason. Only entries from an imported MXGA blacklist can carry an MXGA verdict.</span>
 				</p>
-				<p class="note">The file contains X account IDs, handles, and block reasons. Keep it private when you save or import it.</p>
+				<p class="note" data-i18n="import.exportPrivacyNote">The file contains X account IDs, handles, and block reasons. Keep it private when you save or import it.</p>
 				<label class="checkbox">
 					<input id="export-queue" type="checkbox" />
-					Include accounts still waiting in the queue
+					<span data-i18n="import.exportIncludeQueue">Include accounts still waiting in the queue</span>
 				</label>
 				<div class="actions">
-					<button id="export-mxga" type="button">Export for MXGA</button>
+					<button id="export-mxga" type="button" data-i18n="import.exportButton">Export for MXGA</button>
 				</div>
 				<p id="export-status" class="status" role="status"></p>
 			</section>

@@ -24,6 +24,7 @@ interface Config {
 	silentMode: boolean;
 	blockDisallowedWords: boolean;
 	disallowedWords: string[];
+	language?: import('./i18n/core').LanguagePreference;
 }
 
 interface CompiledConfig {
@@ -49,6 +50,7 @@ interface CompiledConfig {
 	silentMode: boolean;
 	blockDisallowedWords: boolean;
 	disallowedWords: RegExp | null;
+	language?: import('./i18n/core').LanguagePreference;
 }
 
 interface BlueBlockerUser {

@@ -9,6 +9,19 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.1.2 [2026.12.14]
+
+-   fix: point the English Data Collection Disclosure privacy policy link to `bb-plus.nuochen.dev/privacy`
+
+# v1.1.1 [2026.12.14]
+
+-   fix: lock the toolbar popup behind a consent prompt when startup consent is missing or withdrawn, with a confirmed uninstall option and localized messaging
+-   update: replace the inline popup counter line with explicit History and Queue pill links
+
+# v1.1.0 [2026.12.14]
+
+-   feat: add Simplified Chinese (`zh-Hans`) localization across all extension pages, toasts, and manifest descriptions, with an in-popup Auto / English / 简体中文 language switcher
+
 # v1.0.3 [2026.12.11]
 
 -   fix: wait for a newly created release draft and use the BB-Plus release title

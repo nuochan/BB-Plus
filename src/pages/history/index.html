@@ -11,24 +11,29 @@
 	<body>
 		<main class="history-page">
 			<header class="history-header">
-				<h1>Block History</h1>
-				<p class="subtitle">Refresh to see accounts handled since you opened this page.</p>
+				<h1 data-i18n="history.heading">Block History</h1>
+				<p class="subtitle" data-i18n="history.subtitle">Refresh to see accounts handled since you opened this page.</p>
 			</header>
 			<div class="history-summary">
-				<p class="blocked-users-count">Accounts handled: <span name="blocked-users-count"></span></p>
+				<p class="blocked-users-count">
+					<span data-i18n="history.accountsHandled">Accounts handled:</span>
+					<span name="blocked-users-count"></span>
+				</p>
 				<p id="detailed-counts" class="subtitle"></p>
 			</div>
 			<div class="history-controls">
-				<p>History entries expire after 30 days.</p>
-				<button id="clear-history" type="button" disabled>Clear History</button>
+				<p data-i18n="history.expireNote">History entries expire after 30 days.</p>
+				<button id="clear-history" type="button" disabled data-i18n="history.clearButton">Clear History</button>
 				<p id="history-status" role="status"></p>
 			</div>
 			<p id="reset-counter">
-				The toolbar count is <span id="block-counter-current-value"></span>.
-				<button id="match-history-count" type="button">Match History count</button> sets it to
-				<span name="blocked-users-count"></span>.
+				<span data-i18n="history.counterPrefix">The toolbar count is</span>
+				<span id="block-counter-current-value"></span><span data-i18n="history.counterPeriod">.</span>
+				<button id="match-history-count" type="button" data-i18n="history.matchHistoryCount">Match History count</button>
+				<span data-i18n="history.counterSetsTo">sets it to</span>
+				<span name="blocked-users-count"></span><span data-i18n="history.counterPeriod">.</span>
 			</p>
-			<div id="block-history" class="toasts">loading...</div>
+			<div id="block-history" class="toasts" data-i18n="common.loading">loading...</div>
 		</main>
 	</body>
 </html>

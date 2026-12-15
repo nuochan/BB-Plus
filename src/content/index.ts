@@ -33,6 +33,7 @@ function compileConfig(config: Config): CompiledConfig {
 		blockForUse: config.blockForUse,
 		blockForGrok: config.blockForGrok,
 		silentMode: config.silentMode,
+		language: config.language,
 		blockDisallowedWords: config.blockDisallowedWords,
 		disallowedWords:
 			config.disallowedWords.length === 0
