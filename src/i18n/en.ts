@@ -138,8 +138,8 @@ export const en = {
 	'consent.withdrawInfo':
 		'In General settings, withdrawing consent pauses X processing and clears local BB-Plus data after confirmation. The browser-synced manual safelist and settings are kept. Requests that have already started can finish on X.',
 	'consent.policyPrefix': 'Read the full privacy policy at',
-	'consent.policyLinkText': 'nuochan.github.io/BB-Plus/privacy.html',
-	'consent.policyHref': 'https://nuochan.github.io/BB-Plus/privacy.html',
+	'consent.policyLinkText': 'bb-plus.nuochen.dev/privacy',
+	'consent.policyHref': 'https://bb-plus.nuochen.dev/privacy',
 	'consent.policySuffix': '.',
 	'consent.futureUpdates': 'You might be shown this screen again after an update that changes this disclosure.',
 	'consent.prompt':

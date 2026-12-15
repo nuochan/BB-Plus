@@ -151,3 +151,14 @@ test('public/_locales messages.json files are valid and match manifest branding 
 	assert.ok(manifestSource.includes("default_locale: 'en'"));
 	assert.ok(manifestSource.includes("description: '__MSG_extensionDescription__'"));
 });
+
+test('consent disclosure privacy links use the canonical bb-plus.nuochen.dev domain', () => {
+	assert.equal(en['consent.policyHref'], 'https://bb-plus.nuochen.dev/privacy');
+	assert.equal(en['consent.policyLinkText'], 'bb-plus.nuochen.dev/privacy');
+	assert.equal(zhHans['consent.policyHref'], 'https://bb-plus.nuochen.dev/zh-Hans/privacy');
+	assert.equal(zhHans['consent.policyLinkText'], 'bb-plus.nuochen.dev/zh-Hans/privacy');
+
+	const consentHtml = readFileSync(resolve(ROOT, 'src/pages/consent/index.html'), 'utf8');
+	assert.ok(consentHtml.includes('href="https://bb-plus.nuochen.dev/privacy"'));
+	assert.ok(!consentHtml.includes('github.io'));
+});
