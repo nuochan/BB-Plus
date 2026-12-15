@@ -31,7 +31,7 @@
 		/>
 		<title>BB-Plus — Take back your timeline</title>
 	</head>
-	<body>
+	<body id="top">
 		<!-- Synced counterparts: docs/index.html, docs/zh-Hans/index.html -->
 		<header class="topbar">
 			<div class="wrap topbar-inner">
@@ -212,53 +212,82 @@
 								</div>
 
 								<div class="preview-popup">
-									<div class="popup-head">
-										<span class="popup-brand">
-											<img src="./icon.png" width="16" height="16" alt="" />
+									<div class="bbp-header">
+										<span class="bbp-ver">v1.0.1</span>
+										<div class="bbp-title">
+											<img src="./icon.png" width="17" height="17" alt="" />
 											<span>BB-Plus</span>
-											<span class="popup-ver">v1.0.1</span>
+										</div>
+										<p class="bbp-count">
+											handled <span class="bbp-count-link">142</span> accounts so far! (0 queued: <span class="bbp-count-link">view</span>)
+										</p>
+									</div>
+
+									<div class="bbp-tabs">
+										<span class="bbp-tab active">
+											<svg viewBox="0 0 24 24" fill="currentColor">
+												<path d="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z" />
+											</svg>
+											<span>General</span>
 										</span>
-										<span class="popup-status">
-											<span class="popup-status-dot"></span>
-											<span>Active</span>
+										<span class="bbp-tab">
+											<svg viewBox="0 0 24 24" fill="currentColor">
+												<path d="M23,12l-2.44-2.79l0.34-3.69l-3.61-0.82L15.4,1.5L12,2.96L8.6,1.5L6.71,4.69L3.1,5.5L3.44,9.2L1,12l2.44,2.79l-0.34,3.7l3.61,0.82L8.6,22.5l3.4-1.47l3.4,1.46l1.89-3.19l3.61-0.82l-0.34-3.69L23,12z M10.09,16.72l-3.8-3.81l1.48-1.48l2.32,2.33l5.85-5.87l1.48,1.48L10.09,16.72z" />
+											</svg>
+										</span>
+										<span class="bbp-tab">
+											<svg viewBox="0 0 256 256" fill="currentColor">
+												<path d="M157.687,230.281a12.728,12.728,0,0,1-18-18L156,196,0,40V0H40L196,156l16.281-16.312a12.728,12.728,0,0,1,18,18L203,185l49.281,49.281a12.728,12.728,0,0,1-18,18L185,203ZM174,178l4-4L27,23H23v4Z" />
+											</svg>
+										</span>
+										<span class="bbp-tab">
+											<svg viewBox="0 0 24 24" fill="currentColor">
+												<path d="M7 14c-1.66 0-3 1.34-3 3 0 1.31-1.16 2-2 2 .92 1.22 2.49 2 4 2 2.21 0 4-1.79 4-4 0-1.66-1.34-3-3-3zm13.71-9.37l-1.34-1.34c-.39-.39-1.02-.39-1.41 0L9 12.25 11.75 15l8.96-8.96c.39-.39.39-1.02 0-1.41z" />
+											</svg>
+										</span>
+										<span class="bbp-tab">
+											<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+												<path d="M4 6h6m4 0h6M4 12h10m4 0h2M4 18h2m4 0h10M10 4v4m4 2v4m-8 2v4" />
+											</svg>
 										</span>
 									</div>
 
-									<div class="popup-row">
-										<span class="popup-label">Action:</span>
-										<span class="popup-opt">
-											<span class="popup-box checked">&#10003;</span>
-											<span>Mute (Recommended)</span>
-										</span>
-										<span class="popup-opt">
-											<span class="popup-box"></span>
-											<span>Block</span>
-										</span>
-									</div>
-									<p class="popup-stat">142 accounts muted today &middot; 0 in queue</p>
+									<div class="bbp-body">
+										<div class="bbp-opt">
+											<span class="bbp-check"></span>
+											<span>pause user collection</span>
+										</div>
+										<div class="bbp-opt">
+											<span class="bbp-check checked">&#10003;</span>
+											<span>show a popup for each handled account</span>
+										</div>
+										<div class="bbp-opt">
+											<span class="bbp-check checked">&#10003;</span>
+											<span>mute users instead of blocking them</span>
+										</div>
+										<div class="bbp-opt">
+											<span class="bbp-check"></span>
+											<span>block people I follow</span>
+										</div>
+										<div class="bbp-opt">
+											<span class="bbp-check"></span>
+											<span>block people who follow me</span>
+										</div>
+										<div class="bbp-opt">
+											<span class="bbp-check"></span>
+											<span>skip blocking retweets from people I follow</span>
+										</div>
 
-									<hr class="popup-divider" />
+										<hr class="bbp-divider" />
 
-									<p class="popup-subhead">Safe Pacing (45&ndash;240s randomized delay)</p>
-									<div class="popup-checks">
-										<span><span class="trust-check">&#10003;</span> Followed accounts spared</span>
-										<span><span class="trust-check">&#10003;</span> Legacy verified spared</span>
-									</div>
-
-									<hr class="popup-divider" />
-
-									<div class="popup-row">
-										<span class="popup-label">Quick options:</span>
-										<span class="popup-opt">
-											<span class="popup-box checked">&#10003;</span>
-											<span>Hide promoted posts</span>
-										</span>
+										<p class="bbp-section-title">Privacy</p>
+										<p class="bbp-section-link">Review or withdraw consent</p>
 									</div>
 								</div>
 
 								<div class="preview-toast">
-									<span class="trust-check">&#10003;</span>
-									<span>14 paid blue-check accounts filtered out</span>
+									<span>muted Blue Check Bot (<span class="preview-toast-handle">@example</span>)</span>
+									<span class="preview-toast-undo">undo</span>
 								</div>
 							</div>
 						</div>
@@ -270,7 +299,7 @@
 				</div>
 			</div>
 
-			<section class="highlights" id="how-it-works" aria-label="Core highlights">
+			<section class="highlights" aria-label="Core highlights">
 				<div class="wrap">
 					<div class="grid-3">
 						<div class="highlight-card">
@@ -300,6 +329,67 @@
 							</p>
 						</div>
 					</div>
+				</div>
+			</section>
+
+			<section class="detail-section" id="how-it-works">
+				<div class="wrap-narrow">
+					<h2>How BB-Plus works</h2>
+					<p class="section-intro">
+						BB-Plus observes the timeline data your X tab already receives,
+						filters accounts locally against your rules, and spaces out mute or
+						block requests at a safe pace.
+					</p>
+					<ol class="grid-2 step-list">
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">01</span>
+							<div class="step-body">
+								<h3>Reads X responses already loaded in your tab</h3>
+								<p>
+									Inspects the timeline, search, and profile API payloads your
+									browser already fetches on <code>x.com</code> &mdash; no
+									background scraping, no external proxy, and no password
+									access.
+								</p>
+							</div>
+						</li>
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">02</span>
+							<div class="step-body">
+								<h3>Evaluates rules and safelists locally</h3>
+								<p>
+									Matches paid blue-check and optional rules in-browser while
+									sparing followed accounts, followers, legacy-verified users,
+									business or government accounts, and accounts above your
+									follower threshold.
+								</p>
+							</div>
+						</li>
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">03</span>
+							<div class="step-body">
+								<h3>Queues matches and paces requests safely</h3>
+								<p>
+									Stores matched accounts in local IndexedDB, elects a single
+									active X tab to dispatch, and sends mute (or block) requests
+									with randomized delays, batch rests, and automatic HTTP 429
+									cooldowns.
+								</p>
+							</div>
+						</li>
+						<li class="card step-card">
+							<span class="step-num" aria-hidden="true">04</span>
+							<div class="step-body">
+								<h3>Keeps every action transparent and reversible</h3>
+								<p>
+									Shows an optional toast with one-click
+									<strong>Undo</strong> and logs handled accounts to a 30-day
+									local Block History, so you can reverse any action or mark
+									accounts <strong>Never block</strong> at any time.
+								</p>
+							</div>
+						</li>
+					</ol>
 				</div>
 			</section>
 
@@ -511,8 +601,37 @@
 			</div>
 		</footer>
 
+		<a
+			class="back-to-top"
+			id="back-to-top"
+			href="#top"
+			aria-label="Back to top"
+			title="Back to top"
+		>
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M12 19V5" />
+				<path d="M5 12l7-7 7 7" />
+			</svg>
+		</a>
+
 		<script>
 			(function () {
+				document.documentElement.classList.add("js");
+				var topBtn = document.getElementById("back-to-top");
+				if (topBtn) {
+					var updateTopBtn = function () {
+						topBtn.classList.toggle("visible", window.scrollY > 360);
+					};
+					window.addEventListener("scroll", updateTopBtn, { passive: true });
+					updateTopBtn();
+					topBtn.addEventListener("click", function (e) {
+						e.preventDefault();
+						var reduce =
+							window.matchMedia &&
+							window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+						window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+					});
+				}
 				var ua = navigator.userAgent || "";
 				var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
 				var banner = document.getElementById("browser-note");

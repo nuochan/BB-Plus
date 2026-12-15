@@ -53,10 +53,18 @@ function OpenLegacyDb(): Promise<IDBDatabase> {
 	});
 }
 
-function reportLegacyDbStatus(message: string, type = MessageEvent): void {
+function reportLegacyDbStatus(
+	message: string,
+	type = MessageEvent,
+	messageKey?: string,
+	messageParams?: Record<string, string | number>,
+): void {
 	const log = type === ErrorEvent ? console.error : console.log;
 	log(logstr, message);
-	void api.storage.local.set({ [EventKey]: { type, message } }).catch(error => {
+	const payload: Record<string, unknown> = { type, message };
+	if (messageKey) payload.messageKey = messageKey;
+	if (messageParams) payload.messageParams = messageParams;
+	void api.storage.local.set({ [EventKey]: payload }).catch(error => {
 		console.error(logstr, 'could not report the legacy verified database status', error);
 	});
 }
@@ -75,7 +83,11 @@ async function EnsureLegacySnapshot(database: IDBDatabase, generation: number): 
 		throw new Error('Startup disclosure acceptance is required');
 	}
 
-	reportLegacyDbStatus('Downloading the legacy verified users database. This may take a few minutes.');
+	reportLegacyDbStatus(
+		'Downloading the legacy verified users database. This may take a few minutes.',
+		MessageEvent,
+		'toast.legacyDbDownloading',
+	);
 	const response = await fetch(LegacyVerifiedUrl, { credentials: 'omit', referrerPolicy: 'no-referrer' });
 	if (!response.ok) {
 		throw new Error(`Legacy verified user list returned HTTP ${response.status}`);
@@ -107,7 +119,14 @@ async function EnsureLegacySnapshot(database: IDBDatabase, generation: number): 
 			reject(error);
 		}
 	});
-	if (generation === legacyLoadGeneration) reportLegacyDbStatus(`Loaded ${commafy(rows.length)} legacy verified users.`);
+	if (generation === legacyLoadGeneration) {
+		reportLegacyDbStatus(
+			`Loaded ${commafy(rows.length)} legacy verified users.`,
+			MessageEvent,
+			'toast.legacyDbLoaded',
+			{ count: commafy(rows.length) },
+		);
+	}
 }
 
 function ConnectLegacyDb(): Promise<IDBDatabase> {
@@ -134,7 +153,11 @@ function ConnectLegacyDb(): Promise<IDBDatabase> {
 		}).catch(error => {
 			clearConnection();
 			if (generation === legacyLoadGeneration) {
-				reportLegacyDbStatus('The legacy verified user list is unavailable. Legacy verification checks are paused.', ErrorEvent);
+				reportLegacyDbStatus(
+					'The legacy verified user list is unavailable. Legacy verification checks are paused.',
+					ErrorEvent,
+					'toast.legacyDbUnavailable',
+				);
 			}
 			throw error;
 		});

@@ -330,3 +330,111 @@ test('a 429 returns the row and defers the consumer until the persisted deadline
 	assert.equal(outcome.kind, 'release');
 	assert.deepEqual(pauses, [(outcome as { retryAt: number }).retryAt]);
 });
+
+for (const status of [401, 403]) {
+	test(`HTTP ${status} clears tab headers, notifies other tabs, releases the row, and halts the consumer`, async () => {
+		reply = new Response(null, { status });
+		assert.equal(await consume(), false);
+		assert.equal(requestPaths.length, 1);
+		assert.deepEqual(lastOutcome(), { kind: 'release' });
+		assert.ok(
+			storageWrites.some(write => (write as { MultiTabEvent?: { type?: string } }).MultiTabEvent?.type === 'UserLogoutEvent'),
+			'auth failure must broadcast UserLogoutEvent',
+		);
+		assert.ok(stopped >= 1, 'auth failure must stop the queue consumer');
+
+		// Subsequent cycles must stay idle until fresh session headers arrive.
+		messages.length = 0;
+		assert.equal(await consume(), false);
+		assert.deepEqual(messages, []);
+		assert.equal(requestPaths.length, 1);
+	});
+}
+
+test('a UserLogoutEvent from another tab clears local headers and prevents dispatch', async () => {
+	onStorageChange({ MultiTabEvent: { newValue: { type: 'UserLogoutEvent' } } });
+	await setImmediate();
+	assert.equal(stopped, 1);
+	assert.equal(await consume(), false);
+	assert.deepEqual(messages, []);
+	assert.deepEqual(requestPaths, []);
+});
+
+for (const status of [500, 503]) {
+	test(`HTTP ${status} holds the row for review, reports an error, and stops the consumer`, async () => {
+		reply = new Response('upstream failure', { status });
+		assert.equal(await consume(), false);
+		assert.equal(requestPaths.length, 1);
+		assert.deepEqual(lastOutcome(), { kind: 'hold' });
+		assert.ok(
+			storageWrites.some(write => (write as { MultiTabEvent?: { type?: string } }).MultiTabEvent?.type === 'ErrorEvent'),
+			'unexpected HTTP error must publish ErrorEvent',
+		);
+		assert.equal(stopped, 1);
+	});
+}
+
+test('HTTP 404 records the account as gone without stopping the consumer', async () => {
+	reply = new Response(null, { status: 404 });
+	assert.equal(await consume(), false);
+	assert.equal(requestPaths.length, 1);
+	assert.deepEqual(lastOutcome(), { kind: 'record', state: 2 });
+	assert.equal(stopped, 0);
+});
+
+test('consent withdrawal allows an in-flight request to finish while blocking new dispatch and post-reset writes', async () => {
+	let resolveFetch!: (response: Response) => void;
+	let requestSignal: RequestInit['signal'];
+	reply = signal => new Promise<Response>(resolve => {
+		requestSignal = signal;
+		resolveFetch = resolve;
+	});
+
+	const pending = consume();
+	await setImmediate();
+	assert.equal(requestPaths.length, 1, 'request must already be in flight before withdrawal');
+	assert.equal(requestSignal?.aborted, false);
+
+	// Withdraw startup consent while the POST is still awaiting a response.
+	allowed = false;
+	onStorageChange({ startupConsentVersion: { newValue: 0 } });
+	assert.equal(requestSignal?.aborted, false, 'withdrawal must allow an already-sent request to finish');
+	assert.ok(stopped >= 1, 'withdrawal must stop the consumer');
+
+	// No new dispatch may start while withdrawn.
+	await assert.rejects(consume(), /startup consent required/);
+	assert.equal(requestPaths.length, 1);
+
+	// Even if consent is immediately re-accepted, the pre-withdrawal response must not write into the new session.
+	allowed = true;
+	onStorageChange({ startupConsentVersion: { newValue: 1 } });
+	resolveFetch(Response.json({ id_str: user.user_id }));
+	assert.equal(await pending, false);
+	assert.deepEqual(
+		messages.filter(message => message.action === 'finish_queued_action'),
+		[],
+		'a response from before withdrawal must not settle or repopulate History',
+	);
+});
+
+test('a network failure on an in-flight request after consent withdrawal does not hold or schedule cooldown', async () => {
+	let rejectFetch!: (error: Error) => void;
+	reply = () => new Promise<Response>((_resolve, reject) => {
+		rejectFetch = reject;
+	});
+
+	const pending = consume();
+	await setImmediate();
+	assert.equal(requestPaths.length, 1);
+
+	allowed = false;
+	onStorageChange({ startupConsentVersion: { newValue: 0 } });
+	rejectFetch(new TypeError('connection dropped after withdrawal'));
+	assert.equal(await pending, false);
+	assert.deepEqual(
+		messages.filter(message => message.action === 'finish_queued_action'),
+		[],
+		'a post-withdrawal network failure must not write a held row',
+	);
+	assert.deepEqual(pauses, []);
+});

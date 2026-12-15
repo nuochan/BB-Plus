@@ -10,23 +10,23 @@
 	<!-- ♀ -->
 	<body>
 		<main>
-			<h1>SafeList</h1>
-			<p class="subtitle">
+			<h1 data-i18n="safelist.heading">SafeList</h1>
+			<p class="subtitle" data-i18n="safelist.subtitle">
 				Import a JSON array or a comma-separated CSV file.
 			</p>
-			<p class="subtitle" name="safelist-status" role="status">
+			<p class="subtitle" name="safelist-status" role="status" data-i18n="safelist.defaultHint">
 				Each account needs a user_id or id. The name or screen_name is optional.
 			</p>
 			<div class="option">
-				<p>safelist</p>
+				<p data-i18n="safelist.label">safelist</p>
 				<input
 					id="import-safelist"
 					type="file"
 					accept="text/plain,text/csv,application/json"
 					autocomplete="off" />
-				<label name="import-safelist" for="import-safelist" class="button">import</label>
-				<a name="export-safelist" class="button">export</a>
-				<a name="clear-safelist" class="button">clear</a>
+				<label name="import-safelist" for="import-safelist" class="button" data-i18n="safelist.import">import</label>
+				<a name="export-safelist" class="button" data-i18n="safelist.export">export</a>
+				<a name="clear-safelist" class="button" data-i18n="safelist.clear">clear</a>
 			</div>
 		</main>
 	</body>
