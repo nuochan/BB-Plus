@@ -15,6 +15,7 @@ export interface ExtensionApi {
 	tabs: typeof chrome.tabs | typeof browser.tabs;
 	management: typeof chrome.management | typeof browser.management;
 	alarms?: typeof chrome.alarms;
+	i18n?: typeof chrome.i18n | typeof browser.i18n;
 	contentScripts?: typeof browser.contentScripts;
 }
 
@@ -50,6 +51,7 @@ export function resolveExtensionApi(scope: any = globalThis): ExtensionApi {
 		tabs: base.tabs ?? browserNs?.tabs ?? chromeNs?.tabs,
 		management: base.management ?? browserNs?.management ?? chromeNs?.management,
 		alarms: base.alarms ?? browserNs?.alarms ?? chromeNs?.alarms,
+		i18n: base.i18n ?? browserNs?.i18n ?? chromeNs?.i18n,
 		contentScripts:
 			base.contentScripts ?? browserNs?.contentScripts ?? chromeNs?.contentScripts,
 	};

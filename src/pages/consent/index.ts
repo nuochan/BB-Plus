@@ -2,6 +2,15 @@ import '../style.css';
 import './style.css';
 import { api, ConsentGranted, ConsentWithdrawn, SuccessStatus } from '../../constants';
 import { hasStartupConsent, LocalResetPendingKey, StartupConsentDefaults } from '../../models/startup_consent';
+import {
+	applyDocumentI18n,
+	DefaultLanguage,
+	loadLocale,
+	resolveActiveLocale,
+	t,
+	watchLocale,
+} from '../../i18n/index';
+import type { MessageKey, SupportedLocale } from '../../i18n/index';
 
 const accept = document.querySelector<HTMLButtonElement>('#accept')!;
 const refuse = document.querySelector<HTMLButtonElement>('#refuse')!;
@@ -9,30 +18,50 @@ const withdraw = document.querySelector<HTMLButtonElement>('#withdraw')!;
 const status = document.getElementById('consent-status')!;
 const buttons = [accept, refuse, withdraw];
 let saving = false;
+let currentLocale: SupportedLocale = resolveActiveLocale(DefaultLanguage);
+let currentAccepted = false;
+let currentResetPending = false;
+let currentStatusKey: MessageKey | null = null;
+
+function applyConsentLocale(locale: SupportedLocale) {
+	currentLocale = locale;
+	applyDocumentI18n(document, locale);
+	document.title = t(locale, 'pageTitle.consent');
+	withdraw.textContent = t(locale, currentResetPending ? 'consent.retryClear' : 'consent.withdraw');
+	if (currentStatusKey) {
+		status.textContent = t(locale, currentStatusKey);
+	}
+}
+
+function setStatusKey(key: MessageKey | null) {
+	currentStatusKey = key;
+	status.textContent = key ? t(currentLocale, key) : '';
+}
 
 function showCurrentChoice(accepted: boolean, resetPending = false) {
+	currentAccepted = accepted;
+	currentResetPending = resetPending;
 	accept.hidden = accepted || resetPending;
 	refuse.hidden = accepted;
 	withdraw.hidden = !accepted && !resetPending;
-	withdraw.textContent = resetPending ? 'Retry clearing local data' : 'Withdraw consent';
+	withdraw.textContent = t(currentLocale, resetPending ? 'consent.retryClear' : 'consent.withdraw');
 	buttons.forEach(button => { button.disabled = saving; });
 }
 
 async function saveChoice(granted: boolean) {
-	if (!granted && !confirm('Withdraw consent and permanently clear BB-Plus data stored in this browser? This removes the queue, Block History and imported MXGA list. Browser-synced settings and the manual safelist are kept.')) return;
+	if (!granted && !confirm(t(currentLocale, 'consent.withdrawConfirm'))) return;
 	saving = true;
-	status.textContent = '';
+	setStatusKey(null);
 	buttons.forEach(button => { button.disabled = true; });
 	try {
 		const response = await api.runtime.sendMessage({ action: granted ? ConsentGranted : ConsentWithdrawn });
 		if (response?.status !== SuccessStatus) throw new Error('Consent state was not saved');
 		if (granted) window.close();
-		else status.textContent = 'Consent withdrawn. Local BB-Plus data cleared.';
+		else setStatusKey('consent.status.withdrawn');
 		showCurrentChoice(granted);
 	} catch {
 		await loadChoice().catch(() => undefined);
-		status.textContent = granted ? 'BB-Plus could not save your choice. Please try again.'
-			: 'BB-Plus could not finish clearing local data. Please try again.';
+		setStatusKey(granted ? 'consent.status.saveFailed' : 'consent.status.clearFailed');
 	} finally {
 		saving = false;
 		buttons.forEach(button => { button.disabled = false; });
@@ -46,9 +75,20 @@ refuse.addEventListener('click', () => { void api.management.uninstallSelf(); })
 async function loadChoice() {
 	const items = await api.storage.local.get({ ...StartupConsentDefaults, [LocalResetPendingKey]: false });
 	showCurrentChoice(hasStartupConsent(items), items[LocalResetPendingKey] === true);
-	if (items[LocalResetPendingKey]) status.textContent = 'X processing is paused. Retry clearing local data before accepting again.';
+	if (items[LocalResetPendingKey]) setStatusKey('consent.status.resetPending');
 }
 
-void loadChoice().catch(() => {
-	status.textContent = 'BB-Plus could not read your consent setting. Reload this page to try again.';
+applyConsentLocale(currentLocale);
+watchLocale(locale => {
+	applyConsentLocale(locale);
+	showCurrentChoice(currentAccepted, currentResetPending);
 });
+
+void loadLocale()
+	.then(({ locale }) => applyConsentLocale(locale))
+	.catch(() => undefined)
+	.finally(() => {
+		void loadChoice().catch(() => {
+			setStatusKey('consent.status.readFailed');
+		});
+	});

@@ -11,6 +11,15 @@ import type { MxgaList } from '../../models/mxga';
 import { buildMxgaBackup } from '../../models/mxga_export';
 import type { BlockRecordLike } from '../../models/mxga_export';
 import { importQueueAccounts, notifyQueueReady, updateSafelist } from '../../utilities';
+import {
+	applyDocumentI18n,
+	DefaultLanguage,
+	loadLocale,
+	resolveActiveLocale,
+	t,
+	watchLocale,
+} from '../../i18n/index';
+import type { SupportedLocale } from '../../i18n/index';
 import '../style.css';
 import './style.css';
 
@@ -38,6 +47,17 @@ const whitelistCount = document.getElementById('whitelist-count') as HTMLElement
 const exportButton = document.getElementById('export-mxga') as HTMLElement;
 const exportQueue = document.getElementById('export-queue') as HTMLInputElement;
 const exportStatus = document.getElementById('export-status') as HTMLElement;
+
+let currentLocale: SupportedLocale = resolveActiveLocale(DefaultLanguage);
+
+function applyImportLocale(locale: SupportedLocale) {
+	currentLocale = locale;
+	applyDocumentI18n(document, locale);
+	document.title = t(locale, 'pageTitle.import');
+	if (list) {
+		renderPreview();
+	}
+}
 
 function downloadJson(filename: string, value: unknown) {
 	const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
@@ -74,14 +94,25 @@ async function loadLocalExclusions() {
 
 function showCandidateCounts(selection: ReturnType<typeof selectBlacklist>, limit: number) {
 	const { candidates, eligible, skipped } = selection;
-	const remaining = eligible > candidates.length ? ` ${eligible} eligible in total.` : '';
+	const remaining =
+		eligible > candidates.length
+			? t(currentLocale, 'import.candidates.eligibleTotal', { eligible })
+			: '';
 	candidateCounts.textContent =
-		`${candidates.length} of ${limit} requested candidates from this list. ` +
-		`Excluded ${skipped.safelisted} safelisted, ${skipped.unavailable} recently unavailable, ` +
-		`${skipped.duplicates} duplicate entries, and ${skipped.queued} already queued.${remaining}`;
+		t(currentLocale, 'import.candidates.summary', {
+			selected: candidates.length,
+			limit,
+			safelisted: skipped.safelisted,
+			unavailable: skipped.unavailable,
+			duplicates: skipped.duplicates,
+			queued: skipped.queued,
+		}) + remaining;
 	const rows = candidates.slice(0, 10).map(entry => {
 		const row = document.createElement('li');
-		const confidence = entry.confidence === null ? 'confidence unavailable' : `confidence ${entry.confidence}`;
+		const confidence =
+			entry.confidence === null
+				? t(currentLocale, 'import.candidates.confidenceUnavailable')
+				: t(currentLocale, 'import.candidates.confidenceValue', { confidence: entry.confidence });
 		row.textContent = `@${entry.handle} · ${confidence}`;
 		return row;
 	});
@@ -96,7 +127,7 @@ async function refreshBlacklistPreview() {
 	const revision = ++previewRevision;
 	queueButton.disabled = true;
 	rankedCandidates.hidden = true;
-	candidateCounts.textContent = 'Checking local exclusions…';
+	candidateCounts.textContent = t(currentLocale, 'import.candidates.checking');
 	try {
 		const { safelisted, unavailable, queued } = await loadLocalExclusions();
 		if (list !== source || revision !== previewRevision || queueing) return;
@@ -104,7 +135,7 @@ async function refreshBlacklistPreview() {
 		showCandidateCounts(selectBlacklist(source.entries, limit, safelisted, unavailable, queued), limit);
 	} catch (error) {
 		if (list === source && revision === previewRevision) {
-			candidateCounts.textContent = 'Could not read local exclusions. Reload the list to try again.';
+			candidateCounts.textContent = t(currentLocale, 'import.candidates.checkFailed');
 			console.error(logstr, 'could not read local import exclusions', error);
 		}
 	}
@@ -115,18 +146,25 @@ queueLimit.addEventListener('input', refreshBlacklistPreview);
 async function refreshWhitelistCount() {
 	const stored =
 		((await api.storage.local.get({ mxgaWhitelist: [] })).mxgaWhitelist as string[]) ?? [];
-	whitelistCount.innerText = String(stored.length);
+	whitelistCount.textContent = String(stored.length);
 }
 
 const showWhitelistError = (error: unknown) => {
 	console.error(logstr, 'could not update the imported MXGA safelist', error);
-	setStatus(`Could not update the imported MXGA safelist. ${(error as Error).message}`);
+	setStatus(t(currentLocale, 'import.status.whitelistError', { message: (error as Error).message }));
 };
 
-void refreshWhitelistCount().catch(showWhitelistError);
+applyImportLocale(currentLocale);
+watchLocale(applyImportLocale);
+void loadLocale()
+	.then(({ locale }) => applyImportLocale(locale))
+	.catch(() => undefined)
+	.finally(() => {
+		void refreshWhitelistCount().catch(showWhitelistError);
+	});
 
 function setStatus(message: string) {
-	status.innerText = message;
+	status.textContent = message;
 }
 
 function resetPreview() {
@@ -134,9 +172,9 @@ function resetPreview() {
 	preview.hidden = true;
 	blacklistActions.hidden = true;
 	whitelistActions.hidden = true;
-	previewKind.innerText = '';
-	previewCounts.innerText = '';
-	previewBreakdown.innerText = '';
+	previewKind.textContent = '';
+	previewCounts.textContent = '';
+	previewBreakdown.textContent = '';
 	candidateCounts.textContent = '';
 	rankedCandidates.open = false;
 	rankedCandidates.hidden = true;
@@ -150,26 +188,35 @@ function renderPreview() {
 	}
 
 	preview.hidden = false;
-	previewKind.innerText = list.kind === 'blacklist' ? 'MXGA blacklist' : 'MXGA whitelist';
+	previewKind.textContent = t(
+		currentLocale,
+		list.kind === 'blacklist' ? 'import.preview.blacklist' : 'import.preview.whitelist',
+	);
 
 	const date = new Date(list.generatedAt ?? NaN);
-	const generated = Number.isNaN(date.valueOf()) ? 'unknown date' : date.toISOString().slice(0, 10);
-	previewCounts.innerText = `${list.entries.length} entries, ${list.withoutId} without an X numeric ID, generated ${generated}`;
+	const generated = Number.isNaN(date.valueOf())
+		? t(currentLocale, 'import.preview.unknownDate')
+		: date.toISOString().slice(0, 10);
+	previewCounts.textContent = t(currentLocale, 'import.preview.counts', {
+		entries: list.entries.length,
+		withoutId: list.withoutId,
+		date: generated,
+	});
 
 	if (list.kind === 'blacklist') {
 		const byVerdict = new Map<string, number>();
 		for (const entry of list.entries) {
-			const key = entry.verdict ?? 'unlabelled';
+			const key = entry.verdict ?? t(currentLocale, 'import.preview.unlabelled');
 			byVerdict.set(key, (byVerdict.get(key) ?? 0) + 1);
 		}
-		previewBreakdown.innerText = [...byVerdict.entries()]
+		previewBreakdown.textContent = [...byVerdict.entries()]
 			.map(([verdict, count]) => `${verdict}: ${count}`)
 			.join(' · ');
 		blacklistActions.hidden = false;
 		whitelistActions.hidden = true;
 		void refreshBlacklistPreview();
 	} else {
-		previewBreakdown.innerText = 'accounts the MXGA maintainers have confirmed as legitimate';
+		previewBreakdown.textContent = t(currentLocale, 'import.preview.whitelistDesc');
 		blacklistActions.hidden = true;
 		whitelistActions.hidden = false;
 	}
@@ -190,14 +237,20 @@ fileInput.addEventListener('change', async () => {
 		list = parseMxgaList(parsed);
 		renderPreview();
 		setStatus(
-			list.kind === 'blacklist'
-				? 'blacklist loaded. Choose how many accounts to queue.'
-				: 'whitelist loaded. Add it to the local safelist.',
+			t(
+				currentLocale,
+				list.kind === 'blacklist' ? 'import.status.blacklistLoaded' : 'import.status.whitelistLoaded',
+			),
 		);
 	} catch (error) {
 		if (revision !== sourceRevision) return;
 		resetPreview();
-		setStatus(`could not read ${file.name}: ${(error as Error).message}`);
+		setStatus(
+			t(currentLocale, 'import.status.fileReadFailed', {
+				filename: file.name,
+				message: (error as Error).message,
+			}),
+		);
 	}
 });
 
@@ -208,7 +261,12 @@ async function fetchLatest(kind: 'blacklist' | 'whitelist') {
 	resetPreview();
 	fetchBlacklist.disabled = true;
 	fetchWhitelist.disabled = true;
-	setStatus(`fetching the latest MXGA ${kind}...`);
+	setStatus(
+		t(
+			currentLocale,
+			kind === 'blacklist' ? 'import.status.fetchingBlacklist' : 'import.status.fetchingWhitelist',
+		),
+	);
 
 	try {
 		const endpoint = kind === 'blacklist' ? '/v1/list' : '/v1/whitelist';
@@ -216,19 +274,31 @@ async function fetchLatest(kind: 'blacklist' | 'whitelist') {
 			headers: { accept: 'application/json' },
 		});
 		if (!response.ok) {
-			throw new Error(`MXGA returned HTTP ${response.status}`);
+			throw new Error(t(currentLocale, 'import.status.httpError', { status: response.status }));
 		}
 		const parsed = await response.json();
 		if (revision !== sourceRevision) return;
 		list = parseMxgaApiList(kind, parsed);
 		renderPreview();
 		setStatus(
-			`fetched ${list.entries.length} ${kind} entries from MXGA; choose an action below.`,
+			t(
+				currentLocale,
+				kind === 'blacklist' ? 'import.status.fetchedBlacklist' : 'import.status.fetchedWhitelist',
+				{ count: list.entries.length },
+			),
 		);
 	} catch (error) {
 		if (revision !== sourceRevision) return;
 		resetPreview();
-		setStatus(`could not fetch the MXGA ${kind}: ${(error as Error).message}`);
+		setStatus(
+			t(
+				currentLocale,
+				kind === 'blacklist'
+					? 'import.status.fetchBlacklistFailed'
+					: 'import.status.fetchWhitelistFailed',
+				{ message: (error as Error).message },
+			),
+		);
 	} finally {
 		fetchBlacklist.disabled = false;
 		fetchWhitelist.disabled = false;
@@ -252,10 +322,12 @@ queueButton.addEventListener('click', async () => {
 		if (list !== source || requestedQueueCount() !== limit) return;
 		const selection = selectBlacklist(source.entries, limit, initial.safelisted, initial.unavailable, initial.queued);
 		showCandidateCounts(selection, limit);
-		if (!selection.candidates.length || !confirm(
-			`Queue ${selection.candidates.length} MXGA candidates for blocking or muting?\n\n` +
-				'BB-Plus processes the queue at your configured interval.',
-		)) return;
+		if (
+			!selection.candidates.length ||
+			!confirm(t(currentLocale, 'import.queueConfirm', { count: selection.candidates.length }))
+		) {
+			return;
+		}
 
 		const result = await importQueueAccounts(selection.candidates.map(entry => ({
 			user_id: entry.userId,
@@ -266,12 +338,20 @@ queueButton.addEventListener('click', async () => {
 		if (result.added > 0) await notifyQueueReady();
 		if (list === source) {
 			const skipped = result.safelisted + result.unavailable + result.duplicates;
-			const change = skipped ? ` Skipped ${skipped} newly excluded or already queued.` : '';
-			setStatus(`Added ${result.added} ${result.added === 1 ? 'account' : 'accounts'} to the queue.${change}`);
+			const change = skipped
+				? t(currentLocale, 'import.status.addedSkipped', { skipped })
+				: '';
+			setStatus(
+				t(
+					currentLocale,
+					result.added === 1 ? 'import.status.addedOne' : 'import.status.addedMany',
+					{ added: result.added },
+				) + change,
+			);
 		}
 	} catch (error) {
 		console.error(logstr, error);
-		if (list === source) setStatus('Could not save the Queue import. Try again.');
+		if (list === source) setStatus(t(currentLocale, 'import.status.queueSaveFailed'));
 	} finally {
 		queueing = false;
 		void refreshBlacklistPreview();
@@ -287,7 +367,7 @@ whitelistButton.addEventListener('click', async () => {
 		.map(entry => entry.userId)
 		.filter((id): id is string => id !== null);
 	if (ids.length === 0) {
-		setStatus('nothing to add: the whitelist has no X numeric IDs.');
+		setStatus(t(currentLocale, 'import.status.whitelistEmpty'));
 		return;
 	}
 
@@ -295,13 +375,18 @@ whitelistButton.addEventListener('click', async () => {
 	whitelistButton.disabled = whitelistClear.disabled = true;
 	try {
 		const { total, added, queueUpdate } = await updateSafelist({ kind: 'mxga-add', ids: [...new Set(ids)] });
-		const queueMessage = {
-			complete: 'Matching queued entries were removed.',
-			'in-progress': 'A matching request already in progress may finish.',
-			failed: 'The safelist was saved. Retry the import to remove matching queued entries.',
-		}[queueUpdate];
+		const queueMessage = t(
+			currentLocale,
+			{
+				complete: 'import.status.whitelistQueueComplete' as const,
+				'in-progress': 'import.status.whitelistQueueInProgress' as const,
+				failed: 'import.status.whitelistQueueFailed' as const,
+			}[queueUpdate],
+		);
 		whitelistCount.textContent = String(total);
-		if (list === source) setStatus(`The MXGA safelist holds ${total} accounts. ${added} added. ${queueMessage}`);
+		if (list === source) {
+			setStatus(t(currentLocale, 'import.status.whitelistUpdated', { total, added, queueMessage }));
+		}
 	} catch (error) {
 		if (list === source) showWhitelistError(error);
 	} finally {
@@ -316,7 +401,7 @@ whitelistClear.addEventListener('click', async () => {
 	try {
 		await updateSafelist({ kind: 'mxga-clear' });
 		whitelistCount.textContent = '0';
-		if (list === source) setStatus('Cleared the imported MXGA safelist.');
+		if (list === source) setStatus(t(currentLocale, 'import.status.whitelistCleared'));
 	} catch (error) {
 		if (list === source) showWhitelistError(error);
 	} finally {
@@ -364,10 +449,15 @@ exportButton.addEventListener('click', async () => {
 		downloadJson(`bb-plus-mxga-${stamp}.json`, backup);
 
 		const withVerdict = backup.data.hidden.records.filter(record => record.verdict).length;
-		exportStatus.innerText = `exported ${backup.data.hidden.records.length} accounts (${withVerdict} with an MXGA verdict).`;
+		exportStatus.textContent = t(currentLocale, 'import.status.exported', {
+			count: backup.data.hidden.records.length,
+			withVerdict,
+		});
 	} catch (error) {
 		console.error(logstr, error);
-		exportStatus.innerText = `export failed: ${(error as Error).message}`;
+		exportStatus.textContent = t(currentLocale, 'import.status.exportFailed', {
+			message: (error as Error).message,
+		});
 	} finally {
 		exportButton.classList.remove('disabled');
 	}
