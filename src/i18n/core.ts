@@ -160,6 +160,6 @@ export function formatHistoryTimestamp(date: Date, locale: SupportedLocale): str
 			})
 			.replace(`, ${new Date().getFullYear()}`, '') +
 		', ' +
-		date.toLocaleTimeString().toLowerCase()
+		date.toLocaleTimeString('en').toLowerCase()
 	);
 }
