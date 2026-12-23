@@ -5,7 +5,7 @@ export default defineManifest({
 	short_name: 'BB-Plus',
 	description: '__MSG_extensionDescription__',
 	default_locale: 'en',
-	version: '1.1.2',
+	version: '1.1.3',
 	homepage_url: 'https://github.com/nuochan/BB-Plus',
 	manifest_version: 3,
 	incognito: 'not_allowed',

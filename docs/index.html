@@ -120,7 +120,7 @@
 					<p class="hero-meta-link">
 						<a href="https://github.com/nuochan/BB-Plus">View source code on GitHub (MPL-2.0)</a>
 						<span class="hero-meta-sep" aria-hidden="true">&middot;</span>
-						<a href="https://github.com/nuochan/BB-Plus/releases">Releases (v1.0.1 Live)</a>
+						<a href="https://github.com/nuochan/BB-Plus/releases">Releases (v1.1.2)</a>
 					</p>
 
 					<p class="browser-banner" id="browser-note" role="status"></p>
@@ -213,14 +213,15 @@
 
 								<div class="preview-popup">
 									<div class="bbp-header">
-										<span class="bbp-ver">v1.0.1</span>
+										<span class="bbp-ver">v1.1.2</span>
 										<div class="bbp-title">
 											<img src="./icon.png" width="17" height="17" alt="" />
 											<span>BB-Plus</span>
 										</div>
-										<p class="bbp-count">
-											handled <span class="bbp-count-link">142</span> accounts so far! (0 queued: <span class="bbp-count-link">view</span>)
-										</p>
+										<div class="bbp-pills">
+											<span class="bbp-pill">History <span class="bbp-pill-count">142</span></span>
+											<span class="bbp-pill">Queue <span class="bbp-pill-count">0</span></span>
+										</div>
 									</div>
 
 									<div class="bbp-tabs">
@@ -277,6 +278,10 @@
 											<span class="bbp-check"></span>
 											<span>skip blocking retweets from people I follow</span>
 										</div>
+										<div class="bbp-lang">
+											<span>Language</span>
+											<span class="bbp-select">Auto (Browser) <span class="bbp-select-caret">&#9662;</span></span>
+										</div>
 
 										<hr class="bbp-divider" />
 
@@ -293,7 +298,7 @@
 						</div>
 
 						<p class="preview-caption">
-							Runs quietly in your browser. All history and queue data stays 100% local.
+							Runs quietly in your browser in English or Simplified Chinese. All history and queue data stays 100% local.
 						</p>
 					</div>
 				</div>
@@ -433,7 +438,8 @@
 						<div class="card">
 							<h3>First-run disclosure and one-click withdrawal</h3>
 							<p>
-								Nothing queues until you accept the local install disclosure.
+								Nothing queues and popup settings stay locked until you accept
+								the local install disclosure (with a direct uninstall option).
 								Open
 								<strong>General &rarr; Privacy &rarr; Review or withdraw consent</strong>
 								anytime to pause X processing and clear local Queue, History,
@@ -553,10 +559,13 @@
 						<details>
 							<summary>Does BB-Plus work on Safari or mobile browsers?</summary>
 							<p>
-								Not yet. BB-Plus currently targets desktop Chrome, Microsoft
-								Edge, and Firefox. Safari packaging and macOS runtime
-								verification are deferred until after the three-browser release,
-								and mobile browsers are not supported.
+								Desktop Chrome, Microsoft Edge, and Firefox are published on
+								their extension stores. An unsigned macOS Safari Web Extension
+								archive is also attached to
+								<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>
+								for local Xcode conversion; Mac App Store publication is
+								deferred until combined Chrome, Edge, and Firefox users reach
+								1,000. Mobile browsers are not supported.
 							</p>
 						</details>
 
@@ -577,9 +586,10 @@
 					</div>
 
 					<p class="platform-note">
-						<strong>Desktop Chrome, Microsoft Edge, and Firefox only.</strong>
-						Verified release archives are also published on
-						<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>.
+						<strong>Desktop Chrome, Microsoft Edge, and Firefox</strong>
+						(plus unsigned macOS Safari archives on
+						<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>).
+						The extension interface supports English and Simplified Chinese.
 					</p>
 				</div>
 			</section>
@@ -650,7 +660,7 @@
 				else if (/Safari\//.test(ua)) {
 					if (banner) {
 						banner.textContent =
-							"You appear to be using Safari. Safari support is deferred; BB-Plus currently supports desktop Chrome, Microsoft Edge, and Firefox.";
+							"You appear to be using Safari. Mac App Store publication is deferred; an unsigned macOS Safari archive is available on GitHub Releases, or install BB-Plus on desktop Chrome, Microsoft Edge, or Firefox.";
 						banner.classList.add("visible");
 					}
 					return;

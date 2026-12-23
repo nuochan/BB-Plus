@@ -9,6 +9,15 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.1.3 [2026.12.22]
+
+-   fix: pin English Block History time formatting to the `'en'` locale
+-   fix: align consent-page uninstall with the popup confirmation dialog and cancel/error feedback
+-   fix: guard optional `social_context` and `globalObjects.users` fields in legacy search and timeline parsers
+-   fix: decrement the pacing burst counter only on recorded actions and clear pending burst rest on session cap
+-   fix: assign unique DOM IDs on the Integrations page and skip blank extension IDs when saving
+-   remove: delete unused `src/models/block_queue.ts`
+
 # v1.1.2 [2026.12.14]
 
 -   fix: point the English Data Collection Disclosure privacy policy link to `bb-plus.nuochen.dev/privacy`

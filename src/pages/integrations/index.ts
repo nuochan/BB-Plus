@@ -64,7 +64,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 		};
 
 		const div = document.createElement('div');
-		div.id = integration.id || 'placeholder';
+		div.id = `integration-${refid}`;
 
 		const logupdate = () => console.debug(logstr, 'updated integration', refid, i[refid]);
 
@@ -110,7 +110,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 		extId.addEventListener('input', e => {
 			const input = e.target as HTMLInputElement;
 			i[refid].id = input.value;
-			div.id = input.value;
 			logupdate();
 		});
 		div.appendChild(extId);
@@ -180,8 +179,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 					const integrations: { [id: string]: { name: string; state: number } } = {};
 					for (const integration of Object.values(i)) {
-						integrations[integration.id] = {
-							name: integration.name,
+						const id = integration.id.trim();
+						if (!id) continue;
+						integrations[id] = {
+							name: integration.name.trim(),
 							state: integration.state,
 						};
 					}
