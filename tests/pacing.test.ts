@@ -34,12 +34,17 @@ test('pacing draws a startup delay first, then burst gaps and a rest', () => {
 	const pacing = new BlockPacing(DefaultPacing, low);
 
 	assert.equal(pacing.nextDelay(), DefaultPacing.startupMinMs);
+	pacing.recordBlock();
 
-	// The constructor drew burstMin, so three gaps precede the rest.
+	// The constructor drew burstMin (4), so three gaps precede the rest after 4 blocks.
 	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
+	pacing.recordBlock();
 	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
+	pacing.recordBlock();
 	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
+	pacing.recordBlock();
 	assert.equal(pacing.nextDelay(), DefaultPacing.restMinMs);
+	pacing.recordBlock();
 	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
 });
 
@@ -48,10 +53,15 @@ test('a fixed interval replaces only the ordinary gaps and can switch back to ra
 	const fixed = { mode: 'fixed', intervalSeconds: 120 };
 
 	assert.equal(pacing.nextDelay(fixed), 60_000);
+	pacing.recordBlock();
 	assert.equal(pacing.nextDelay(fixed), 120_000);
+	pacing.recordBlock();
 	assert.equal(pacing.nextDelay({ mode: 'fixed', intervalSeconds: 240 }), 240_000);
+	pacing.recordBlock();
 	assert.equal(pacing.nextDelay({ mode: 'randomized', intervalSeconds: 120 }), 45_000);
+	pacing.recordBlock();
 	assert.equal(pacing.nextDelay(fixed), 480_000);
+	pacing.recordBlock();
 	assert.equal(pacing.nextDelay({ mode: 'fixed', intervalSeconds: 45 }), 45_000);
 	assert.equal(pacing.cooldownDelay(), 1_800_000);
 });
@@ -79,6 +89,7 @@ test('the burst length is drawn at construction', () => {
 		startup >= DefaultPacing.startupMinMs && startup <= DefaultPacing.startupMaxMs,
 		`startup ${startup} outside bounds`,
 	);
+	pacing.recordBlock();
 
 	// 12 blocks in the burst means 11 ordinary gaps before the rest.
 	for (let i = 0; i < 11; i++) {
@@ -87,12 +98,38 @@ test('the burst length is drawn at construction', () => {
 			gap >= DefaultPacing.perBlockMinMs && gap <= DefaultPacing.perBlockMaxMs,
 			`gap ${gap} outside bounds`,
 		);
+		pacing.recordBlock();
 	}
 	const rest = pacing.nextDelay();
 	assert.ok(
 		rest >= DefaultPacing.restMinMs && rest <= DefaultPacing.restMaxMs,
 		`rest ${rest} outside bounds`,
 	);
+});
+
+test('non-block ticks do not consume the burst rest budget', () => {
+	const pacing = new BlockPacing(DefaultPacing, low);
+	assert.equal(pacing.nextDelay(), DefaultPacing.startupMinMs);
+
+	// Repeated non-block ticks never trigger a burst rest.
+	for (let i = 0; i < DefaultPacing.burstMax + 5; i++) {
+		assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
+	}
+
+	// Recording burstMin blocks then schedules the burst rest on the next delay.
+	for (let i = 0; i < DefaultPacing.burstMin; i++) {
+		assert.equal(pacing.recordBlock(), 'continue');
+	}
+	assert.equal(pacing.nextDelay(), DefaultPacing.restMinMs);
+});
+
+test('session cap resets pending burst rest so pauses do not stack', () => {
+	const pacing = new BlockPacing({ ...DefaultPacing, burstMin: 2, burstMax: 2, sessionCap: 2 }, low);
+	assert.equal(pacing.nextDelay(), DefaultPacing.startupMinMs);
+	assert.equal(pacing.recordBlock(), 'continue');
+	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
+	assert.equal(pacing.recordBlock(), 'session-cap');
+	assert.equal(pacing.nextDelay(), DefaultPacing.perBlockMinMs);
 });
 
 test('the session cap reports exactly once per cycle', () => {
