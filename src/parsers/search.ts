@@ -19,8 +19,8 @@ export function HandleTypeahead(
 				is_blue_verified: user.ext_is_blue_verified,
 				legacy: {
 					blocking: user?.is_blocked || false,
-					followed_by: user?.social_context.followed_by || false,
-					following: user?.social_context.following || false,
+					followed_by: user?.social_context?.followed_by || false,
+					following: user?.social_context?.following || false,
 					name: user.name,
 					screen_name: user.screen_name,
 					verified: user.verified,

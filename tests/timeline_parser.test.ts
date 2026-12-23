@@ -346,3 +346,55 @@ test('native reversals report the endpoint action even for an already safelisted
 	]);
 	assert.equal(messages.filter(message => message.action === 'change_safelist').length, 1);
 });
+
+test('search typeahead tolerates missing social_context and preserves flags when present', async () => {
+	const body = {
+		users: [
+			{
+				id_str: '901',
+				name: 'No Context',
+				screen_name: 'no_ctx',
+				verified: false,
+				ext_is_blue_verified: true,
+			},
+			{
+				id_str: '902',
+				name: 'With Context',
+				screen_name: 'with_ctx',
+				verified: false,
+				ext_is_blue_verified: true,
+				social_context: { followed_by: true, following: true },
+			},
+		],
+	};
+	assert.deepEqual(await receive('search/typeahead.json', body), ['901', '902']);
+	assert.equal(users[0].legacy.followed_by, false);
+	assert.equal(users[0].legacy.following, false);
+	assert.equal(users[1].legacy.followed_by, true);
+	assert.equal(users[1].legacy.following, true);
+});
+
+test('legacy timeline parser ignores missing globalObjects.users and delivers valid users', async () => {
+	assert.deepEqual(await receive('timeline/home.json', {}), []);
+	assert.deepEqual(await receive('timeline/home.json', { globalObjects: {} }), []);
+	assert.deepEqual(await receive('search/adaptive.json', { globalObjects: { users: null } }), []);
+	assert.deepEqual(
+		await receive('timeline/home.json', {
+			globalObjects: {
+				users: {
+					'903': {
+						name: 'Legacy User',
+						screen_name: 'legacy_user',
+						verified: false,
+						ext_is_blue_verified: true,
+						blocking: false,
+						followed_by: false,
+						following: false,
+						followers_count: 10,
+					},
+				},
+			},
+		}),
+		['903'],
+	);
+});
