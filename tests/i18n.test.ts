@@ -18,6 +18,7 @@ const {
 	DefaultLanguage,
 	en,
 	formatHistorySummaryReason,
+	formatHistoryTimestamp,
 	formatMessage,
 	formatReason,
 	normalizeLanguagePreference,
@@ -167,4 +168,24 @@ test('consent disclosure privacy links use the canonical bb-plus.nuochen.dev dom
 	assert.equal(fallbackUrl.origin, 'https://bb-plus.nuochen.dev');
 	assert.equal(fallbackUrl.pathname, '/privacy');
 	assert.equal(policyAnchor[2], 'bb-plus.nuochen.dev/privacy');
+});
+
+test('formatHistoryTimestamp pins English time formatting to the en locale', () => {
+	const sample = new Date('2026-12-22T15:04:05Z');
+	const seenLocales: unknown[] = [];
+	const origTime = sample.toLocaleTimeString.bind(sample);
+	sample.toLocaleTimeString = ((locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) => {
+		seenLocales.push(locales);
+		return origTime(locales, options);
+	}) as typeof sample.toLocaleTimeString;
+
+	const enFormatted = formatHistoryTimestamp(sample, 'en');
+	assert.deepEqual(seenLocales, ['en']);
+	assert.ok(enFormatted.endsWith(origTime('en').toLowerCase()));
+	assert.doesNotMatch(enFormatted, /[\u4e00-\u9fff]/);
+
+	seenLocales.length = 0;
+	const zhFormatted = formatHistoryTimestamp(sample, 'zh-Hans');
+	assert.deepEqual(seenLocales, ['zh-CN']);
+	assert.ok(zhFormatted.endsWith(origTime('zh-CN', { hour12: false })));
 });
