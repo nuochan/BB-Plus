@@ -70,7 +70,22 @@ async function saveChoice(granted: boolean) {
 
 accept.addEventListener('click', () => { void saveChoice(true); });
 withdraw.addEventListener('click', () => { void saveChoice(false); });
-refuse.addEventListener('click', () => { void api.management.uninstallSelf(); });
+refuse.addEventListener('click', async () => {
+	saving = true;
+	setStatusKey(null);
+	buttons.forEach(button => { button.disabled = true; });
+	try {
+		if (typeof api.management?.uninstallSelf !== 'function') {
+			throw new Error('uninstall unavailable');
+		}
+		await api.management.uninstallSelf({ showConfirmDialog: true });
+	} catch {
+		setStatusKey('popup.consent.stillInstalled');
+	} finally {
+		saving = false;
+		buttons.forEach(button => { button.disabled = false; });
+	}
+});
 
 async function loadChoice() {
 	const items = await api.storage.local.get({ ...StartupConsentDefaults, [LocalResetPendingKey]: false });

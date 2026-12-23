@@ -77,6 +77,7 @@ export function randInt(min: number, max: number, rng: () => number = Math.rando
 export class BlockPacing {
 	private started = false;
 	private blocksUntilRest: number;
+	private restDue = false;
 	private blocksThisSession = 0;
 	private readonly bounds: PacingBounds;
 	private readonly rng: () => number;
@@ -98,8 +99,8 @@ export class BlockPacing {
 			);
 		}
 
-		this.blocksUntilRest -= 1;
-		if (this.blocksUntilRest <= 0) {
+		if (this.restDue) {
+			this.restDue = false;
 			this.blocksUntilRest = randInt(this.bounds.burstMin, this.bounds.burstMax, this.rng);
 			return randLog(this.bounds.restMinMs, this.bounds.restMaxMs, this.rng);
 		}
@@ -115,7 +116,13 @@ export class BlockPacing {
 		this.blocksThisSession += 1;
 		if (this.blocksThisSession >= this.bounds.sessionCap) {
 			this.blocksThisSession = 0;
+			this.restDue = false;
+			this.blocksUntilRest = randInt(this.bounds.burstMin, this.bounds.burstMax, this.rng);
 			return 'session-cap';
+		}
+		this.blocksUntilRest -= 1;
+		if (this.blocksUntilRest <= 0) {
+			this.restDue = true;
 		}
 		return 'continue';
 	}

@@ -11,7 +11,9 @@ export function HandleForYou(e: CustomEvent<BlueBlockerEvent>, body: Body, confi
 	// gold (affiliate) checkmark.
 
 	// so this url straight up gives us an array of users, so just use that lmao
-	for (const [user_id, user] of Object.entries(body.globalObjects.users)) {
+	const users = body?.globalObjects?.users;
+	if (!users || typeof users !== 'object') return;
+	for (const [user_id, user] of Object.entries(users)) {
 		// the user object is a bit different, so reshape it a little
 		BlockBlueVerified(
 			{
