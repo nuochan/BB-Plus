@@ -63,12 +63,30 @@ body:
     validations:
       required: false
 
-  - type: textarea
-    id: environment
+  - type: input
+    id: browser
     attributes:
-      label: Environment and settings
-      description: Browser and version, BB-Plus version, mute or block mode, and whether an imported MXGA list is in use.
-      placeholder: "Edge 158, BB-Plus 0.3.0, mute mode, no imported MXGA list"
+      label: Browser and version
+      description: The browser and version where the issue occurs (and OS if relevant).
+      placeholder: "Chrome 146, Edge 158, Firefox 147, or Safari 27"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: BB-Plus version
+      description: The version shown in the popup footer.
+      placeholder: "v1.1.2"
+    validations:
+      required: true
+
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings and lists
+      description: Mute or block mode, non-default skip or threshold settings, and whether an imported MXGA list is in use.
+      placeholder: "Mute mode, default settings, no imported MXGA list"
     validations:
       required: false
 
