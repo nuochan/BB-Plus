@@ -60,3 +60,7 @@ selected categories and explanation against the package submitted for review.
 -   Mute is the default action. The History page has a Clear History control and
     entries expire after 30 days.
 -   The MXGA fetch is optional and user-initiated.
+-   **Dashboard character limit:** On **Access → Test instructions → Additional
+    instructions**, Chrome Web Store enforces a **500-character maximum**. Keep
+    pasted reviewer instructions concise so they fit within 500 characters without
+    truncation.

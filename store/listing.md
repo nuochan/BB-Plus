@@ -70,7 +70,23 @@ Social & Communication.
 
 ## Languages
 
-English.
+English and Simplified Chinese (`zh-Hans` / `_locales/zh_CN`).
+
+## Microsoft Edge Partner Center notes
+
+-   **Search terms limit:** Partner Center allows up to **7** search terms, with a
+    strict **30-character maximum per individual term** and **no more than 21
+    separate words** across all terms combined. Enter terms individually, or keep
+    a single-line entry within 30 characters (for example,
+    `twitter,x,blue blocker,mute` for English and `twitter,x,蓝标,屏蔽,静音,MXGA`
+    for Chinese).
+-   **`_locales/` listing replacement:** When a package introduces `_locales/en`
+    and `_locales/zh_CN` (as in `v1.1.0`+), Partner Center replaces a legacy
+    `English (United States)` listing with separate `English` and `Chinese (China)`
+    locale rows. Both rows remain **Incomplete** (and **Publish** stays disabled)
+    until each locale has its required `300×300` extension logo uploaded and saved
+    (re-uploading the `1280×800` screenshots on each locale row is recommended so
+    store previews stay populated).
 
 ## Notes for reviewers
 
