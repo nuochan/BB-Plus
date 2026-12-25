@@ -91,43 +91,41 @@ import { collectHeaders, matchEndpoint } from './match';
 	const send = XHR.send;
 	const setRequestHeader = XHR.setRequestHeader;
 
+	// Keep metadata private. Sites and other XHR wrappers can reuse _url
+	// and _requestHeaders on the same request object.
+	const requests = new WeakMap<XMLHttpRequest, {
+		url: string;
+		parsedUrl: RegExpExecArray;
+		headers: Record<string, string>;
+	}>();
+
 	XHR.open = function (method: string, url: string | URL) {
+		requests.delete(this);
 		if (isActive()) {
-			(this as any)._url = url.toString();
-			(this as any)._requestHeaders = {};
-		} else {
-			delete (this as any)._url;
-			delete (this as any)._requestHeaders;
+			const raw = url.toString();
+			const parsedUrl = matchEndpoint(raw);
+			if (parsedUrl) requests.set(this, { url: raw, parsedUrl, headers: {} });
 		}
 		return open.apply(this, arguments as any);
 	};
 
 	XHR.setRequestHeader = function (header: string, value: string) {
-		if (isActive() && (this as any)._requestHeaders) {
-			(this as any)._requestHeaders[header.toLowerCase()] = value;
-		}
+		const request = requests.get(this);
+		if (request && isActive()) request.headers[header.toLowerCase()] = value;
 		return setRequestHeader.apply(this, arguments as any);
 	};
 
 	XHR.send = function () {
-		if (!isActive()) return send.apply(this, arguments as any);
+		const request = requests.get(this);
+		if (!request || !isActive()) return send.apply(this, arguments as any);
 		this.addEventListener('load', () => {
-			const url = (this as any)._url as string;
-			const parsedUrl = isActive() && url && matchEndpoint(url);
-			if (!parsedUrl) {
-				return;
-			}
+			if (!isActive() || requests.get(this) !== request) return;
+			const { parsedUrl, url, headers } = request;
 			if (this.status === 401 || this.status === 403) {
 				dispatch(parsedUrl, url, null, {}, this.status);
 				return;
 			}
-			dispatch(
-				parsedUrl,
-				url,
-				this.response,
-				(this as any)._requestHeaders || {},
-				this.status,
-			);
+			dispatch(parsedUrl, url, this.response, headers, this.status);
 		}, { once: true });
 		return send.apply(this, arguments as any);
 	};

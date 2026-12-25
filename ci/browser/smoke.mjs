@@ -323,12 +323,38 @@ try {
   const leaseKey = 'QueueConsumerCriticalPoint';
   assert.equal(await page.evaluate(async key => (await chrome.storage.local.get(key))[key] ?? null, leaseKey), null,
     'an accepted X tab without headers does not take the consumer lease');
+  // An empty queue releases its lease immediately. Keep an actual mock
+  // delivery pending while checking contention, then simulate a logout.
+  await page.evaluate(async () => {
+    await chrome.storage.sync.set({ actionPacing: { mode: 'fixed', intervalSeconds: 45 } });
+    await chrome.runtime.sendMessage({ action: 'add_user_to_queue', data: {
+      user_id: '1098', user: { name: 'Lease fixture', screen_name: 'lease_fixture' }, reason: 1,
+    } });
+  });
   const readyTab = await context.newPage();
+  const actionUrl = /\/i\/api\/1\.1\/(?:blocks|mutes\/users)\/create\.json/;
+  let releaseResponse;
+  const pendingResponse = new Promise(resolve => { releaseResponse = resolve; });
+  await readyTab.route(actionUrl, async route => {
+    await pendingResponse;
+    await route.fulfill({ status: 401, body: '{}' });
+  });
   await readyTab.goto('https://x.com/');
   await readyTab.waitForFunction(() => !window.fetch.toString().includes('[native code]'));
-  await readyTab.evaluate(() => fetch('/i/api/graphql/fixture/HomeTimeline', {
-    headers: { authorization: 'Bearer fixture', 'x-csrf-token': 'fixture_csrf' },
+  const dispatched = readyTab.waitForRequest(actionUrl, { timeout: 8000 });
+  await readyTab.evaluate(() => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/i/api/graphql/fixture/HomeTimeline');
+    xhr.setRequestHeader('authorization', 'Bearer fixture');
+    xhr.setRequestHeader('x-csrf-token', 'fixture_csrf');
+    // Simulate another page script using these common property names.
+    xhr._url = '/other';
+    xhr._requestHeaders = {};
+    xhr.onload = () => resolve();
+    xhr.onerror = () => reject(new Error('XHR fixture failed'));
+    xhr.send();
   }));
+  assert.equal((await dispatched).postData(), 'user_id=1098', 'first eligible action starts immediately');
   let firstLease = null;
   for (let attempt = 0; attempt < 40; attempt++) {
     firstLease = await page.evaluate(async key => (await chrome.storage.local.get(key))[key] ?? null, leaseKey);
@@ -347,7 +373,7 @@ try {
   const contestedLease = await page.evaluate(async key => (await chrome.storage.local.get(key))[key], leaseKey);
   assert.equal(contestedLease?.refId, firstLease.refId, 'a second X tab must not steal an active consumer lease');
   // A 401/403 logout broadcast must clear tab credentials and release the lease.
-  await page.evaluate(() => chrome.storage.local.set({ MultiTabEvent: { type: 'UserLogoutEvent' } }));
+  releaseResponse();
   let leaseAfterLogout = firstLease;
   for (let attempt = 0; attempt < 40; attempt++) {
     leaseAfterLogout = await page.evaluate(async key => (await chrome.storage.local.get(key))[key] ?? null, leaseKey);
@@ -356,6 +382,27 @@ try {
   }
   assert.equal(leaseAfterLogout, null, 'UserLogoutEvent must release the active consumer lease');
   await secondTab.close();
+  // Wait for the failed request to return its row before advancing time.
+  await page.waitForFunction(async () => {
+    const db = await new Promise(resolve => {
+      const open = indexedDB.open('blue-blocker-db');
+      open.onsuccess = () => resolve(open.result);
+    });
+    const req = db.transaction('block_queue').objectStore('block_queue').get(['bb-plus', 'delivery']);
+    db.close();
+    return new Promise(resolve => { req.onsuccess = () => resolve(!req.result?.active); });
+  });
+  await worker.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 60_000;
+  });
+  await page.evaluate(async () => {
+    const claim = await chrome.runtime.sendMessage({ action: 'claim_user_from_queue' });
+    if (claim.result?.user?.user_id !== '1098') throw new Error('401 must return the pending row');
+    await chrome.runtime.sendMessage({
+      action: 'finish_queued_action', data: { token: claim.result.token, outcome: { kind: 'discard' } },
+    });
+  });
   await readyTab.close();
   await xPage.close();
 
