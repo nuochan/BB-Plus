@@ -1,4 +1,4 @@
-import { clearActionHeaders, SetHeaders } from '../shared';
+import { clearActionHeaders, hasCurrentSession, SetHeaders } from '../shared';
 import { api, logstr, DefaultOptions, emojiRegExp, ErrorEvent, EventKey } from '../constants';
 import { escapeRegExp } from '../utilities';
 import { HandleInstructionsResponse } from '../parsers/instructions';
@@ -203,4 +203,10 @@ window.addEventListener('message', async function (ev) {
 			},
 		}),
 	);
+});
+
+// Only extension pages can ask. Never send credentials or account information.
+api.runtime.onMessage.addListener((message, sender, respond) => {
+	if (message?.action !== 'bb-plus-session-ready' || sender.id !== api.runtime.id) return;
+	respond(hasCurrentSession());
 });

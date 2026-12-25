@@ -15,6 +15,7 @@ Object.assign(globalThis, {
 	window: new EventTarget(),
 	chrome: {
 		runtime: {
+			onMessage: { addListener() {} },
 			sendMessage: async (message: RuntimeMessage) => {
 				messages.push(message);
 				return { status: 'SUCCESS' };
@@ -41,7 +42,7 @@ const hooks = registerHooks({
 					encodeURIComponent(
 						'export const BlockBlueVerified = async user => globalThis.recordTimelineUser(user);' +
 							'export const SetHeaders = async headers => globalThis.recordTimelineHeaders(headers);' +
-							'export const clearActionHeaders = () => {};' +
+							'export const hasCurrentSession = () => false; export const clearActionHeaders = () => {};' +
 							'export const UnblockCache = new Set();',
 					),
 				shortCircuit: true,

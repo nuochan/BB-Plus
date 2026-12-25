@@ -1,3 +1,4 @@
+import { showQueueStatus } from '../../queue_status';
 import { commafy, UsernameElement } from '../../utilities';
 import {
 	api,
@@ -69,6 +70,15 @@ function renderHistory(users: BlockedUser[]) {
 	queueDiv.replaceChildren();
 	const blockedCount = users.filter(countsAsHandled).length;
 
+	const handles = new Set<string>();
+	const repeated = new Set<string>();
+	for (const { user } of users) {
+		const handle = user.screen_name?.toLowerCase();
+		if (!handle) continue;
+		if (handles.has(handle)) repeated.add(handle);
+		handles.add(handle);
+	}
+
 	const reasons: { [r: number]: number } = {};
 	[...users]
 		.sort((left, right) => new Date(right.time).getTime() - new Date(left.time).getTime())
@@ -80,6 +90,11 @@ function renderHistory(users: BlockedUser[]) {
 			const div = document.createElement('div');
 			const p = UsernameElement(item.user.name, item.user.screen_name);
 			div.appendChild(p);
+			if (repeated.has(item.user.screen_name?.toLowerCase())) {
+				const identity = document.createElement('p');
+				identity.textContent = t(currentLocale, 'history.sharedHandle', { id: String(item.user_id) });
+				div.appendChild(identity);
+			}
 
 			const p2 = document.createElement('p');
 			const reason = formatReason(currentLocale, item.reason, item.external_reason);
@@ -225,3 +240,5 @@ void loadLocale()
 		void refreshHistory();
 		window.setInterval(refreshHistory, 60_000);
 	});
+
+showQueueStatus(() => currentLocale);

@@ -9,6 +9,20 @@ export const en = {
 	'pageTitle.integrations': 'BB-Plus Integrations',
 
 	// Common status & language selector
+	'processor.empty': 'No pending accounts',
+	'processor.claim': 'Preparing next action…',
+	'processor.block': 'Blocking account…',
+	'processor.mute': 'Muting account…',
+	'processor.review': 'Queue needs manual review',
+	'processor.session': 'Waiting for an active X session',
+	'processor.ready': 'Waiting for queue processing',
+	'processor.gap': 'Next action in {time}',
+	'processor.rest': 'Batch rest · resumes in {time}',
+	'processor.cap': 'Session limit · resumes in {time}',
+	'processor.rate': 'Rate limited · retry in {time}',
+	'processor.interrupted': 'Request interrupted · resumes in {time}',
+	'processor.unavailable': 'Queue status unavailable',
+
 	'common.loading': 'loading...',
 	'common.saved': 'saved',
 	'common.savedPunctuated': 'Saved.',
@@ -225,7 +239,8 @@ export const en = {
 	'history.state.unmuted': 'unmuted',
 	'history.state.unblocked': 'unblocked',
 	'history.state.reversed': 'action reversed',
-	'history.state.gone': 'user no longer exists',
+	'history.sharedHandle': 'Same handle in multiple records · X user ID {id}',
+	'history.state.gone': 'request failed (HTTP 404)',
 	'history.state.unreadable': 'unreadable state',
 
 	// Safelist page & shared safelist actions
@@ -355,8 +370,8 @@ export const en = {
 	'toast.reloadSession': 'Reload X and try again so BB-Plus can use the current session.',
 	'toast.undoLoggedOutMute': 'could not unmute @{screenName}, you may have been logged out.',
 	'toast.undoLoggedOutBlock': 'could not unblock @{screenName}, you may have been logged out.',
-	'toast.undoGoneMute': 'could not unmute @{screenName}, user has been suspended or no longer exists.',
-	'toast.undoGoneBlock': 'could not unblock @{screenName}, user has been suspended or no longer exists.',
+	'toast.undoGoneMute': 'could not unmute @{screenName}. X returned HTTP 404.',
+	'toast.undoGoneBlock': 'could not unblock @{screenName}. X returned HTTP 404.',
 	'toast.undoHttpErrorMute': 'could not unmute @{screenName}, twitter gave an unfamiliar response code.',
 	'toast.undoHttpErrorBlock': 'could not unblock @{screenName}, twitter gave an unfamiliar response code.',
 	'toast.undoNotConfirmed': 'X did not confirm Undo. Check the account on X.',

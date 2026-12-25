@@ -11,6 +11,20 @@ export const zhHans: Record<MessageKey, string> = {
 	'pageTitle.integrations': 'BB-Plus 第三方集成',
 
 	// Common status & language selector
+	'processor.empty': '没有待处理的账号',
+	'processor.claim': '正在准备下一次操作…',
+	'processor.block': '正在屏蔽账号…',
+	'processor.mute': '正在静音账号…',
+	'processor.review': '队列需要手动检查',
+	'processor.session': '正在等待有效的 X 登录会话',
+	'processor.ready': '正在等待队列处理',
+	'processor.gap': '距离下次操作还有 {time}',
+	'processor.rest': '批次休眠 · {time} 后恢复',
+	'processor.cap': '已达到会话上限 · {time} 后恢复',
+	'processor.rate': '已触发限速 · {time} 后重试',
+	'processor.interrupted': '请求中断 · {time} 后恢复',
+	'processor.unavailable': '无法获取队列状态',
+
 	'common.loading': '加载中…',
 	'common.saved': '已保存',
 	'common.savedPunctuated': '已保存。',
@@ -220,7 +234,8 @@ export const zhHans: Record<MessageKey, string> = {
 	'history.state.unmuted': '已取消静音',
 	'history.state.unblocked': '已取消屏蔽',
 	'history.state.reversed': '已撤销操作',
-	'history.state.gone': '用户已不存在',
+	'history.sharedHandle': '多个记录使用相同用户名 · X 用户 ID {id}',
+	'history.state.gone': '请求失败（HTTP 404）',
 	'history.state.unreadable': '状态不可读',
 
 	// Safelist page & shared safelist actions
@@ -345,8 +360,8 @@ export const zhHans: Record<MessageKey, string> = {
 	'toast.reloadSession': '请刷新 X 页面后重试，以便 BB-Plus 使用当前会话。',
 	'toast.undoLoggedOutMute': '无法取消静音 @{screenName}，您可能已退出登录。',
 	'toast.undoLoggedOutBlock': '无法取消屏蔽 @{screenName}，您可能已退出登录。',
-	'toast.undoGoneMute': '无法取消静音 @{screenName}，该用户已被冻结或不再存在。',
-	'toast.undoGoneBlock': '无法取消屏蔽 @{screenName}，该用户已被冻结或不再存在。',
+	'toast.undoGoneMute': '无法取消静音 @{screenName}。X 返回 HTTP 404。',
+	'toast.undoGoneBlock': '无法取消屏蔽 @{screenName}。X 返回 HTTP 404。',
 	'toast.undoHttpErrorMute': '无法取消静音 @{screenName}，X 返回了未知的响应状态码。',
 	'toast.undoHttpErrorBlock': '无法取消屏蔽 @{screenName}，X 返回了未知的响应状态码。',
 	'toast.undoNotConfirmed': 'X 未确认撤销操作，请到 X 上核实该账号状态。',

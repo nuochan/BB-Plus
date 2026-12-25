@@ -124,13 +124,15 @@ export class BlockPacing {
 			this.blocksUntilRest = previous.blocksUntilRest;
 			this.blocksThisSession = previous.blocksThisSession;
 		}
-		const delay = this.recordBlock() === 'session-cap'
+		const capped = this.recordBlock() === 'session-cap';
+		const reason: 'cap' | 'rest' | 'gap' = capped ? 'cap' : this.restDue ? 'rest' : 'gap';
+		const delay = capped
 			? this.capPauseDelay() : this.nextDelay(preference);
 		const state: PaceState = {
 			blocksUntilRest: this.blocksUntilRest,
 			blocksThisSession: this.blocksThisSession,
 		};
-		return { delay, state };
+		return { delay, state, reason };
 	}
 
 	recordBlock(): 'continue' | 'session-cap' {

@@ -216,6 +216,7 @@ try {
   assert.ok(seeded.every(result => result.status === 'SUCCESS'));
   const historyPage = await context.newPage();
   await historyPage.goto(origin + '/src/pages/history/index.html');
+  await historyPage.locator('#queue-status[data-state="session"]').waitFor();
   await historyPage.getByRole('button', { name: 'Match History count' }).click();
   await page.waitForFunction(async () => (await chrome.storage.local.get('BlockCounter')).BlockCounter === 1);
   const wrongSenderMatch = await page.evaluate(() => chrome.runtime.sendMessage({
@@ -320,6 +321,8 @@ try {
   assert.equal(await probeInterception(xPage), 1, 'the existing hook resumes after renewed acceptance');
   await page.locator('#button-general').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#consent-required').isVisible(), false, 'acceptance restores settings');
+  await page.bringToFront();
+  await page.locator('#queue-status[data-state="empty"]').waitFor();
   const leaseKey = 'QueueConsumerCriticalPoint';
   assert.equal(await page.evaluate(async key => (await chrome.storage.local.get(key))[key] ?? null, leaseKey), null,
     'an accepted X tab without headers does not take the consumer lease');
@@ -355,6 +358,8 @@ try {
     xhr.send();
   }));
   assert.equal((await dispatched).postData(), 'user_id=1098', 'first eligible action starts immediately');
+  await page.bringToFront();
+  await page.locator('#queue-status:is([data-state="mute"], [data-state="block"])').waitFor();
   let firstLease = null;
   for (let attempt = 0; attempt < 40; attempt++) {
     firstLease = await page.evaluate(async key => (await chrome.storage.local.get(key))[key] ?? null, leaseKey);
@@ -459,6 +464,7 @@ try {
 
   const reviewPage = await context.newPage();
   await reviewPage.goto(origin + '/src/pages/queue/index.html');
+  await reviewPage.locator('#queue-status[data-state="review"]').waitFor();
   await reviewPage.getByText('Outcome unknown.', { exact: false }).waitFor();
   const exportPage = await context.newPage();
   await exportPage.goto(origin + '/src/pages/import/index.html');
@@ -537,7 +543,16 @@ try {
   for (const [handle, description] of [['mute_fixture', 'unmuted'], ['block_fixture', 'unblocked'], ['legacy_fixture', 'action reversed']]) {
     await historyState(handle, description).waitFor();
   }
-  await historyState('unavailable_fixture', 'user no longer exists').waitFor();
+  await historyState('unavailable_fixture', 'request failed (HTTP 404)').waitFor();
+  const duplicate = await page.evaluate(() => chrome.runtime.sendMessage({
+    action: 'add_user_to_history',
+    data: { user_id: '1018', user: { name: 'Reused handle', screen_name: 'UNAVAILABLE_FIXTURE' }, reason: 1, state: 2, time: Date.now() },
+  }));
+  assert.equal(duplicate.status, 'SUCCESS');
+  await actionHistoryPage.reload();
+  for (const userId of ['1014', '1018']) {
+    await actionHistoryPage.getByText('Same handle in multiple records · X user ID ' + userId).waitFor();
+  }
   await actionHistoryPage.close();
 
   await page.goto('chrome-extension://' + id + '/src/pages/consent/index.html');

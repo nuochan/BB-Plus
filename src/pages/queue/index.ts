@@ -1,3 +1,4 @@
+import { showQueueStatus } from '../../queue_status';
 import { commafy, importQueueAccounts, notifyQueueReady, updateSafelist, UsernameElement } from '../../utilities';
 import { parseQueueImport } from '../../models/import_lists';
 import { LocalResetPendingKey } from '../../models/startup_consent';
@@ -279,3 +280,5 @@ document.addEventListener('DOMContentLoaded', () => {
 		onInput(e?.dataTransfer?.files);
 	});
 });
+
+showQueueStatus(() => currentLocale);

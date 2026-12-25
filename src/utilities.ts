@@ -233,9 +233,9 @@ export async function QueueClaimNext(): Promise<QueueClaim> {
 	return response.result;
 }
 
-export async function QueueBegin(token: string): Promise<number | null> {
+export async function QueueBegin(token: string, action: HistoryAction): Promise<number | null> {
 	const response = await sendMessage<SuccessResponse & { result: number | null }>(
-		{ action: BeginQueueAction, data: { token } },
+		{ action: BeginQueueAction, data: { token, action } },
 		'unable to mark the queued action as dispatched',
 	);
 	return response.result;

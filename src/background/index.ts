@@ -277,7 +277,7 @@ api.runtime.onMessage.addListener((m, s, r) => {
 
 				case BeginQueueAction: {
 					const consent = await api.storage.local.get(StartupConsentDefaults);
-					const started = hasStartupConsent(consent) ? await BeginQueuedAction(message.data.token) : null;
+					const started = hasStartupConsent(consent) ? await BeginQueuedAction(message.data.token, message.data.action) : null;
 					response = { status: SuccessStatus, result: started };
 					break;
 				}
