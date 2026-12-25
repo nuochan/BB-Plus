@@ -9,6 +9,20 @@ export const en = {
 	'pageTitle.integrations': 'BB-Plus Integrations',
 
 	// Common status & language selector
+	'processor.empty': 'No pending accounts',
+	'processor.claim': 'Preparing next action…',
+	'processor.block': 'Blocking account…',
+	'processor.mute': 'Muting account…',
+	'processor.review': 'Queue needs manual review',
+	'processor.session': 'Waiting for an active X session',
+	'processor.ready': 'Waiting for queue processing',
+	'processor.gap': 'Next action in {time}',
+	'processor.rest': 'Batch rest · resumes in {time}',
+	'processor.cap': 'Session limit · resumes in {time}',
+	'processor.rate': 'Rate limited · retry in {time}',
+	'processor.interrupted': 'Request interrupted · resumes in {time}',
+	'processor.unavailable': 'Queue status unavailable',
+
 	'common.loading': 'loading...',
 	'common.saved': 'saved',
 	'common.savedPunctuated': 'Saved.',
@@ -102,7 +116,7 @@ export const en = {
 	'popup.advanced.pacingRandomized': 'Randomized',
 	'popup.advanced.pacingFixed': 'Fixed interval',
 	'popup.advanced.pacingInterval': 'Interval in seconds',
-	'popup.advanced.pacingHelp': 'Startup waits, batch rests, and cooldowns apply in both modes.',
+	'popup.advanced.pacingHelp': 'The first eligible action can run immediately. Batch rests and cooldowns apply in both modes.',
 	'popup.advanced.savePacing': 'Save pacing',
 	'popup.advanced.importToolsHeading': 'Import tools',
 	'popup.advanced.mxgaLists': 'MXGA lists',
@@ -158,11 +172,11 @@ export const en = {
 
 	// Queue page
 	'queue.heading': 'Block Queue',
-	'queue.subtitleRefresh': 'Refresh to update pending positions.',
+	'queue.subtitleRefresh': 'Queue positions update every 60 seconds.',
 	'queue.importToggle': 'import',
 	'queue.timingTitle': 'Queue timing.',
 	'queue.timingBody':
-		'The first action is scheduled after a random 1–3 minute wait. In Randomized mode, gaps usually range from 45 seconds to 4 minutes. Batch rests and rate-limit cooldowns can take longer in either mode.',
+		'The first eligible block or mute can run immediately when X is open and signed in. In Randomized mode, gaps usually range from 45 seconds to 4 minutes. Batch rests and rate-limit cooldowns can take longer in either mode.',
 	'queue.clearButton': 'Clear Queue',
 	'queue.dbLimitReached': 'Showing up to 10,000 accounts. Clear Queue applies to the entire queue.',
 	'queue.importerIntro':
@@ -173,7 +187,7 @@ export const en = {
 	'queue.importerExternalMiddle2': '.',
 	'queue.importerExternalLine2': 'external reason should be omitted if reason is not',
 	'queue.importerExternalSuffix': '.',
-	'queue.import.defaultPrompt': 'Choose or drop JSON files',
+	'queue.import.defaultPrompt': 'Choose or drop JSON files. Blocking or muting may start immediately.',
 	'queue.import.importing': 'Importing…',
 	'queue.import.invalidJson': 'Invalid JSON.',
 	'queue.import.fileIssue': 'File {index}: {message}',
@@ -199,7 +213,7 @@ export const en = {
 
 	// History page
 	'history.heading': 'Block History',
-	'history.subtitle': 'Refresh to see accounts handled since you opened this page.',
+	'history.subtitle': 'History updates every 60 seconds.',
 	'history.accountsHandled': 'Accounts handled:',
 	'history.expireNote': 'History entries expire after 30 days.',
 	'history.clearButton': 'Clear History',
@@ -225,7 +239,8 @@ export const en = {
 	'history.state.unmuted': 'unmuted',
 	'history.state.unblocked': 'unblocked',
 	'history.state.reversed': 'action reversed',
-	'history.state.gone': 'user no longer exists',
+	'history.sharedHandle': 'Same handle in multiple records · X user ID {id}',
+	'history.state.gone': 'request failed (HTTP 404)',
 	'history.state.unreadable': 'unreadable state',
 
 	// Safelist page & shared safelist actions
@@ -303,7 +318,7 @@ export const en = {
 	'import.status.fetchWhitelistFailed': 'could not fetch the MXGA whitelist: {message}',
 	'import.status.httpError': 'MXGA returned HTTP {status}',
 	'import.queueConfirm':
-		'Queue {count} MXGA candidates for blocking or muting?\n\nBB-Plus processes the queue at your configured interval.',
+		'Queue {count} MXGA candidates for blocking or muting?\n\nThe first eligible block or mute may start immediately. Later actions follow your pacing settings.',
 	'import.status.addedOne': 'Added {added} account to the queue.',
 	'import.status.addedMany': 'Added {added} accounts to the queue.',
 	'import.status.addedSkipped': ' Skipped {skipped} newly excluded or already queued.',
@@ -355,8 +370,8 @@ export const en = {
 	'toast.reloadSession': 'Reload X and try again so BB-Plus can use the current session.',
 	'toast.undoLoggedOutMute': 'could not unmute @{screenName}, you may have been logged out.',
 	'toast.undoLoggedOutBlock': 'could not unblock @{screenName}, you may have been logged out.',
-	'toast.undoGoneMute': 'could not unmute @{screenName}, user has been suspended or no longer exists.',
-	'toast.undoGoneBlock': 'could not unblock @{screenName}, user has been suspended or no longer exists.',
+	'toast.undoGoneMute': 'could not unmute @{screenName}. X returned HTTP 404.',
+	'toast.undoGoneBlock': 'could not unblock @{screenName}. X returned HTTP 404.',
 	'toast.undoHttpErrorMute': 'could not unmute @{screenName}, twitter gave an unfamiliar response code.',
 	'toast.undoHttpErrorBlock': 'could not unblock @{screenName}, twitter gave an unfamiliar response code.',
 	'toast.undoNotConfirmed': 'X did not confirm Undo. Check the account on X.',

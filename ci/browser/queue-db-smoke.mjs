@@ -59,7 +59,7 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       globalThis.queueTestExtensionApi = {
         runtime: {},
         storage: {
-          sync: { get: async options => options },
+          sync: { get: async options => ({ ...options, actionPacing: { mode: 'fixed', intervalSeconds: 45 } }) },
           local: {
             get: async defaults => ({ ...defaults, BlockQueue: legacyQueue, startupConsentVersion, MultiTabEvent: legacyHistoryEvent }),
             remove: async key => { if (key === 'MultiTabEvent') legacyHistoryEvent = null; },
@@ -311,9 +311,10 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
             claimed.token, { kind: 'record', state: 0, action: 'mute' }, claimed.user.user_id,
           );
           const historyAction = (await restarted.WholeHistory()).find(row => row.user_id === claimed.user.user_id)?.action;
-          const owning = await second.BeginQueuedAction(later.token);
+          const delayed = await second.BeginQueuedAction(later.token);
+          const owning = await second.FinishQueuedAction(later.token, { kind: 'release' });
           return {
-            acceptedRateLimit, duringRateLimit, lateWait, lateRetryAt, acceptedResult, historyAction, owning,
+            acceptedRateLimit, duringRateLimit, lateWait, lateRetryAt, acceptedResult, historyAction, delayed, owning,
           };
         })();
         delivery = {
@@ -551,7 +552,8 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
     assert.deepEqual(delivery.late.lateWait, { status: 'waiting', retryAt: delivery.late.lateRetryAt });
     assert.equal(delivery.late.acceptedResult, true, 'a late confirmed result may settle its unchanged held row');
     assert.equal(delivery.late.historyAction, 'mute', 'the late completion must keep its action type in History');
-    assert.ok(Number.isFinite(delivery.late.owning), 'settling a held row must leave the successor reservation intact');
+    assert.equal(delivery.late.delayed, null, 'a late confirmation starts the shared pacing interval');
+    assert.equal(delivery.late.owning, true, 'settling a held row must leave the successor reservation intact');
     const bulkClear = result.bulkClear;
     assert.deepEqual(bulkClear.withoutSend, { inProgress: false });
     assert.equal(bulkClear.cancelledBegin, null, 'Clear Queue must cancel a pending reservation');

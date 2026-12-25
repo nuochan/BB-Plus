@@ -11,6 +11,20 @@ export const zhHans: Record<MessageKey, string> = {
 	'pageTitle.integrations': 'BB-Plus 第三方集成',
 
 	// Common status & language selector
+	'processor.empty': '没有待处理的账号',
+	'processor.claim': '正在准备下一次操作…',
+	'processor.block': '正在屏蔽账号…',
+	'processor.mute': '正在静音账号…',
+	'processor.review': '队列需要手动检查',
+	'processor.session': '正在等待有效的 X 登录会话',
+	'processor.ready': '正在等待队列处理',
+	'processor.gap': '距离下次操作还有 {time}',
+	'processor.rest': '批次休眠 · {time} 后恢复',
+	'processor.cap': '已达到会话上限 · {time} 后恢复',
+	'processor.rate': '已触发限速 · {time} 后重试',
+	'processor.interrupted': '请求中断 · {time} 后恢复',
+	'processor.unavailable': '无法获取队列状态',
+
 	'common.loading': '加载中…',
 	'common.saved': '已保存',
 	'common.savedPunctuated': '已保存。',
@@ -104,7 +118,7 @@ export const zhHans: Record<MessageKey, string> = {
 	'popup.advanced.pacingRandomized': '随机延迟',
 	'popup.advanced.pacingFixed': '固定间隔',
 	'popup.advanced.pacingInterval': '间隔秒数',
-	'popup.advanced.pacingHelp': '启动等待、批次休眠与限速冷却在两种模式下均会生效。',
+	'popup.advanced.pacingHelp': '首个符合条件的操作可立即执行。批次休眠与限速冷却在两种模式下均会生效。',
 	'popup.advanced.savePacing': '保存限速设置',
 	'popup.advanced.importToolsHeading': '导入工具',
 	'popup.advanced.mxgaLists': 'MXGA 名单',
@@ -157,11 +171,11 @@ export const zhHans: Record<MessageKey, string> = {
 
 	// Queue page
 	'queue.heading': '屏蔽队列',
-	'queue.subtitleRefresh': '刷新页面以更新待处理顺序。',
+	'queue.subtitleRefresh': '队列顺序每 60 秒自动更新一次。',
 	'queue.importToggle': '导入',
 	'queue.timingTitle': '队列调度说明：',
 	'queue.timingBody':
-		'首次操作会在随机等待 1 至 3 分钟后执行。在随机延迟模式下，常规间隔通常为 45 秒至 4 分钟。批次休眠与限速冷却在两种模式下均可能延长等待时间。',
+		'打开 X 并登录后，首个符合条件的屏蔽或静音操作可立即执行。在随机延迟模式下，常规间隔通常为 45 秒至 4 分钟。批次休眠与限速冷却在两种模式下均可能延长等待时间。',
 	'queue.clearButton': '清空队列',
 	'queue.dbLimitReached': '当前最多显示 10,000 个账号。“清空队列”将作用于全部队列条目。',
 	'queue.importerIntro': '屏蔽名单导入目前仅支持 JSON 文件，文件内容必须为包含以下结构对象的数组：',
@@ -171,7 +185,7 @@ export const zhHans: Record<MessageKey, string> = {
 	'queue.importerExternalMiddle2': '字段。',
 	'queue.importerExternalLine2': '当 reason 不是',
 	'queue.importerExternalSuffix': '时，应省略 external_reason。',
-	'queue.import.defaultPrompt': '选择或拖放 JSON 文件',
+	'queue.import.defaultPrompt': '选择或拖放 JSON 文件。屏蔽或静音可能立即开始。',
 	'queue.import.importing': '正在导入…',
 	'queue.import.invalidJson': 'JSON 格式无效。',
 	'queue.import.fileIssue': '第 {index} 个文件：{message}',
@@ -195,7 +209,7 @@ export const zhHans: Record<MessageKey, string> = {
 
 	// History page
 	'history.heading': '屏蔽历史',
-	'history.subtitle': '刷新页面以查看打开本页后新处理的账号。',
+	'history.subtitle': '历史记录每 60 秒自动更新一次。',
 	'history.accountsHandled': '已处理账号数：',
 	'history.expireNote': '历史记录条目会在 30 天后过期。',
 	'history.clearButton': '清空历史',
@@ -220,7 +234,8 @@ export const zhHans: Record<MessageKey, string> = {
 	'history.state.unmuted': '已取消静音',
 	'history.state.unblocked': '已取消屏蔽',
 	'history.state.reversed': '已撤销操作',
-	'history.state.gone': '用户已不存在',
+	'history.sharedHandle': '多个记录使用相同用户名 · X 用户 ID {id}',
+	'history.state.gone': '请求失败（HTTP 404）',
 	'history.state.unreadable': '状态不可读',
 
 	// Safelist page & shared safelist actions
@@ -297,7 +312,7 @@ export const zhHans: Record<MessageKey, string> = {
 	'import.status.fetchWhitelistFailed': '无法获取 MXGA 白名单：{message}',
 	'import.status.httpError': 'MXGA 返回了 HTTP {status}',
 	'import.queueConfirm':
-		'确定要将 {count} 个 MXGA 候选账号加入静音或屏蔽队列吗？\n\nBB-Plus 将按您配置的间隔逐步处理队列。',
+		'确定要将 {count} 个 MXGA 候选账号加入静音或屏蔽队列吗？\n\n首个符合条件的屏蔽或静音操作可能立即执行，后续操作遵循您的间隔设置。',
 	'import.status.addedOne': '已将 {added} 个账号加入队列。',
 	'import.status.addedMany': '已将 {added} 个账号加入队列。',
 	'import.status.addedSkipped': ' 已跳过 {skipped} 个新排除或已在队列中的账号。',
@@ -345,8 +360,8 @@ export const zhHans: Record<MessageKey, string> = {
 	'toast.reloadSession': '请刷新 X 页面后重试，以便 BB-Plus 使用当前会话。',
 	'toast.undoLoggedOutMute': '无法取消静音 @{screenName}，您可能已退出登录。',
 	'toast.undoLoggedOutBlock': '无法取消屏蔽 @{screenName}，您可能已退出登录。',
-	'toast.undoGoneMute': '无法取消静音 @{screenName}，该用户已被冻结或不再存在。',
-	'toast.undoGoneBlock': '无法取消屏蔽 @{screenName}，该用户已被冻结或不再存在。',
+	'toast.undoGoneMute': '无法取消静音 @{screenName}。X 返回 HTTP 404。',
+	'toast.undoGoneBlock': '无法取消屏蔽 @{screenName}。X 返回 HTTP 404。',
 	'toast.undoHttpErrorMute': '无法取消静音 @{screenName}，X 返回了未知的响应状态码。',
 	'toast.undoHttpErrorBlock': '无法取消屏蔽 @{screenName}，X 返回了未知的响应状态码。',
 	'toast.undoNotConfirmed': 'X 未确认撤销操作，请到 X 上核实该账号状态。',

@@ -99,7 +99,7 @@ export class QueueConsumer {
 		}
 	}
 
-	async sync() {
+	async sync(retry = false) {
 		if (!this._running) {
 			return;
 		}
@@ -141,17 +141,19 @@ export class QueueConsumer {
 			}, HEARTBEAT_MS);
 		}
 
-		const { actionPacing } = await api.storage.sync
+		const { actionPacing } = retry ? await api.storage.sync
 			.get({ actionPacing: DefaultActionPacing })
 			.catch(error => {
 				console.error(logstr, 'could not load action pacing, using randomized pacing', error);
 				return { actionPacing: DefaultActionPacing };
-			});
+			}) : { actionPacing: DefaultActionPacing };
 		if (!this._running || this._funcTimeout !== null) {
 			return;
 		}
-		const delay = this.pacing.nextDelay(actionPacing);
-		console.log(logstr, `next block in ${Math.round(delay / 1000)}s`);
+		// Confirmed actions already have an IndexedDB deadline. Only failed
+		// attempts need a local retry delay. Never charge a second startup wait.
+		const delay = retry ? this.pacing.ordinaryGap(actionPacing) : 0;
+		console.log(logstr, `next queue check in ${Math.round(delay / 1000)}s`);
 		this._funcTimeout = setTimeout(() => {
 			this._funcTimeout = null;
 			if (!this.canRun()) {
@@ -160,13 +162,8 @@ export class QueueConsumer {
 			}
 			this.func()
 				.then(succeeded => {
-					if (succeeded && this.pacing.recordBlock() === 'session-cap') {
-						console.log(logstr, 'session block cap reached, pausing consumer');
-						this.pause(this.pacing.capPauseDelay(), 'session cap reached');
-						return;
-					}
 					if (this._running) {
-						this.sync();
+						this.sync(!succeeded);
 					}
 				})
 				.catch(() => this.stop()); // func rejects when the queue is empty

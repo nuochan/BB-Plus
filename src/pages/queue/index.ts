@@ -1,3 +1,4 @@
+import { showQueueStatus } from '../../queue_status';
 import { commafy, importQueueAccounts, notifyQueueReady, updateSafelist, UsernameElement } from '../../utilities';
 import { parseQueueImport } from '../../models/import_lists';
 import { LocalResetPendingKey } from '../../models/startup_consent';
@@ -126,9 +127,32 @@ function renderQueue(items: QueuedAccount[]) {
 	}
 }
 
-async function loadQueue() {
+let queueRead = 0;
+let refreshing = false;
+
+async function loadQueue(automatic = false) {
+	const read = ++queueRead;
 	const items = await WholeQueue();
+	if (read !== queueRead) return;
+	if (automatic && (queueBusy() || JSON.stringify(items) === JSON.stringify(loadedItems))) return;
 	renderQueue(items);
+}
+
+function queueBusy() {
+	return clearingQueue || !!queueDiv.querySelector('button:disabled') ||
+		document.querySelector<HTMLInputElement>('#block-import')?.disabled;
+}
+
+async function refreshQueue() {
+	if (refreshing || queueBusy()) return;
+	refreshing = true;
+	try {
+		await loadQueue(true);
+	} catch (error) {
+		console.error(logstr, 'could not refresh the queue', error);
+	} finally {
+		refreshing = false;
+	}
 }
 
 clearQueueButton.addEventListener('click', async () => {
@@ -162,6 +186,7 @@ void loadLocale()
 	.catch(() => undefined)
 	.finally(() => {
 		loadQueue().catch(error => console.error(logstr, 'could not load the queue', error));
+		window.setInterval(refreshQueue, 60_000);
 	});
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -255,3 +280,5 @@ document.addEventListener('DOMContentLoaded', () => {
 		onInput(e?.dataTransfer?.files);
 	});
 });
+
+showQueueStatus(() => currentLocale);

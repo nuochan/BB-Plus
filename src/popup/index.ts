@@ -1,6 +1,6 @@
 import { api, DefaultOptions, logstr } from '../constants.js';
 import { abbreviate, clearSafelist, commafy, exportSafelist } from '../utilities.js';
-import { QueueLength } from '../background/db.js';
+import { showQueueStatus } from '../queue_status';
 import { FixedIntervalSeconds, normalizeActionPacing } from '../models/pacing.js';
 import { hasStartupConsent, LocalResetPendingKey, StartupConsentDefaults } from '../models/startup_consent.js';
 import {
@@ -585,14 +585,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 		if (counterChanged) {
 			blockedUsersCount.textContent = commafy(items.BlockCounter.newValue ?? 0);
 		}
-		if (counterChanged || items.hasOwnProperty('BlockQueue') || items[LocalResetPendingKey]?.oldValue === true) {
-			QueueLength().then(count => {
-				blockedUserQueueLength.textContent = commafy(count);
-			});
-		}
 	});
 
-	QueueLength().then(count => {
-		blockedUserQueueLength.textContent = commafy(count);
+	showQueueStatus(() => currentLocale, count => {
+		const value = commafy(count);
+		if (blockedUserQueueLength.textContent !== value) blockedUserQueueLength.textContent = value;
 	});
 });

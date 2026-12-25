@@ -1,3 +1,4 @@
+import type { QueueSnapshot, WaitReason } from '../models/queue_status';
 import {
 	api,
 	logstr,
@@ -10,7 +11,7 @@ import {
 	HistoryStateUnblocked,
 } from '../constants';
 import { commafy, QueueId } from '../utilities';
-import { DefaultPacing } from '../models/pacing';
+import { BlockPacing, DefaultActionPacing, DefaultPacing, type PaceState } from '../models/pacing';
 import { hasStartupConsent, StartupConsentDefaults } from '../models/startup_consent';
 import { recentUnavailableIds } from '../models/mxga';
 import type { QueueImportResult } from '../models/import_lists';
@@ -439,6 +440,7 @@ const DispatchLeaseMs = 60_000;
 const DispatchWindowMs = 5_000;
 
 interface QueueReservation {
+	action?: HistoryAction;
 	key: string | number;
 	token: string;
 	expiresAt: number;
@@ -448,7 +450,9 @@ interface QueueControl {
 	user_id: string[];
 	active?: QueueReservation;
 	notBefore?: number;
+	waitReason?: WaitReason;
 	confirmedCount?: number;
+	pace?: PaceState;
 }
 
 function queueAccount(row: QueueUser): BlockUser {
@@ -598,7 +602,7 @@ export function ClaimUserFromQueue(): Promise<QueueClaim> {
 	});
 }
 
-export function BeginQueuedAction(token: string): Promise<number | null> {
+export function BeginQueuedAction(token: string, action?: HistoryAction): Promise<number | null> {
 	return updateQueue((store, control, done) => {
 		const now = Date.now();
 		const active = control.active;
@@ -626,6 +630,8 @@ export function BeginQueuedAction(token: string): Promise<number | null> {
 			store.put(row);
 			const sendBy = now + DispatchWindowMs;
 			active.expiresAt = now + DispatchLeaseMs;
+			if (action === 'mute' || action === 'block') active.action = action;
+			control.waitReason = 'gap';
 			control.notBefore = sendBy + DefaultPacing.perBlockMinMs;
 			store.put(control);
 			done(sendBy);
@@ -640,6 +646,7 @@ export function ReadConfirmedQueueCount(): Promise<number> {
 function recordQueuedOutcome(
 	tx: IDBTransaction, store: IDBObjectStore, control: QueueControl, row: QueueUser,
 	{ state, action }: Extract<QueueOutcome, { kind: 'record' }>,
+	preference: unknown,
 ) {
 	tx.objectStore(historyDbStore).put({
 		...queueAccount(row),
@@ -648,7 +655,16 @@ function recordQueuedOutcome(
 		time: new Date(),
 	} satisfies BlockedUser);
 	store.delete(row.user_id);
-	if (state === HistoryStateBlocked) control.confirmedCount = (control.confirmedCount ?? 0) + 1;
+	if (state === HistoryStateBlocked) {
+		control.confirmedCount = (control.confirmedCount ?? 0) + 1;
+		const { delay, state: pace, reason } = new BlockPacing().afterSuccess(control.pace, preference);
+		control.pace = pace;
+		const deadline = Date.now() + delay;
+		if (deadline > (control.notBefore ?? 0)) {
+			control.notBefore = deadline;
+			control.waitReason = reason;
+		}
+	}
 }
 
 function releaseQueuedRow(store: IDBObjectStore, row: QueueUser) {
@@ -663,14 +679,27 @@ function releaseDispatchedRow(store: IDBObjectStore, row: QueueUser) {
 	else releaseQueuedRow(store, row);
 }
 
-export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
+export async function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
 	if (outcome.kind === 'record' && outcome.state !== HistoryStateBlocked && outcome.state !== HistoryStateGone) {
-		return Promise.resolve(false);
+		return false;
+	}
+	let preference: unknown = DefaultActionPacing;
+	if (outcome.kind === 'record' && outcome.state === HistoryStateBlocked) {
+		try {
+			preference = (await api.storage.sync.get({ actionPacing: DefaultActionPacing })).actionPacing;
+		} catch (error) {
+			console.error(logstr, 'could not load action pacing, using randomized pacing', error);
+		}
 	}
 	return updateQueue((store, control, done, tx) => {
 		const active = control.active;
 		const retryAt = (outcome.kind === 'release' || outcome.kind === 'hold') && Number.isFinite(outcome.retryAt)
 			? outcome.retryAt : undefined;
+		const applyRetry = () => {
+			if (retryAt === undefined || retryAt <= (control.notBefore ?? 0)) return;
+			control.notBefore = retryAt;
+			control.waitReason = outcome.kind === 'release' ? 'rate' : 'interrupted';
+		};
 		if (!active || active.token !== token) {
 			const lateHold = outcome.kind === 'hold' && retryAt !== undefined;
 			if ((outcome.kind !== 'record' && outcome.kind !== 'release' && !lateHold) || typeof userId !== 'string') {
@@ -685,13 +714,11 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 					const row = request.result as QueueUser | undefined;
 					if (row && row.queue < 0 && row.deliveryToken === token) {
 						if (outcome.kind === 'record') {
-							recordQueuedOutcome(tx, store, control, row, outcome);
+							recordQueuedOutcome(tx, store, control, row, outcome, preference);
 						} else if (outcome.kind === 'release') {
 							releaseDispatchedRow(store, row);
 						}
-						if (retryAt !== undefined) {
-							control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
-						}
+						applyRetry();
 						if (outcome.kind === 'record' || retryAt !== undefined) store.put(control);
 						done(true);
 					} else if (remaining.length) {
@@ -715,7 +742,7 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 
 			switch (outcome.kind) {
 				case 'record':
-					recordQueuedOutcome(tx, store, control, row, outcome);
+					recordQueuedOutcome(tx, store, control, row, outcome, preference);
 					break;
 				case 'discard':
 					store.delete(active.key);
@@ -730,7 +757,7 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 					return;
 			}
 
-			if (retryAt !== undefined) control.notBefore = Math.max(control.notBefore ?? 0, retryAt);
+			applyRetry();
 			delete control.active;
 			store.put(control);
 			done(true);
@@ -880,7 +907,7 @@ export async function ClearLocalData(): Promise<void> {
 				control.onsuccess = () => {
 					queue.clear();
 					const notBefore = (control.result as QueueControl | undefined)?.notBefore ?? 0;
-					if (notBefore > Date.now()) queue.put({ user_id: QueueControlKey, notBefore } satisfies QueueControl);
+					if (notBefore > Date.now()) queue.put({ user_id: QueueControlKey, notBefore, waitReason: control.result?.waitReason } satisfies QueueControl);
 				};
 				transaction.objectStore(historyDbStore).clear();
 			});
@@ -961,6 +988,31 @@ export async function QueuedAccountIds(): Promise<Set<string>> {
 		const keys = transaction.objectStore(queueDbStore).index('queue').getAllKeys();
 		transaction.onabort = transaction.onerror = () => reject(transaction.error ?? keys.error);
 		keys.onsuccess = () => resolve(new Set(keys.result.map(String)));
+	});
+}
+
+// Read just the control row and index metadata in a single snapshot.
+export async function readQueueStatus(): Promise<QueueSnapshot> {
+	const db = await ConnectDb();
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction(queueDbStore, 'readonly');
+		tx.onabort = tx.onerror = () => reject(tx.error);
+		const store = tx.objectStore(queueDbStore);
+		const meta = store.get(QueueControlKey);
+		const index = store.index('queue');
+		const count = index.count();
+		const pending = index.getKey(ReadyQueueRange);
+		tx.oncomplete = () => {
+			const control = meta.result as QueueControl | undefined;
+			const active = control?.active;
+			resolve({
+				count: count.result,
+				pending: pending.result !== undefined,
+				active: active && active.expiresAt > Date.now() ? active.action ?? 'claim' : undefined,
+				deadline: control?.notBefore ?? 0,
+				reason: control?.waitReason,
+			});
+		};
 	});
 }
 

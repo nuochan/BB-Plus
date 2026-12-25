@@ -42,8 +42,12 @@ promoted tweets, or disallowed words), and adds them to a local queue. A backgro
 consumer mutes or blocks those accounts at a bounded pace. In the popup's
 **Advanced** tab, **Action pacing** offers randomised gaps by default or a
 fixed interval between 45 and 240 seconds. A saved setting applies when the
-next wait is scheduled. Startup waits, batch rests, and rate-limit cooldowns
-apply in both modes.
+next wait is scheduled. The first eligible action can run immediately. Batch
+rests and rate-limit cooldowns apply in both modes.
+
+**Switching X accounts:** Queue and History are shared within a browser profile.
+Pending actions can run under the newly signed-in account. Use separate browser
+profiles for separate accounts. Queue and History refresh every 60 seconds.
 
 The queue retains an account until the result is recorded. If a request's
 outcome is uncertain, the Queue page keeps the account available for review.

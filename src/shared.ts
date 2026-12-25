@@ -107,11 +107,15 @@ export function clearActionHeaders() {
 	consumer.stop();
 }
 
-function getActionHeaders(): Record<string, string> | undefined {
+export function hasCurrentSession(): boolean {
+	return Boolean(getActionHeaders(false));
+}
+
+function getActionHeaders(invalidate = true): Record<string, string> | undefined {
 	if (!actionSession) return;
 	const cookieToken = CsrfTokenRegex.exec(document.cookie)?.[1];
 	if ((cookieToken || actionSession.hasReadableCookie) && cookieToken !== actionSession.headers['x-csrf-token']) {
-		clearActionHeaders();
+		if (invalidate) clearActionHeaders();
 		return;
 	}
 	return actionSession.headers;
@@ -231,8 +235,6 @@ async function unblockUser(
 								} user.`,
 							);
 						} else if (response.status === 404) {
-							// notice the wording here is different than the blocked 404. the difference is that if the user
-							// is unbanned, they will still be blocked and we want the user to know about that
 							MakeToast(
 								t(locale, mute ? 'toast.undoGoneMute' : 'toast.undoGoneBlock', {
 									screenName: user.screen_name,
@@ -243,7 +245,7 @@ async function unblockUser(
 								logstr,
 								`failed to un${mute ? 'mute' : 'block'} ${FormatLegacyName(
 									user,
-								)}, user no longer exists`,
+								)}, X returned HTTP 404`,
 							);
 						} else if (response.status >= 300) {
 							MakeToast(
@@ -555,7 +557,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 		return false;
 	}
 
-	const sendBy = await QueueBegin(token);
+	const sendBy = await QueueBegin(token, config.mute ? 'mute' : 'block');
 	const allowed = await api.storage.local.get(StartupConsentDefaults).then(hasStartupConsent, () => false);
 	const sessionHeaders = getActionHeaders();
 	if (generation !== localDataGeneration) return false;
@@ -606,7 +608,7 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	}
 	if (response.status === 404) {
 		await finish({ kind: 'record', state: HistoryStateGone });
-		console.log(logstr, `could not ${verb} ${FormatLegacyName(user.user)}, user no longer exists`);
+		console.log(logstr, `could not ${verb} ${FormatLegacyName(user.user)}, X returned HTTP 404`);
 		return false;
 	}
 	if (response.status === 429) {

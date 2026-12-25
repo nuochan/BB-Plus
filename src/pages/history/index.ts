@@ -1,3 +1,4 @@
+import { showQueueStatus } from '../../queue_status';
 import { commafy, UsernameElement } from '../../utilities';
 import {
 	api,
@@ -69,6 +70,15 @@ function renderHistory(users: BlockedUser[]) {
 	queueDiv.replaceChildren();
 	const blockedCount = users.filter(countsAsHandled).length;
 
+	const handles = new Set<string>();
+	const repeated = new Set<string>();
+	for (const { user } of users) {
+		const handle = user.screen_name?.toLowerCase();
+		if (!handle) continue;
+		if (handles.has(handle)) repeated.add(handle);
+		handles.add(handle);
+	}
+
 	const reasons: { [r: number]: number } = {};
 	[...users]
 		.sort((left, right) => new Date(right.time).getTime() - new Date(left.time).getTime())
@@ -80,6 +90,11 @@ function renderHistory(users: BlockedUser[]) {
 			const div = document.createElement('div');
 			const p = UsernameElement(item.user.name, item.user.screen_name);
 			div.appendChild(p);
+			if (repeated.has(item.user.screen_name?.toLowerCase())) {
+				const identity = document.createElement('p');
+				identity.textContent = t(currentLocale, 'history.sharedHandle', { id: String(item.user_id) });
+				div.appendChild(identity);
+			}
 
 			const p2 = document.createElement('p');
 			const reason = formatReason(currentLocale, item.reason, item.external_reason);
@@ -135,6 +150,8 @@ function applyHistoryLocale(locale: SupportedLocale) {
 
 clearButton.addEventListener('click', async () => {
 	if (!confirm(t(currentLocale, 'history.clearConfirm'))) return;
+	historyRevision++;
+	clearingHistory = true;
 	clearButton.disabled = true;
 	try {
 		await ClearHistory();
@@ -148,6 +165,7 @@ clearButton.addEventListener('click', async () => {
 	} catch {
 		status.textContent = t(currentLocale, 'history.status.clearFailed');
 	} finally {
+		clearingHistory = false;
 		clearButton.disabled = false;
 	}
 });
@@ -155,57 +173,72 @@ clearButton.addEventListener('click', async () => {
 applyHistoryLocale(currentLocale);
 watchLocale(applyHistoryLocale);
 
+const matchHistoryCount = document.querySelector<HTMLButtonElement>('#match-history-count')!;
+let mismatch: { blockedCount: number; count: number } | null = null;
+let historyRevision = 0;
+let refreshing = false;
+let clearingHistory = false;
+
+matchHistoryCount.addEventListener('click', async () => {
+	if (!mismatch) return;
+	const { blockedCount, count } = mismatch;
+	historyRevision++;
+	matchHistoryCount.disabled = true;
+	status.textContent = '';
+	try {
+		if (historyCleared) return;
+		const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
+			action: MatchHistoryCountAction,
+			data: { history: blockedCount, toolbar: count },
+		});
+		if (response?.status !== SuccessStatus) throw new Error('Could not match the toolbar count');
+		if (!response.result) {
+			status.textContent = t(currentLocale, 'history.status.countsChanged');
+			return;
+		}
+		console.log(logstr, 'reset block counter to', blockedCount);
+		resetCounter.style.display = 'none';
+	} catch {
+		status.textContent = t(currentLocale, 'history.status.matchFailed');
+	} finally {
+		matchHistoryCount.disabled = false;
+	}
+});
+
+async function refreshHistory() {
+	if (refreshing || matchHistoryCount.disabled || clearingHistory) return;
+	const revision = historyRevision;
+	refreshing = true;
+	try {
+		const users = await WholeHistory();
+		if (revision !== historyRevision) return;
+		if (users.length && historyCleared) {
+			historyCleared = false;
+			status.textContent = '';
+		}
+		if (JSON.stringify(users) !== JSON.stringify(loadedUsers)) renderHistory(users);
+		const blockedCount = users.filter(countsAsHandled).length;
+		const items = await api.storage.local.get({ BlockCounter: 0 });
+		if (revision !== historyRevision) return;
+		const count = items.BlockCounter as number;
+		mismatch = historyCleared || blockedCount === count ? null : { blockedCount, count };
+		resetCounter.style.display = mismatch ? 'block' : 'none';
+		document.getElementById('block-counter-current-value')!.textContent = commafy(count);
+	} catch (error) {
+		console.error(logstr, 'could not refresh history', error);
+		if (loadedUsers === null) queueDiv.textContent = t(currentLocale, 'history.status.loadFailed');
+	} finally {
+		if (revision === historyRevision) clearButton.disabled = false;
+		refreshing = false;
+	}
+}
+
 void loadLocale()
 	.then(({ locale }) => applyHistoryLocale(locale))
 	.catch(() => undefined)
 	.finally(() => {
-		WholeHistory()
-			.then(users => {
-				clearButton.disabled = false;
-				renderHistory(users);
-				const blockedCount = users.filter(countsAsHandled).length;
-
-				void api.storage.local.get({ BlockCounter: 0 })
-					.then(items => items.BlockCounter as number)
-					.then(count => {
-						if (historyCleared || blockedCount === count) {
-							return;
-						}
-
-						const blockCounterCurrentValue = document.getElementById(
-							'block-counter-current-value',
-						) as HTMLElement;
-						blockCounterCurrentValue.textContent = commafy(count);
-
-						const matchHistoryCount = document.querySelector<HTMLButtonElement>('#match-history-count')!;
-						matchHistoryCount.addEventListener('click', async () => {
-							matchHistoryCount.disabled = true;
-							status.textContent = '';
-							try {
-								if (historyCleared) return;
-								const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
-									action: MatchHistoryCountAction,
-									data: { history: blockedCount, toolbar: count },
-								});
-								if (response?.status !== SuccessStatus) throw new Error('Could not match the toolbar count');
-								if (!response.result) {
-									status.textContent = t(currentLocale, 'history.status.countsChanged');
-									return;
-								}
-								console.log(logstr, 'reset block counter to', blockedCount);
-								resetCounter.style.display = '';
-							} catch {
-								status.textContent = t(currentLocale, 'history.status.matchFailed');
-							} finally {
-								matchHistoryCount.disabled = false;
-							}
-						});
-
-						resetCounter.style.display = 'block';
-					})
-					.catch(error => console.error(logstr, 'could not read the toolbar count', error));
-			}).catch(() => {
-				clearButton.disabled = false;
-				queueDiv.textContent = t(currentLocale, 'history.status.loadFailed');
-			});
+		void refreshHistory();
+		window.setInterval(refreshHistory, 60_000);
 	});
+
+showQueueStatus(() => currentLocale);

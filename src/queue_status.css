@@ -1,0 +1,21 @@
+#queue-status {
+	margin: 0.5rem auto 0.8rem;
+	font-size: 0.875rem;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	line-height: 1.4;
+	color: var(--textcolor, #ddd);
+}
+#queue-status::before {
+	content: '';
+	display: inline-block;
+	width: 0.55em;
+	height: 0.55em;
+	margin-right: 0.5em;
+	vertical-align: 0.08em;
+	border-radius: 50%;
+	background: var(--interact, #1da1f2);
+}
+#queue-status[data-state="empty"]::before { background: #939aa5; }
+#queue-status:is([data-state="session"], [data-state="review"], [data-state="rate"],
+	[data-state="interrupted"], [data-state="unavailable"])::before { background: #f5b64c; }
