@@ -158,7 +158,7 @@ export const en = {
 
 	// Queue page
 	'queue.heading': 'Block Queue',
-	'queue.subtitleRefresh': 'Refresh to update pending positions.',
+	'queue.subtitleRefresh': 'Queue positions update every 60 seconds.',
 	'queue.importToggle': 'import',
 	'queue.timingTitle': 'Queue timing.',
 	'queue.timingBody':
@@ -199,7 +199,7 @@ export const en = {
 
 	// History page
 	'history.heading': 'Block History',
-	'history.subtitle': 'Refresh to see accounts handled since you opened this page.',
+	'history.subtitle': 'History updates every 60 seconds.',
 	'history.accountsHandled': 'Accounts handled:',
 	'history.expireNote': 'History entries expire after 30 days.',
 	'history.clearButton': 'Clear History',

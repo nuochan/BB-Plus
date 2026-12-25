@@ -157,7 +157,7 @@ export const zhHans: Record<MessageKey, string> = {
 
 	// Queue page
 	'queue.heading': '屏蔽队列',
-	'queue.subtitleRefresh': '刷新页面以更新待处理顺序。',
+	'queue.subtitleRefresh': '队列顺序每 60 秒自动更新一次。',
 	'queue.importToggle': '导入',
 	'queue.timingTitle': '队列调度说明：',
 	'queue.timingBody':
@@ -195,7 +195,7 @@ export const zhHans: Record<MessageKey, string> = {
 
 	// History page
 	'history.heading': '屏蔽历史',
-	'history.subtitle': '刷新页面以查看打开本页后新处理的账号。',
+	'history.subtitle': '历史记录每 60 秒自动更新一次。',
 	'history.accountsHandled': '已处理账号数：',
 	'history.expireNote': '历史记录条目会在 30 天后过期。',
 	'history.clearButton': '清空历史',
