@@ -85,8 +85,11 @@ distribution preparation.
 ## Submit to the stores
 
 1. Upload the Chromium ZIP to the Chrome Web Store. Complete the Privacy practices tab from
-   `chrome-privacy-practices.md`.
-2. Upload the same ZIP to Edge Add-ons; the listing text is shared.
+   `chrome-privacy-practices.md` (note the 500-character limit on **Access → Test
+   instructions → Additional instructions**).
+2. Upload the same ZIP to Edge Add-ons; the listing text is shared (see
+   `listing.md` for Partner Center's 30-character **Search terms** cap and
+   `_locales/` locale-row asset requirements).
 3. Upload the Firefox ZIP to AMO; complete the data-collection declaration and attach
    the source-code note if requested.
 4. Update the README release badge and any install links.
