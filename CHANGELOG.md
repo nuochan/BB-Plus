@@ -9,6 +9,15 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.2.0 [2026.12.25]
+
+-   feat: show live queue processing status with countdowns and session readiness across the popup, Block Queue, and Block History
+-   feat: refresh Block Queue and Block History in place every 60 seconds without interrupting active controls
+-   update: start the first eligible block or mute immediately without the initial startup delay, and persist pacing deadlines and burst/session counters across tabs and restarts
+-   fix: keep intercepted XHR metadata in a private WeakMap so competing page scripts cannot overwrite BB-Plus request tracking
+-   fix: report HTTP 404 responses as request failures without inferring account deletion, and show X user IDs when multiple History records share a handle
+-   docs: require browser and BB-Plus version fields in the bug report template and document Chrome Web Store and Edge Partner Center dashboard limits
+
 # v1.1.3 [2026.12.22]
 
 -   fix: pin English Block History time formatting to the `'en'` locale
