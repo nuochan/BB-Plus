@@ -10,7 +10,7 @@ import {
 	HistoryStateUnblocked,
 } from '../constants';
 import { commafy, QueueId } from '../utilities';
-import { DefaultPacing } from '../models/pacing';
+import { BlockPacing, DefaultActionPacing, DefaultPacing, type PaceState } from '../models/pacing';
 import { hasStartupConsent, StartupConsentDefaults } from '../models/startup_consent';
 import { recentUnavailableIds } from '../models/mxga';
 import type { QueueImportResult } from '../models/import_lists';
@@ -449,6 +449,7 @@ interface QueueControl {
 	active?: QueueReservation;
 	notBefore?: number;
 	confirmedCount?: number;
+	pace?: PaceState;
 }
 
 function queueAccount(row: QueueUser): BlockUser {
@@ -640,6 +641,7 @@ export function ReadConfirmedQueueCount(): Promise<number> {
 function recordQueuedOutcome(
 	tx: IDBTransaction, store: IDBObjectStore, control: QueueControl, row: QueueUser,
 	{ state, action }: Extract<QueueOutcome, { kind: 'record' }>,
+	preference: unknown,
 ) {
 	tx.objectStore(historyDbStore).put({
 		...queueAccount(row),
@@ -648,7 +650,12 @@ function recordQueuedOutcome(
 		time: new Date(),
 	} satisfies BlockedUser);
 	store.delete(row.user_id);
-	if (state === HistoryStateBlocked) control.confirmedCount = (control.confirmedCount ?? 0) + 1;
+	if (state === HistoryStateBlocked) {
+		control.confirmedCount = (control.confirmedCount ?? 0) + 1;
+		const { delay, state: pace } = new BlockPacing().afterSuccess(control.pace, preference);
+		control.pace = pace;
+		control.notBefore = Math.max(control.notBefore ?? 0, Date.now() + delay);
+	}
 }
 
 function releaseQueuedRow(store: IDBObjectStore, row: QueueUser) {
@@ -663,9 +670,17 @@ function releaseDispatchedRow(store: IDBObjectStore, row: QueueUser) {
 	else releaseQueuedRow(store, row);
 }
 
-export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
+export async function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
 	if (outcome.kind === 'record' && outcome.state !== HistoryStateBlocked && outcome.state !== HistoryStateGone) {
-		return Promise.resolve(false);
+		return false;
+	}
+	let preference: unknown = DefaultActionPacing;
+	if (outcome.kind === 'record' && outcome.state === HistoryStateBlocked) {
+		try {
+			preference = (await api.storage.sync.get({ actionPacing: DefaultActionPacing })).actionPacing;
+		} catch (error) {
+			console.error(logstr, 'could not load action pacing, using randomized pacing', error);
+		}
 	}
 	return updateQueue((store, control, done, tx) => {
 		const active = control.active;
@@ -685,7 +700,7 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 					const row = request.result as QueueUser | undefined;
 					if (row && row.queue < 0 && row.deliveryToken === token) {
 						if (outcome.kind === 'record') {
-							recordQueuedOutcome(tx, store, control, row, outcome);
+							recordQueuedOutcome(tx, store, control, row, outcome, preference);
 						} else if (outcome.kind === 'release') {
 							releaseDispatchedRow(store, row);
 						}
@@ -715,7 +730,7 @@ export function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?
 
 			switch (outcome.kind) {
 				case 'record':
-					recordQueuedOutcome(tx, store, control, row, outcome);
+					recordQueuedOutcome(tx, store, control, row, outcome, preference);
 					break;
 				case 'discard':
 					store.delete(active.key);

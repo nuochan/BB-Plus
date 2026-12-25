@@ -1,7 +1,7 @@
 // Bounded action pacing, with randomised waits by default.
 //
-// The ordinary gap can be fixed or drawn log-uniformly. Startup waits,
-// rests between bursts, and rate-limit cooldowns keep their own bounds.
+// The ordinary gap can be fixed or drawn log-uniformly. The first claim is immediate.
+// Rests between bursts and rate-limit cooldowns keep their own bounds.
 //
 // The numbers are deliberately conservative. They are not tuned per account.
 // Idea adapted from cancerdoc389's feat/humanise-block-pacing branch.
@@ -13,8 +13,8 @@ export interface PacingBounds {
 	burstMax: number;
 	restMinMs: number;
 	restMaxMs: number;
-	startupMinMs: number;
-	startupMaxMs: number;
+
+
 	cooldownMinMs: number;
 	cooldownMaxMs: number;
 	sessionCap: number;
@@ -29,8 +29,8 @@ export const DefaultPacing: PacingBounds = {
 	burstMax: 12,
 	restMinMs: 8 * 60_000, // rest between bursts (8m)
 	restMaxMs: 40 * 60_000, // rest between bursts (40m)
-	startupMinMs: 60_000, // delay before the first block of a session (1m)
-	startupMaxMs: 3 * 60_000, // delay before the first block of a session (3m)
+
+
 	cooldownMinMs: 30 * 60_000, // back-off after x.com rate-limits us (30m)
 	cooldownMaxMs: 120 * 60_000, // back-off after x.com rate-limits us (2h)
 	sessionCap: 300, // blocks before an enforced long pause
@@ -73,6 +73,11 @@ export function randInt(min: number, max: number, rng: () => number = Math.rando
 	return Math.floor(min + rng() * (max - min + 1));
 }
 
+export interface PaceState {
+	blocksUntilRest: number;
+	blocksThisSession: number;
+}
+
 // Draws the next wait and tracks burst/session state.
 export class BlockPacing {
 	private started = false;
@@ -90,13 +95,8 @@ export class BlockPacing {
 
 	nextDelay(preference?: unknown): number {
 		if (!this.started) {
-			// Do not fire the instant the page loads; wait a randomised start.
 			this.started = true;
-			return randLog(
-				this.bounds.startupMinMs,
-				this.bounds.startupMaxMs,
-				this.rng,
-			);
+			return 0;
 		}
 
 		if (this.restDue) {
@@ -105,11 +105,32 @@ export class BlockPacing {
 			return randLog(this.bounds.restMinMs, this.bounds.restMaxMs, this.rng);
 		}
 
+		return this.ordinaryGap(preference);
+	}
+
+	ordinaryGap(preference?: unknown): number {
 		const actionPacing = normalizeActionPacing(preference);
 		if (actionPacing.mode === 'fixed') {
 			return actionPacing.intervalSeconds * 1000;
 		}
 		return randLog(this.bounds.perBlockMinMs, this.bounds.perBlockMaxMs, this.rng);
+	}
+
+	// Advance once inside the same transaction that records the successful action.
+	// The next tab inherits both the deadline and the remaining burst budget.
+	afterSuccess(previous: PaceState | undefined, preference: unknown) {
+		this.started = true;
+		if (previous) {
+			this.blocksUntilRest = previous.blocksUntilRest;
+			this.blocksThisSession = previous.blocksThisSession;
+		}
+		const delay = this.recordBlock() === 'session-cap'
+			? this.capPauseDelay() : this.nextDelay(preference);
+		const state: PaceState = {
+			blocksUntilRest: this.blocksUntilRest,
+			blocksThisSession: this.blocksThisSession,
+		};
+		return { delay, state };
 	}
 
 	recordBlock(): 'continue' | 'session-cap' {

@@ -102,7 +102,7 @@ export const en = {
 	'popup.advanced.pacingRandomized': 'Randomized',
 	'popup.advanced.pacingFixed': 'Fixed interval',
 	'popup.advanced.pacingInterval': 'Interval in seconds',
-	'popup.advanced.pacingHelp': 'Startup waits, batch rests, and cooldowns apply in both modes.',
+	'popup.advanced.pacingHelp': 'The first eligible action can run immediately. Batch rests and cooldowns apply in both modes.',
 	'popup.advanced.savePacing': 'Save pacing',
 	'popup.advanced.importToolsHeading': 'Import tools',
 	'popup.advanced.mxgaLists': 'MXGA lists',
@@ -162,7 +162,7 @@ export const en = {
 	'queue.importToggle': 'import',
 	'queue.timingTitle': 'Queue timing.',
 	'queue.timingBody':
-		'The first action is scheduled after a random 1–3 minute wait. In Randomized mode, gaps usually range from 45 seconds to 4 minutes. Batch rests and rate-limit cooldowns can take longer in either mode.',
+		'The first eligible block or mute can run immediately when X is open and signed in. In Randomized mode, gaps usually range from 45 seconds to 4 minutes. Batch rests and rate-limit cooldowns can take longer in either mode.',
 	'queue.clearButton': 'Clear Queue',
 	'queue.dbLimitReached': 'Showing up to 10,000 accounts. Clear Queue applies to the entire queue.',
 	'queue.importerIntro':
@@ -173,7 +173,7 @@ export const en = {
 	'queue.importerExternalMiddle2': '.',
 	'queue.importerExternalLine2': 'external reason should be omitted if reason is not',
 	'queue.importerExternalSuffix': '.',
-	'queue.import.defaultPrompt': 'Choose or drop JSON files',
+	'queue.import.defaultPrompt': 'Choose or drop JSON files. Blocking or muting may start immediately.',
 	'queue.import.importing': 'Importing…',
 	'queue.import.invalidJson': 'Invalid JSON.',
 	'queue.import.fileIssue': 'File {index}: {message}',
@@ -303,7 +303,7 @@ export const en = {
 	'import.status.fetchWhitelistFailed': 'could not fetch the MXGA whitelist: {message}',
 	'import.status.httpError': 'MXGA returned HTTP {status}',
 	'import.queueConfirm':
-		'Queue {count} MXGA candidates for blocking or muting?\n\nBB-Plus processes the queue at your configured interval.',
+		'Queue {count} MXGA candidates for blocking or muting?\n\nThe first eligible block or mute may start immediately. Later actions follow your pacing settings.',
 	'import.status.addedOne': 'Added {added} account to the queue.',
 	'import.status.addedMany': 'Added {added} accounts to the queue.',
 	'import.status.addedSkipped': ' Skipped {skipped} newly excluded or already queued.',

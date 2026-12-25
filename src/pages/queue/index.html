@@ -22,7 +22,7 @@
 			</p>
 			<p class="queue-timing">
 				<strong data-i18n="queue.timingTitle">Queue timing.</strong>
-				<span data-i18n="queue.timingBody">The first action is scheduled after a random 1–3 minute wait. In Randomized mode, gaps usually range from 45 seconds to 4 minutes. Batch rests and rate-limit cooldowns can take longer in either mode.</span>
+				<span data-i18n="queue.timingBody">The first eligible block or mute can run immediately when X is open and signed in. In Randomized mode, gaps usually range from 45 seconds to 4 minutes. Batch rests and rate-limit cooldowns can take longer in either mode.</span>
 			</p>
 			<div class="queue-controls">
 				<button id="clear-queue" type="button" disabled data-i18n="queue.clearButton">Clear Queue</button>
@@ -65,7 +65,7 @@ const ReasonUsingBlueFeatures: number       = 6;  // using Twitter Blue features
 				</p>
 				<input id="block-import" type="file" accept=".json,application/json" autocomplete="off" multiple />
 				<label for="block-import" id="block-import-label" class="file-field"
-					><span role="status" data-i18n="queue.import.defaultPrompt">Choose or drop JSON files</span></label
+					><span role="status" data-i18n="queue.import.defaultPrompt">Choose or drop JSON files. Blocking or muting may start immediately.</span></label
 				>
 			</div>
 			<div id="block-queue" class="toasts" data-i18n="common.loading">loading...</div>
