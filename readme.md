@@ -274,7 +274,13 @@ checklist, and release checklist.
     Revoking consent disables all integrations.
 -   X changes its private API frequently. The shape-based fallback is designed to keep
     working through renames, but a change to the user object itself may still need a
-    code update. Please open an issue with the console output if either action stops.
+    code update. If either action stops, open **Diagnostic report** from Block Queue or
+    Block History while the problem is visible. You can decline without affecting
+    the extension. To generate one local snapshot, choose **I agree — generate once**.
+    Review it before using **Copy report** and optionally paste it into a GitHub
+    issue. Public issues are visible to everyone. Never include raw console logs,
+    cookies, request headers or X account details. **Discard report** clears the
+    preview. Copies on the clipboard or in an issue remain there.
 -   Automated blocking can be rate-limited or flagged by X. BB-Plus spaces
     requests and applies a cooldown when X returns HTTP 429.
 -   The extension does not collect analytics, and no data leaves the browser except the

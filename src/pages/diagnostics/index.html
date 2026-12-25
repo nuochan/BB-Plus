@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>BB-Plus</title>
+		<script src="./index.ts" type="module"></script>
+	</head>
+	<body>
+		<main id="diagnostics">
+			<h1 data-i18n="diagnostics.title"></h1>
+			<section id="consent">
+				<p data-i18n="diagnostics.notice"></p>
+				<p data-i18n="diagnostics.privacy"></p>
+				<p><a href="https://bb-plus.nuochen.dev/privacy" target="_blank" rel="noopener noreferrer"
+					data-i18n-href="consent.policyHref" data-i18n="consent.policyLinkText"></a></p>
+				<button id="decline" data-i18n="diagnostics.decline"></button>
+				<button id="generate" disabled data-i18n="diagnostics.generate"></button>
+			</section>
+			<section id="result" hidden>
+				<label><span data-i18n="diagnostics.review"></span>
+					<textarea readonly rows="10" autocomplete="off" spellcheck="false"></textarea>
+				</label>
+				<button id="discard" data-i18n="diagnostics.discard"></button>
+				<button id="copy" data-i18n="diagnostics.copy"></button>
+			</section>
+			<p role="status"></p>
+		</main>
+	</body>
+</html>

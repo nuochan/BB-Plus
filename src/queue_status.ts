@@ -6,7 +6,7 @@ import { t, type SupportedLocale } from './i18n/index';
 import './queue_status.css';
 
 // Tab URLs and titles are unnecessary. Only our X content scripts can reply.
-async function sessionReady() {
+export async function sessionReady() {
 	const tabs = await api.tabs.query({});
 	const replies = await Promise.all(tabs.map(async tab => {
 		if (tab.id === undefined || tab.discarded) return false;
