@@ -2,26 +2,27 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<title>BB-Plus</title>
+		<title>BB-Plus · Diagnostic report</title>
+		<link href="/icon/icon-128.png" rel="icon" type="image/png" sizes="128x128" />
 		<script src="./index.ts" type="module"></script>
 	</head>
 	<body>
 		<main id="diagnostics">
-			<h1 data-i18n="diagnostics.title"></h1>
+			<h1 data-i18n="diagnostics.title">Diagnostic report</h1>
 			<section id="consent">
-				<p data-i18n="diagnostics.notice"></p>
-				<p data-i18n="diagnostics.privacy"></p>
+				<p data-i18n="diagnostics.notice">Help troubleshoot queue problems by allowing BB-Plus to generate one report on this device. It includes extension version, browser family, approximate queue size, processor state (including X session readiness), action mode, collection status and pacing.</p>
+				<p data-i18n="diagnostics.privacy">Optional. Declining does not affect BB-Plus. No account details or raw logs are included. Nothing is uploaded. Closing this page or discarding the report clears the preview. Copies remain outside BB-Plus.</p>
 				<p><a href="https://bb-plus.nuochen.dev/privacy" target="_blank" rel="noopener noreferrer"
-					data-i18n-href="consent.policyHref" data-i18n="consent.policyLinkText"></a></p>
-				<button id="decline" data-i18n="diagnostics.decline"></button>
-				<button id="generate" disabled data-i18n="diagnostics.generate"></button>
+					data-i18n-href="consent.policyHref" data-i18n="consent.policyLinkText">bb-plus.nuochen.dev/privacy</a></p>
+				<button id="decline" data-i18n="diagnostics.decline">No thanks</button>
+				<button id="generate" disabled data-i18n="diagnostics.generate">I agree — generate once</button>
 			</section>
 			<section id="result" hidden>
-				<label><span data-i18n="diagnostics.review"></span>
+				<label><span data-i18n="diagnostics.review">Review before copying. Anything you post to a public issue is visible to others.</span>
 					<textarea readonly rows="10" autocomplete="off" spellcheck="false"></textarea>
 				</label>
-				<button id="discard" data-i18n="diagnostics.discard"></button>
-				<button id="copy" data-i18n="diagnostics.copy"></button>
+				<button id="discard" data-i18n="diagnostics.discard">Discard report</button>
+				<button id="copy" data-i18n="diagnostics.copy">Copy report</button>
 			</section>
 			<p role="status"></p>
 		</main>

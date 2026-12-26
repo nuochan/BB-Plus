@@ -8,7 +8,16 @@ import {
 	StartupConsentDefaults,
 } from '../../models/startup_consent';
 import { diagnosticReport } from '../../models/diagnostics';
-import { applyDocumentI18n, loadLocale, t, type SupportedLocale } from '../../i18n/index';
+import {
+	applyDocumentI18n,
+	DefaultLanguage,
+	loadLocale,
+	resolveActiveLocale,
+	t,
+	watchLocale,
+	type MessageKey,
+	type SupportedLocale,
+} from '../../i18n/index';
 import '../style.css';
 import './style.css';
 
@@ -18,12 +27,26 @@ const generate = document.querySelector<HTMLButtonElement>('#generate')!;
 const copy = document.querySelector<HTMLButtonElement>('#copy')!;
 const preview = document.querySelector('textarea')!;
 const status = document.querySelector<HTMLElement>('[role=status]')!;
-let locale: SupportedLocale = 'en';
+let locale: SupportedLocale = resolveActiveLocale(DefaultLanguage);
+let statusKey: MessageKey | null = null;
 let revision = 0;
+
+function setStatus(key: MessageKey | null) {
+	statusKey = key;
+	status.textContent = key ? t(locale, key) : '';
+}
+
+function applyDiagnosticsLocale(nextLocale: SupportedLocale) {
+	locale = nextLocale;
+	applyDocumentI18n(document, locale);
+	document.title = 'BB-Plus · ' + t(locale, 'diagnostics.title');
+	if (statusKey) status.textContent = t(locale, statusKey);
+}
 
 function reset() {
 	revision++;
-	preview.value = status.textContent = '';
+	preview.value = '';
+	setStatus(null);
 	result.hidden = true;
 	consent.hidden = false;
 	generate.disabled = false;
@@ -61,7 +84,7 @@ api.storage.onChanged.addListener((changes, area) => {
 
 document.querySelector<HTMLButtonElement>('#decline')!.onclick = () => {
 	reset();
-	status.textContent = t(locale, 'diagnostics.cancelled');
+	setStatus('diagnostics.cancelled');
 	window.close();
 };
 document.querySelector<HTMLButtonElement>('#discard')!.onclick = () => {
@@ -72,10 +95,10 @@ document.querySelector<HTMLButtonElement>('#discard')!.onclick = () => {
 generate.onclick = async () => {
 	const request = ++revision;
 	generate.disabled = true;
-	status.textContent = t(locale, 'common.loading');
+	setStatus('common.loading');
 	try {
 		if (!(await permitted()) || request !== revision) {
-			if (request === revision) status.textContent = t(locale, 'diagnostics.consent');
+			if (request === revision) setStatus('diagnostics.consent');
 			return;
 		}
 		const { mute, actionPacing, suspendedBlockCollection } = DefaultOptions;
@@ -93,10 +116,10 @@ generate.onclick = async () => {
 		);
 		consent.hidden = true;
 		result.hidden = false;
-		status.textContent = '';
+		setStatus(null);
 		preview.focus();
 	} catch {
-		if (request === revision) status.textContent = t(locale, 'diagnostics.failed');
+		if (request === revision) setStatus('diagnostics.failed');
 	} finally {
 		if (request === revision) generate.disabled = false;
 	}
@@ -107,21 +130,19 @@ copy.onclick = async () => {
 	const request = revision;
 	try {
 		await navigator.clipboard.writeText(preview.value);
-		if (request === revision) status.textContent = t(locale, 'diagnostics.copied');
+		if (request === revision) setStatus('diagnostics.copied');
 	} catch {
 		if (request !== revision) return;
 		preview.select();
-		status.textContent = t(locale, 'diagnostics.manual');
+		setStatus('diagnostics.manual');
 	}
 };
 
+applyDiagnosticsLocale(locale);
+watchLocale(applyDiagnosticsLocale);
 void loadLocale()
-	.then(data => {
-		locale = data.locale;
-	})
+	.then(data => applyDiagnosticsLocale(data.locale))
 	.catch(() => undefined)
 	.finally(() => {
-		applyDocumentI18n(document, locale);
-		document.title = 'BB-Plus · ' + t(locale, 'diagnostics.title');
 		reset();
 	});

@@ -1,8 +1,11 @@
 #diagnostics {
 	max-width: 42rem;
 	margin: 1rem auto;
+	padding: 1.5rem;
 	border: 1px solid var(--bordercolor);
 	border-radius: 6px;
+	background: var(--bg1color);
+	line-height: 1.5;
 }
 #diagnostics textarea {
 	box-sizing: border-box;
@@ -16,11 +19,6 @@
 }
 #diagnostics [hidden] {
 	display: none;
-}
-#diagnostics {
-	line-height: 1.5;
-	padding: 1.5rem;
-	background: var(--bg1color);
 }
 #diagnostics p {
 	margin: 1rem 0;
