@@ -54,6 +54,7 @@ try {
   const origin = 'chrome-extension://' + id;
   const popupUrl = origin + '/' + manifest.action.default_popup;
   const consentUrl = origin + '/src/pages/consent/index.html';
+  const diagnosticsUrl = origin + '/src/pages/diagnostics/index.html';
 
   const page = await context.newPage();
   const errors = [];
@@ -66,6 +67,15 @@ try {
   assert.equal(await preConsentPopup.locator('.tabs').isVisible(), false, 'settings must be masked before startup consent');
   assert.equal(await preConsentPopup.locator('.blocked-users-count').isVisible(), false, 'History and Queue pills must be masked before startup consent');
   await preConsentPopup.close();
+
+  const preConsentDiagnostics = await context.newPage();
+  preConsentDiagnostics.on('pageerror', error => errors.push(error.message));
+  await preConsentDiagnostics.goto(diagnosticsUrl);
+  await preConsentDiagnostics.waitForFunction(() => !document.querySelector('#generate')?.disabled);
+  await preConsentDiagnostics.locator('#generate').click();
+  await preConsentDiagnostics.getByText('Accept the startup disclosure before generating a report.').waitFor();
+  assert.equal(await preConsentDiagnostics.locator('#result').isVisible(), false, 'diagnostics require startup consent');
+  await preConsentDiagnostics.close();
 
   await page.goto(consentUrl);
   assert.equal(await page.evaluate(() => chrome.runtime.id), id);
@@ -217,6 +227,7 @@ try {
   const historyPage = await context.newPage();
   await historyPage.goto(origin + '/src/pages/history/index.html');
   await historyPage.locator('#queue-status[data-state="session"]').waitFor();
+  await historyPage.getByRole('link', { name: 'Diagnostic report' }).waitFor({ state: 'visible' });
   await historyPage.getByRole('button', { name: 'Match History count' }).click();
   await page.waitForFunction(async () => (await chrome.storage.local.get('BlockCounter')).BlockCounter === 1);
   const wrongSenderMatch = await page.evaluate(() => chrome.runtime.sendMessage({
@@ -226,6 +237,7 @@ try {
   await historyPage.close();
   const lateImport = await context.newPage();
   await lateImport.goto(origin + '/src/pages/queue/index.html#importer');
+  await lateImport.getByRole('link', { name: 'Diagnostic report' }).waitFor({ state: 'visible' });
   await lateImport.evaluate(user => {
     const read = File.prototype.text;
     File.prototype.text = function() {
@@ -252,9 +264,49 @@ try {
   await privacyPage.locator('#withdraw').click();
   assert.equal(await page.evaluate(async () => (await chrome.storage.local.get('resetFixture')).resetFixture), true,
     'dismissal must retain data');
+  const diagnosticsDecline = await context.newPage();
+  diagnosticsDecline.on('pageerror', error => errors.push(error.message));
+  await diagnosticsDecline.goto(diagnosticsUrl);
+  await diagnosticsDecline.waitForFunction(() => !document.querySelector('#generate')?.disabled);
+  await diagnosticsDecline.locator('#decline').click();
+  if (!diagnosticsDecline.isClosed()) {
+    await diagnosticsDecline.getByText('Report cancelled. You can close this tab.').waitFor();
+    await diagnosticsDecline.close();
+  }
+  const diagnosticsPage = await context.newPage();
+  diagnosticsPage.on('pageerror', error => errors.push(error.message));
+  await diagnosticsPage.goto(diagnosticsUrl);
+  await diagnosticsPage.waitForFunction(() => !document.querySelector('#generate')?.disabled);
+  await diagnosticsPage.locator('#generate').click();
+  await diagnosticsPage.locator('#result').waitFor({ state: 'visible' });
+  const reportText = await diagnosticsPage.locator('textarea').inputValue();
+  assert.ok(!reportText.includes('reset_fixture') && !reportText.includes('1008'), 'diagnostics must exclude account details');
+  assert.deepEqual(JSON.parse(reportText), {
+    schema: 'bb-plus/1',
+    version: manifest.version,
+    browserFamily: 'chromium',
+    processor: 'session',
+    queueSize: '1-10',
+    action: 'mute',
+    collection: 'paused',
+    pacing: 'randomized',
+  });
+  await page.evaluate(() => chrome.storage.sync.set({ language: 'zh-Hans' }));
+  await diagnosticsPage.getByRole('heading', { name: '诊断报告' }).waitFor();
+  assert.equal(await diagnosticsPage.locator('#result').isVisible(), true, 'live locale switch keeps the preview open');
+  await page.evaluate(() => chrome.storage.sync.set({ language: 'auto' }));
+  await diagnosticsPage.getByRole('heading', { name: 'Diagnostic report' }).waitFor();
+  await diagnosticsPage.locator('#discard').click();
+  await diagnosticsPage.locator('#result').waitFor({ state: 'hidden' });
+  assert.equal(await diagnosticsPage.locator('textarea').inputValue(), '', 'discard must clear the preview');
+  await diagnosticsPage.locator('#generate').click();
+  await diagnosticsPage.locator('#result').waitFor({ state: 'visible' });
   privacyPage.once('dialog', dialog => dialog.accept());
   await privacyPage.locator('#withdraw').click();
   await privacyPage.getByText('Consent withdrawn. Local BB-Plus data cleared.').waitFor();
+  await diagnosticsPage.locator('#result').waitFor({ state: 'hidden' });
+  assert.equal(await diagnosticsPage.locator('textarea').inputValue(), '', 'withdrawal must clear an open diagnostics preview');
+  await diagnosticsPage.close();
   await page.getByRole('heading', { name: 'Consent required' }).waitFor();
   await page.locator('#advanced').waitFor({ state: 'hidden' });
   await page.locator('.blocked-users-count').waitFor({ state: 'hidden' });

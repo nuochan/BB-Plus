@@ -1,0 +1,28 @@
+#diagnostics {
+	max-width: 42rem;
+	margin: 1rem auto;
+	padding: 1.5rem;
+	border: 1px solid var(--bordercolor);
+	border-radius: 6px;
+	background: var(--bg1color);
+	line-height: 1.5;
+}
+#diagnostics textarea {
+	box-sizing: border-box;
+	width: 100%;
+	margin: 1rem 0;
+	padding: 0.75rem;
+	background: var(--bg2color);
+	color: var(--textcolor);
+	font-family: monospace;
+	resize: vertical;
+}
+#diagnostics [hidden] {
+	display: none;
+}
+#diagnostics p {
+	margin: 1rem 0;
+}
+#diagnostics button {
+	margin: 0.4rem;
+}

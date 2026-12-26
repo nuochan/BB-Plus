@@ -11,6 +11,20 @@ export const zhHans: Record<MessageKey, string> = {
 	'pageTitle.integrations': 'BB-Plus 第三方集成',
 
 	// Common status & language selector
+	'diagnostics.title': '诊断报告',
+	'diagnostics.notice': '为排查队列问题，您可以允许 BB-Plus 在本机生成一次报告。内容包括扩展版本、浏览器类型、队列数量范围、处理状态（包括 X 会话是否就绪）、操作模式、收集状态和执行节奏。',
+	'diagnostics.privacy': '完全自愿。拒绝不会影响 BB-Plus 的使用。不包含账号详情或原始日志，不会上传。关闭页面或丢弃报告将清除预览，但不会删除已复制的内容。',
+	'diagnostics.generate': '我同意，仅生成一次',
+	'diagnostics.decline': '不同意',
+	'diagnostics.cancelled': '已取消。您可以关闭此标签页。',
+	'diagnostics.review': '复制前请检查。公开发布的问题对其他人可见。',
+	'diagnostics.discard': '丢弃报告',
+	'diagnostics.copy': '复制报告',
+	'diagnostics.copied': '已复制到剪贴板。',
+	'diagnostics.manual': '请手动复制选中的报告。',
+	'diagnostics.consent': '请先同意启动时的数据披露声明。',
+	'diagnostics.failed': '无法生成报告，请重试。',
+
 	'processor.empty': '没有待处理的账号',
 	'processor.claim': '正在准备下一次操作…',
 	'processor.block': '正在屏蔽账号…',

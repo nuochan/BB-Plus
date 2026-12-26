@@ -16,6 +16,7 @@ export default defineConfig(() => {
 					queue: './src/pages/queue/index.html',
 					safelist: './src/pages/safelist/index.html',
 					history: './src/pages/history/index.html',
+					diagnostics: './src/pages/diagnostics/index.html',
 					integrations: './src/pages/integrations/index.html',
 					consent: './src/pages/consent/index.html',
 					mxga: './src/pages/import/index.html'

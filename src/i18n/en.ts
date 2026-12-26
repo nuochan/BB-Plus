@@ -9,6 +9,20 @@ export const en = {
 	'pageTitle.integrations': 'BB-Plus Integrations',
 
 	// Common status & language selector
+	'diagnostics.title': 'Diagnostic report',
+	'diagnostics.notice': 'Help troubleshoot queue problems by allowing BB-Plus to generate one report on this device. It includes extension version, browser family, approximate queue size, processor state (including X session readiness), action mode, collection status and pacing.',
+	'diagnostics.privacy': 'Optional. Declining does not affect BB-Plus. No account details or raw logs are included. Nothing is uploaded. Closing this page or discarding the report clears the preview. Copies remain outside BB-Plus.',
+	'diagnostics.generate': 'I agree — generate once',
+	'diagnostics.decline': 'No thanks',
+	'diagnostics.cancelled': 'Report cancelled. You can close this tab.',
+	'diagnostics.review': 'Review before copying. Anything you post to a public issue is visible to others.',
+	'diagnostics.discard': 'Discard report',
+	'diagnostics.copy': 'Copy report',
+	'diagnostics.copied': 'Copied to clipboard.',
+	'diagnostics.manual': 'Copy the selected report manually.',
+	'diagnostics.consent': 'Accept the startup disclosure before generating a report.',
+	'diagnostics.failed': 'Could not generate a report. Try again.',
+
 	'processor.empty': 'No pending accounts',
 	'processor.claim': 'Preparing next action…',
 	'processor.block': 'Blocking account…',

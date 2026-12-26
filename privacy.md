@@ -1,6 +1,6 @@
 # BB-Plus Privacy Policy
 
-Last updated: 9 December 2026.
+Last updated: 25 December 2026.
 
 BB-Plus is an unofficial, open-source fork of
 [Blue Blocker](https://github.com/kheina-com/Blue-Blocker). It is not affiliated with
@@ -26,6 +26,17 @@ This policy describes what BB-Plus handles when you use it.
   in extension local storage and IndexedDB. When you import an MXGA blacklist,
   BB-Plus checks the safelists and recent unavailable results in local History
   before adding accounts to the queue.
+
+## Optional diagnostic reports
+
+Troubleshooting is optional. Each report requires separate, one-time consent.
+BB-Plus generates a preview locally with extension version, browser family,
+approximate queue size, processor state (including X session readiness),
+action mode, collection status and pacing. It excludes account details, URLs,
+credentials and raw logs. BB-Plus does not save or upload the report.
+Declining has no effect on normal operation. Discarding or closing clears
+the preview. If you choose Copy, your clipboard and any copies you share
+are outside BB-Plus control. Public issue posts can be read by anyone.
 
 ## Network requests
 

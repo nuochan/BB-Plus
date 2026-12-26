@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import shutil
 import tempfile
 import unittest
@@ -119,6 +120,12 @@ class CheckDocsTests(unittest.TestCase):
 		)
 
 	def test_detects_h2_section_count_drift(self) -> None:
+		expected_sections = sum(
+			1
+			for line in (self.tmp / "privacy.md").read_text(encoding="utf-8").splitlines()
+			if line.startswith("## ")
+		)
+		self.assertGreater(expected_sections, 1)
 		zh_privacy = self.tmp / "docs" / "zh-Hans" / "privacy.html"
 		zh_privacy.write_text(
 			zh_privacy.read_text(encoding="utf-8").replace("<h2>第三方</h2>", "<h3>第三方</h3>"),
@@ -126,19 +133,24 @@ class CheckDocsTests(unittest.TestCase):
 		)
 		errors = self.checker.check_docs(self.tmp)
 		self.assertTrue(
-			any("docs/zh-Hans/privacy.html: expected 7 <h2> sections" in e for e in errors),
+			any(f"docs/zh-Hans/privacy.html: expected {expected_sections} <h2> sections" in e for e in errors),
 			errors,
 		)
 
 	def test_detects_date_skew(self) -> None:
 		zh_privacy = self.tmp / "docs" / "zh-Hans" / "privacy.html"
+		content = zh_privacy.read_text(encoding="utf-8")
+		match = re.search(r'datetime="(\d{4}-\d{2}-\d{2})"', content)
+		self.assertIsNotNone(match)
+		assert match is not None
+		expected_date = match.group(1)
 		zh_privacy.write_text(
-			zh_privacy.read_text(encoding="utf-8").replace('datetime="2026-12-09"', 'datetime="2026-12-01"'),
+			content.replace(match.group(0), 'datetime="2000-01-01"', 1),
 			encoding="utf-8",
 		)
 		errors = self.checker.check_docs(self.tmp)
 		self.assertTrue(
-			any('docs/zh-Hans/privacy.html: expected <time datetime="2026-12-09">' in e for e in errors),
+			any(f'docs/zh-Hans/privacy.html: expected <time datetime="{expected_date}">' in e for e in errors),
 			errors,
 		)
 
