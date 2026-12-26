@@ -8,6 +8,7 @@ on:
       - "privacy.md"
       - "ci/check-docs.py"
       - "ci/test_check_docs.py"
+      - "ci/worker-site.mjs"
       - ".github/workflows/pages.yml"
   pull_request:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - "privacy.md"
       - "ci/check-docs.py"
       - "ci/test_check_docs.py"
+      - "ci/worker-site.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -40,23 +42,37 @@ jobs:
 
   deploy:
     needs: check-docs
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'nuochan/BB-Plus'
     concurrency:
-      group: pages
-      cancel-in-progress: true
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+      group: cloudflare-production
+      cancel-in-progress: false
+    environment: cloudflare-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      WORKER_NAME: ${{ vars.WORKER_NAME }}
+      WORKER_HOST: ${{ vars.WORKER_HOST }}
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
-          path: docs
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - name: Prepare static assets
+        run: |
+          config=$(node ci/worker-site.mjs stage)
+          echo "CONFIG=$config" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund wrangler@4.177.0
+      - name: Deploy Worker
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -eu
+          test -n "$CONFIG" && test -f "$CONFIG" || exit 1
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing account ID}" "${CLOUDFLARE_API_TOKEN:?Missing token}"
+          "$RUNNER_TEMP/tools/node_modules/.bin/wrangler" deploy --config "$CONFIG"
+      - name: Check live SHA-256 and cache headers
+        run: node ci/worker-site.mjs verify
