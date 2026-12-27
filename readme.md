@@ -255,7 +255,9 @@ Project layout:
 
 BB-Plus is published on the [Chrome Web Store](https://chromewebstore.google.com/detail/bb-plus/ifjmkfhiinealfiffokjfepkglejgdej),
 [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/bb-plus/jagmgmheddjbgdkeaganpehmohbihemd), and
-[Firefox Add-ons](https://addons.mozilla.org/firefox/addon/bb-plus/). The submission pack in
+[Firefox Add-ons](https://addons.mozilla.org/firefox/addon/bb-plus/). As of 26 December 2026, `v1.2.0` is live on Microsoft Edge Add-ons and Firefox Add-ons
+(tentatively approved), while Chrome Web Store `v1.2.0` is pending review (`v1.1.2` remains live there).
+The submission pack in
 [`store/README.md`](store/README.md) records the store identifiers, listing copy, permission
 justifications, Chrome privacy-practice answers, Firefox AMO declaration, screenshot
 checklist, and release checklist.
