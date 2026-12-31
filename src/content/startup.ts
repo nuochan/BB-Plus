@@ -12,12 +12,26 @@ let interception: HTMLScriptElement | undefined;
 let startupAllowed = false;
 let waitingForRoot = false;
 let consentRevision = 0;
+
+// A per-document namespace avoids collisions between installed extensions. This
+// is an accidental-collision guard, not a security boundary against page code.
+// Only content/index.ts selects the Firefox callback after exporting it.
+const nonce = crypto.getRandomValues(new Uint8Array(16));
+export const responseBridge = {
+	event: 'bbPlusResponse' + Array.from(nonce, byte => byte.toString(16).padStart(2, '0')).join(''),
+	transport: 'dom' as 'dom' | 'firefox',
+	script: undefined as HTMLScriptElement | undefined,
+};
+
 function applyStartupConsent(allowed: boolean) {
 	startupAllowed = allowed;
 	if (interception) {
 		interception.dataset.allowed = String(allowed);
 		interception.dataset.active = String(allowed && interception.dataset.hooks !== 'failed');
-		if (!allowed) interception.dataset.observing = 'false';
+		if (!allowed) {
+			interception.dataset.forwarded = 'false';
+			interception.dataset.received = 'false';
+		}
 		return;
 	}
 	if (!allowed) return;
@@ -42,15 +56,19 @@ function applyStartupConsent(allowed: boolean) {
 	script.id = `bb-plus-injected-${api.runtime.id}`;
 	script.type = 'module';
 	script.dataset.bbPlusInjection = api.runtime.id;
+	script.dataset.responseEvent = responseBridge.event;
+	script.dataset.transport = responseBridge.transport;
 	script.dataset.allowed = 'true';
 	script.dataset.active = 'true';
 	script.dataset.load = 'pending';
 	script.dataset.hooks = 'pending';
-	script.dataset.observing = 'false';
+	script.dataset.forwarded = 'false';
+	script.dataset.received = 'false';
 	const fail = (message: string) => {
 		script.dataset.active = 'false';
 		script.dataset.hooks = 'failed';
-		script.dataset.observing = 'false';
+		script.dataset.forwarded = 'false';
+		script.dataset.received = 'false';
 		console.error('[BB-Plus]', message);
 	};
 	// Plain DOM events also cross Firefox's page/content boundary without payloads.
@@ -70,6 +88,7 @@ function applyStartupConsent(allowed: boolean) {
 	documentRoot.prepend(script);
 	// An insertion exception must not leave a reference to an unattached script.
 	interception = script;
+	responseBridge.script = script;
 
 	const link = document.createElement('link');
 	link.href = api.runtime.getURL('src/injected/style.css');

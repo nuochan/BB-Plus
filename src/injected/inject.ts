@@ -11,6 +11,13 @@ import { collectHeaders, matchEndpoint } from './match';
 		.find(candidate => candidate.src === import.meta.url);
 	if (!injection) return;
 	const script = injection;
+	const eventName = script.dataset.responseEvent;
+	const transport = script.dataset.transport;
+	// Never use an arbitrary page-provided property name or implicitly choose a
+	// callback just because another extension exposed one.
+	if (!/^bbPlusResponse[0-9a-f]{32}$/.test(eventName ?? '') ||
+		(transport !== 'dom' && transport !== 'firefox')) return;
+	const responseEvent = eventName!;
 	const isActive = () => script.dataset.active === 'true';
 
 	function dispatch(
@@ -22,7 +29,7 @@ import { collectHeaders, matchEndpoint } from './match';
 	) {
 		if (!isActive()) return;
 		try {
-			const event = new CustomEvent('blue-blocker-event', {
+			const event = new CustomEvent(responseEvent, {
 				detail: {
 					parsedUrl,
 					url,
@@ -31,12 +38,16 @@ import { collectHeaders, matchEndpoint } from './match';
 					status,
 				},
 			});
-			if ((window as any).blueBlockerRequest) {
-				(window as any).blueBlockerRequest(event);
+			if (transport === 'firefox') {
+				const receiver = (window as any)[responseEvent];
+				if (typeof receiver !== 'function') return;
+				receiver(event);
 			} else {
+				// Chromium/Safari never consult page callbacks, even if a foreign
+				// extension has installed a truthy blueBlockerRequest value.
 				document.dispatchEvent(event);
 			}
-			if (isActive()) script.dataset.observing = 'true';
+			if (isActive()) script.dataset.forwarded = 'true';
 		} catch (e) {
 			console.debug('[BB-Plus] could not dispatch an intercepted response', e);
 		}

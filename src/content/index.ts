@@ -6,7 +6,7 @@ import { HandleGenericResponse } from '../parsers/generic';
 import { HandleForYou } from '../parsers/timeline';
 import { HandleTypeahead } from '../parsers/search';
 import { HandleUnblock } from '../parsers/unblock';
-import './startup.ts';
+import { responseBridge } from './startup';
 import { HandleRecommendations, HandleUserByScreenName } from '../parsers/user';
 import { hasStartupConsent, StartupConsentDefaults } from '../models/startup_consent';
 import { matchEndpoint } from '../injected/match';
@@ -78,6 +78,13 @@ async function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 	// or acted upon until the consent flag is set.
 	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) {
 		return;
+	}
+
+	// Receipt is consent-gated and does not imply successful parsing or a usable
+	// session. OldTwitter's independent message path must not mark hook receipt.
+	const script = responseBridge.script;
+	if (e.type === responseBridge.event && script?.dataset.active === 'true') {
+		script.dataset.received = 'true';
 	}
 
 	if (e.detail.status < 300) {
@@ -161,17 +168,17 @@ async function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 	});
 }
 
-// If we are running in Firefox, expose a function to page scripts
-// This is a good test for Firefox since it's non-standard :)
-/** @ts-ignore */
-if(api?.runtime?.getBrowserInfo) {
-	/** @ts-ignore Again, literally only FF */
+// Export only on Firefox; the explicit marker tells the page hook which
+// transport to use. The nonce-based identifier contains no raw extension ID.
+/** @ts-ignore Firefox-only runtime API */
+if (typeof api?.runtime?.getBrowserInfo === 'function') {
+	/** @ts-ignore Firefox-only exportFunction */
 	exportFunction(event => {
 		eventHandler(event).catch(() => console.error(logstr, 'response processing failed'));
-	}, window, {defineAs: 'blueBlockerRequest'});
-}
-else {
-	document.addEventListener('blue-blocker-event', event => {
+	}, window, { defineAs: responseBridge.event });
+	responseBridge.transport = 'firefox';
+} else {
+	document.addEventListener(responseBridge.event, event => {
 		eventHandler(event as CustomEvent<BlueBlockerEvent>).catch(() => console.error(logstr, 'response processing failed'));
 	});
 }

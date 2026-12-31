@@ -8,7 +8,7 @@ import { createContext, runInContext } from 'node:vm';
 // Execute the real startup entry with only browser/DOM dependencies replaced.
 const source = stripTypeScriptTypes(
 	readFileSync(new URL('../src/content/startup.ts', import.meta.url), 'utf8')
-		.replace(/^import .*;$/gm, ''),
+		.replace(/^import .*;$/gm, '').replace(/^export /gm, ''),
 );
 
 function fixture({ allowed = true, root = true, deferred = false, insertionFails = false } = {}) {
@@ -43,6 +43,10 @@ function fixture({ allowed = true, root = true, deferred = false, insertionFails
 	};
 	const context = createContext({
 		document,
+		crypto: { getRandomValues: (bytes: Uint8Array) => {
+			bytes.set([0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255]);
+			return bytes;
+		} },
 		api: {
 			runtime: { id: 'bb-plus@example', getURL: (path: string) => 'chrome-extension://fixture/' + path },
 			storage: {
@@ -64,6 +68,7 @@ function fixture({ allowed = true, root = true, deferred = false, insertionFails
 	runInContext(source, context);
 	return {
 		nodes, document, host, errors,
+		bridge: runInContext('responseBridge', context),
 		get script() { return nodes.find(node => node.dataset.bbPlusInjection); },
 		get domReadyListeners() { return domReadyListeners; },
 		consent: (value: boolean) => changed({ startupConsentVersion: { newValue: value ? 1 : 0 } }),
@@ -81,20 +86,36 @@ test('startup distinguishes permission, module load, installation and observatio
 	assert.equal(script.dataset.active, 'true');
 	assert.equal(script.dataset.load, 'pending');
 	assert.equal(script.dataset.hooks, 'pending');
-	assert.equal(script.dataset.observing, 'false');
+	assert.equal(script.dataset.forwarded, 'false');
+	assert.equal(script.dataset.received, 'false');
+	assert.equal(script.dataset.transport, 'dom');
+	assert.match(script.dataset.responseEvent, /^bbPlusResponse[0-9a-f]{32}$/);
+	assert.ok(!script.dataset.responseEvent.includes('@'));
+	assert.equal(f.bridge.script, script);
 	script.dispatchEvent(new Event('bb-plus-hook-installed'));
 	script.dispatchEvent(new Event('load'));
 	assert.equal(script.dataset.load, 'loaded');
 	assert.equal(script.dataset.hooks, 'installed');
-	assert.equal(script.dataset.observing, 'false');
+	assert.equal(script.dataset.forwarded, 'false');
 	assert.equal(f.errors.length, 0);
-	script.dataset.observing = 'true';
+	script.dataset.forwarded = 'true';
+	script.dataset.received = 'true';
 	f.consent(false);
 	assert.equal(script.dataset.active, 'false');
-	assert.equal(script.dataset.observing, 'false');
+	assert.equal(script.dataset.forwarded, 'false');
+	assert.equal(script.dataset.received, 'false');
 	f.consent(true);
 	assert.equal(script.dataset.active, 'true');
 	assert.equal(f.nodes.filter(node => node.dataset.bbPlusInjection).length, 1);
+});
+
+test('startup selects callback transport only when the content entry explicitly enables Firefox', async () => {
+	const f = fixture();
+	f.bridge.transport = 'firefox';
+	await setImmediate();
+	assert.equal(f.script.dataset.transport, 'firefox');
+	assert.equal(f.script.dataset.responseEvent, f.bridge.event);
+	assert.match(f.bridge.event, /^bbPlusResponse[0-9a-f]{32}$/);
 });
 
 test('a module load error disables interception and does not retry on consent toggles', async () => {
