@@ -118,16 +118,30 @@ def reset_cooldown(driver):
 
 def db_counts(driver):
     return async_call(driver, """
+        if (typeof indexedDB.databases === 'function') {
+            const databases = await indexedDB.databases();
+            if (!databases.some(entry => entry.name === 'blue-blocker-db:fixture')) return [0, 0];
+        }
         return await new Promise((resolve, reject) => {
             const open = indexedDB.open('blue-blocker-db:fixture');
             open.onerror = () => reject(open.error);
             open.onsuccess = () => {
                 const db = open.result;
-                const tx = db.transaction(['block_queue', 'blocked_users'], 'readonly');
-                const queue = tx.objectStore('block_queue').index('queue').count();
-                const history = tx.objectStore('blocked_users').count();
-                tx.oncomplete = () => { db.close(); resolve([queue.result, history.result]); };
-                tx.onabort = () => { db.close(); reject(tx.error); };
+                try {
+                    if (!db.objectStoreNames.contains('block_queue') || !db.objectStoreNames.contains('blocked_users')) {
+                        db.close();
+                        resolve([0, 0]);
+                        return;
+                    }
+                    const tx = db.transaction(['block_queue', 'blocked_users'], 'readonly');
+                    const queue = tx.objectStore('block_queue').index('queue').count();
+                    const history = tx.objectStore('blocked_users').count();
+                    tx.oncomplete = () => { db.close(); resolve([queue.result, history.result]); };
+                    tx.onabort = () => { db.close(); reject(tx.error); };
+                } catch (error) {
+                    db.close();
+                    reject(error);
+                }
             };
         });
     """)
