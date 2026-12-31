@@ -1,3 +1,4 @@
+import { activePageKey, pageKey, showAccount } from '../../account_page';
 import { showQueueStatus } from '../../queue_status';
 import { commafy, importQueueAccounts, notifyQueueReady, updateSafelist, UsernameElement } from '../../utilities';
 import { parseQueueImport } from '../../models/import_lists';
@@ -24,13 +25,16 @@ const dbLimitReached = document.getElementById('db-limit-reached') as HTMLElemen
 let clearingQueue = false;
 let currentLocale: SupportedLocale = resolveActiveLocale(DefaultLanguage);
 let loadedItems: QueuedAccount[] | null = null;
+let accountRequired = false;
 let inputStatusHasCustomMessage = false;
 
 function applyQueueLocale(locale: SupportedLocale) {
 	currentLocale = locale;
 	applyDocumentI18n(document, locale);
 	document.title = t(locale, 'pageTitle.queue');
-	if (loadedItems !== null) {
+	if (accountRequired) {
+		queueDiv.textContent = t(locale, 'account.wait');
+	} else if (loadedItems !== null) {
 		renderQueue(loadedItems);
 	}
 	if (!inputStatusHasCustomMessage) {
@@ -47,7 +51,7 @@ async function unqueueUser(userId: string, screenName: string, safelist: boolean
 		await updateSafelist({ kind: 'manual-add', entries: [[String(userId), screenName]] });
 	}
 
-	if (!await RemoveUsersFromQueue([userId])) {
+	if (!await RemoveUsersFromQueue([userId], await pageKey())) {
 		throw new Error(t(currentLocale, 'queue.error.inProgress'));
 	}
 }
@@ -117,7 +121,7 @@ function renderQueue(items: QueuedAccount[]) {
 		if (delivery === 'needs-review') {
 			const retry = addButton(t(currentLocale, 'queue.action.retry'), async () => {
 				if (!confirm(t(currentLocale, 'queue.retryConfirm'))) return;
-				if (!await RetryHeldQueueUser(user_id)) {
+				if (!await RetryHeldQueueUser(user_id, await pageKey())) {
 					throw new Error(t(currentLocale, 'queue.error.changed'));
 				}
 				await notifyQueueReady();
@@ -132,7 +136,18 @@ let refreshing = false;
 
 async function loadQueue(automatic = false) {
 	const read = ++queueRead;
-	const items = await WholeQueue();
+	const key = await activePageKey();
+	if (read !== queueRead) return;
+	if (!key) {
+		accountRequired = true;
+		loadedItems = null;
+		clearQueueButton.disabled = true;
+		dbLimitReached.hidden = true;
+		queueDiv.textContent = t(currentLocale, 'account.wait');
+		return;
+	}
+	accountRequired = false;
+	const items = await WholeQueue(key);
 	if (read !== queueRead) return;
 	if (automatic && (queueBusy() || JSON.stringify(items) === JSON.stringify(loadedItems))) return;
 	renderQueue(items);
@@ -161,7 +176,7 @@ clearQueueButton.addEventListener('click', async () => {
 	clearQueueButton.disabled = true;
 	clearStatus.textContent = '';
 	try {
-		const { inProgress } = await ClearQueue();
+		const { inProgress } = await ClearQueue(await pageKey());
 		clearStatus.textContent = t(
 			currentLocale,
 			inProgress ? 'queue.clearDoneInProgress' : 'queue.clearDone',
@@ -282,3 +297,5 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 showQueueStatus(() => currentLocale);
+
+void showAccount('queue');

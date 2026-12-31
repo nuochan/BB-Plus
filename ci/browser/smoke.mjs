@@ -153,59 +153,32 @@ try {
   assert.equal(await historyPill.locator('#blocked-users-count').count(), 1);
   assert.match((await queuePill.innerText()).trim(), /Queue/);
   assert.equal(await queuePill.locator('#blocked-user-queue-length').count(), 1);
-  await page.waitForFunction(() => document.querySelector('#blocked-user-queue-length').textContent === '1');
+  assert.equal(await queuePill.locator('#blocked-user-queue-length').innerText(), '0');
+  await page.locator('#queue-status[data-state="account"]').waitFor({ state: 'visible' });
+  assert.equal((await page.locator('#queue-status').innerText()).trim(), 'Account approval required');
 
-  const migrated = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
-  assert.equal(migrated.status, 'SUCCESS');
-  if (migrated.result?.status !== 'claimed') {
-    // A run that fails here must explain itself: dump the queue store, the
-    // control record and the storage the counter reads.
-    const diagnostics = await page.evaluate(async () => {
-      const storage = await chrome.storage.local.get(null);
-      return await new Promise(resolve => {
-        const request = indexedDB.open('blue-blocker-db');
-        request.onerror = () => resolve({ storage, db: 'open failed' });
-        request.onsuccess = () => {
-          const database = request.result;
-          const out = { version: database.version };
-          try {
-            const transaction = database.transaction('block_queue', 'readonly');
-            const store = transaction.objectStore('block_queue');
-            const rows = store.getAll();
-            rows.onsuccess = () => { out.rows = rows.result; };
-            const control = store.get(['bb-plus', 'delivery']);
-            control.onsuccess = () => { out.control = control.result ?? null; };
-            // The claim limits its cursor to ReadyQueueRange (MIN_VALUE..MAX_VALUE);
-            // run the same range from a page to tell a range problem from a worker problem.
-            const ranged = store.index('queue').getAllKeys(IDBKeyRange.bound(Number.MIN_VALUE, Number.MAX_VALUE));
-            ranged.onsuccess = () => { out.rangeKeys = ranged.result.map(String); };
-            const allKeys = store.index('queue').getAllKeys();
-            allKeys.onsuccess = () => { out.allKeys = allKeys.result.map(String); };
-            transaction.oncomplete = () => { database.close(); resolve({ storage, db: out }); };
-          } catch (error) {
-            database.close();
-            resolve({ storage, db: String(error) });
-          }
-        };
-      });
-    });
-    console.log('claim diagnostics:', JSON.stringify({ migrated, diagnostics }));
-    // Does the worker see the row on a second attempt? A claim that succeeds after a
-    // delay points at the worker's database connection rather than at the data.
-    const retried = await page.evaluate(async () => {
-      await new Promise(resolve => setTimeout(resolve, 400));
-      return chrome.runtime.sendMessage({ action: 'claim_user_from_queue' });
-    });
-    console.log('claim retry:', JSON.stringify(retried));
-  }
-  assert.equal(migrated.result.status, 'claimed', 'the worker can claim a migrated row after startup consent');
-  assert.equal(migrated.result.user.user_id, '1003', 'the worker must see the row migrated by the queue page');
-  const removed = await page.evaluate(token => chrome.runtime.sendMessage({
-    action: 'finish_queued_action', data: { token, outcome: { kind: 'discard' } },
-  }), migrated.result.token);
-  assert.deepEqual(removed, { status: 'SUCCESS', result: true });
+  const approveFixture = async () => {
+    await page.evaluate(() => chrome.storage.local.set({
+      accountStores: { '11': 'fixture' },
+      activeAccount: { actor: '11', key: 'fixture', session: 'accepted' },
+    }));
+    await page.locator('.account-panel').filter({ hasText: '11' }).waitFor();
+  };
+  const unbound = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
+  assert.equal(unbound.status, 'ERROR', 'startup consent cannot claim ownerless work');
+  await approveFixture();
+  await queuePage.reload();
+  await queuePage.getByText('Held for review', { exact: false }).waitFor();
+  const migrated = await page.evaluate(() => chrome.runtime.sendMessage({
+    binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'claim_user_from_queue',
+  }));
+  assert.deepEqual(migrated.result, { status: 'empty' }, 'first approved account cannot claim legacy work');
   await queuePage.close();
 
+  await context.addCookies(['twid=u%3D11', 'ct0=fixture_csrf'].map(pair => {
+    const [name, value] = pair.split('=');
+    return { name, value, url: 'https://x.com/' };
+  }));
   const xPage = await context.newPage();
   await xPage.goto('https://x.com/');
   await xPage.locator('#injected-blue-block-xhr[data-active="true"]').waitFor({ state: 'attached' });
@@ -219,8 +192,8 @@ try {
     await chrome.storage.sync.set({ unblocked: { 1009: 'synced_fixture' } });
     await chrome.storage.local.set({ mxgaWhitelist: ['1010'], BlockCounter: 3, resetFixture: true });
     return Promise.all([
-      chrome.runtime.sendMessage({ action: 'add_user_to_queue', data: user }),
-      chrome.runtime.sendMessage({ action: 'add_user_to_history', data: { ...user, state: 0, time: Date.now() } }),
+      chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'add_user_to_queue', data: user }),
+      chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'add_user_to_history', data: { ...user, state: 0, time: Date.now() } }),
     ]);
   }, resetFixture);
   assert.ok(seeded.every(result => result.status === 'SUCCESS'));
@@ -230,7 +203,7 @@ try {
   await historyPage.getByRole('link', { name: 'Diagnostic report' }).waitFor({ state: 'visible' });
   await historyPage.getByRole('button', { name: 'Match History count' }).click();
   await page.waitForFunction(async () => (await chrome.storage.local.get('BlockCounter')).BlockCounter === 1);
-  const wrongSenderMatch = await page.evaluate(() => chrome.runtime.sendMessage({
+  const wrongSenderMatch = await page.evaluate(() => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' },
     action: 'match_history_count', data: { toolbar: 1, history: 1 },
   }));
   assert.equal(wrongSenderMatch.status, 'ERROR', 'only the History page may match the toolbar count');
@@ -310,27 +283,38 @@ try {
   await page.getByRole('heading', { name: 'Consent required' }).waitFor();
   await page.locator('#advanced').waitFor({ state: 'hidden' });
   await page.locator('.blocked-users-count').waitFor({ state: 'hidden' });
-  await lateImport.evaluate(() => window.finishFixtureImport());
-  await lateImport.getByText('Import interrupted by the local data reset.').waitFor();
+  // Reset discards the entire account-bound document, including its pending file read.
+  await lateImport.waitForFunction(() => typeof window.finishFixtureImport === 'undefined');
   await lateImport.close();
   assert.deepEqual(await page.evaluate(() => chrome.storage.local.get(['resetFixture', 'mxgaWhitelist', 'BlockCounter'])), {});
   assert.deepEqual(await page.evaluate(async () => (await chrome.storage.sync.get('unblocked')).unblocked), { 1009: 'synced_fixture' });
-  const cleared = await page.evaluate(() => new Promise((resolve, reject) => {
-    const request = indexedDB.open('blue-blocker-db');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction(['block_queue', 'blocked_users']);
-      const queue = tx.objectStore('block_queue').index('queue').count();
-      const history = tx.objectStore('blocked_users').count();
-      tx.onabort = () => { db.close(); reject(tx.error); };
-      tx.oncomplete = () => { db.close(); resolve([queue.result, history.result]); };
-    };
-  }));
+  const cleared = await page.evaluate(async () => {
+    if (typeof indexedDB.databases === 'function') {
+      const databases = await indexedDB.databases();
+      if (!databases.some(entry => entry.name === 'blue-blocker-db:fixture')) return [0, 0];
+    }
+    return await new Promise((resolve, reject) => {
+      const request = indexedDB.open('blue-blocker-db:fixture');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains('block_queue') || !db.objectStoreNames.contains('blocked_users')) {
+          db.close();
+          resolve([0, 0]);
+          return;
+        }
+        const tx = db.transaction(['block_queue', 'blocked_users']);
+        const queue = tx.objectStore('block_queue').index('queue').count();
+        const history = tx.objectStore('blocked_users').count();
+        tx.onabort = () => { db.close(); reject(tx.error); };
+        tx.oncomplete = () => { db.close(); resolve([queue.result, history.result]); };
+      };
+    });
+  });
   assert.deepEqual(cleared, [0, 0], 'withdrawal must erase queued accounts and History in IndexedDB');
   await xPage.locator('#injected-blue-block-xhr[data-active="false"]').waitFor({ state: 'attached' });
   assert.equal(await probeInterception(xPage), 0, 'the hook stops cloning traffic after withdrawal');
-  const withdrawn = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
+  const withdrawn = await page.evaluate(() => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'claim_user_from_queue' }));
   assert.equal(withdrawn.status, 'ERROR', 'withdrawal pauses the queue');
   await privacyPage.close();
   const reopenedPopup = await context.newPage();
@@ -369,6 +353,8 @@ try {
   const reopenedConsent = await reviewDisclosure();
   await reopenedConsent.locator('#accept').click();
   await reopenedPopup.close();
+  await page.locator('#button-general').waitFor({ state: 'visible' });
+  await approveFixture();
   await xPage.locator('#injected-blue-block-xhr[data-active="true"]').waitFor({ state: 'attached' });
   assert.equal(await probeInterception(xPage), 1, 'the existing hook resumes after renewed acceptance');
   await page.locator('#button-general').waitFor({ state: 'visible' });
@@ -382,7 +368,7 @@ try {
   // delivery pending while checking contention, then simulate a logout.
   await page.evaluate(async () => {
     await chrome.storage.sync.set({ actionPacing: { mode: 'fixed', intervalSeconds: 45 } });
-    await chrome.runtime.sendMessage({ action: 'add_user_to_queue', data: {
+    await chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'add_user_to_queue', data: {
       user_id: '1098', user: { name: 'Lease fixture', screen_name: 'lease_fixture' }, reason: 1,
     } });
   });
@@ -442,7 +428,7 @@ try {
   // Wait for the failed request to return its row before advancing time.
   await page.waitForFunction(async () => {
     const db = await new Promise(resolve => {
-      const open = indexedDB.open('blue-blocker-db');
+      const open = indexedDB.open('blue-blocker-db:fixture');
       open.onsuccess = () => resolve(open.result);
     });
     const req = db.transaction('block_queue').objectStore('block_queue').get(['bb-plus', 'delivery']);
@@ -454,9 +440,9 @@ try {
     Date.now = () => now() + 60_000;
   });
   await page.evaluate(async () => {
-    const claim = await chrome.runtime.sendMessage({ action: 'claim_user_from_queue' });
+    const claim = await chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'claim_user_from_queue' });
     if (claim.result?.user?.user_id !== '1098') throw new Error('401 must return the pending row');
-    await chrome.runtime.sendMessage({
+    await chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' },
       action: 'finish_queued_action', data: { token: claim.result.token, outcome: { kind: 'discard' } },
     });
   });
@@ -468,13 +454,13 @@ try {
   const protectedManual = { user_id: '1015', user: { name: 'Protected manual', screen_name: 'protected_manual' }, reason: 1 };
   const protectedMxga = { user_id: '1016', user: { name: 'Protected mxga', screen_name: 'protected_mxga' }, reason: 1 };
   const safelistResult = await page.evaluate(async mxgaUser => {
-    const added = await chrome.runtime.sendMessage({ action: 'add_user_to_queue', data: mxgaUser });
+    const added = await chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'add_user_to_queue', data: mxgaUser });
     if (added.status !== 'SUCCESS') throw new Error('Could not enqueue safelist fixture');
-    const manual = await chrome.runtime.sendMessage({
+    const manual = await chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' },
       action: 'change_safelist',
       data: { kind: 'manual-add', entries: [['1015', 'protected_manual']] },
     });
-    const mxga = await chrome.runtime.sendMessage({
+    const mxga = await chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' },
       action: 'change_safelist',
       data: { kind: 'mxga-add', ids: ['1016'] },
     });
@@ -485,12 +471,12 @@ try {
   assert.equal(safelistResult.unblocked?.['1015'], 'protected_manual');
   assert.equal(safelistResult.mxga.status, 'SUCCESS');
   assert.equal(safelistResult.mxga.result.queueUpdate, 'complete');
-  const afterSafelist = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
+  const afterSafelist = await page.evaluate(() => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'claim_user_from_queue' }));
   assert.deepEqual(afterSafelist, { status: 'SUCCESS', result: { status: 'empty' } },
     'MXGA safelisted account must be removed from the queue');
   const safelistImportPage = await context.newPage();
   await safelistImportPage.goto(origin + '/src/pages/queue/index.html');
-  const safelistImport = await safelistImportPage.evaluate(users => chrome.runtime.sendMessage({
+  const safelistImport = await safelistImportPage.evaluate(users => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' },
     action: 'import_queue',
     data: { users },
   }), [protectedManual, protectedMxga]);
@@ -502,13 +488,13 @@ try {
   const uncertain = {
     user_id: '1004', user: { name: 'Unconfirmed account', screen_name: 'unconfirmed' }, reason: 1,
   };
-  await page.evaluate(user => chrome.runtime.sendMessage({ action: 'add_user_to_queue', data: user }), uncertain);
-  const pending = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
+  await page.evaluate(user => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'add_user_to_queue', data: user }), uncertain);
+  const pending = await page.evaluate(() => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'claim_user_from_queue' }));
   assert.equal(pending.result.user.user_id, uncertain.user_id);
   const finishHold = await page.evaluate(async token => {
-    const begin = await chrome.runtime.sendMessage({ action: 'begin_queued_action', data: { token } });
+    const begin = await chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'begin_queued_action', data: { token } });
     if (!Number.isFinite(begin.result)) throw new Error('Dispatch could not start with consent');
-    return chrome.runtime.sendMessage({
+    return chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' },
       action: 'finish_queued_action', data: { token, outcome: { kind: 'hold' } },
     });
   }, pending.result.token);
@@ -541,7 +527,7 @@ try {
     });
     const confirmedDelivery = await page.evaluate(async ({ userId, action }) => {
       const user = { user_id: userId, user: { name: action + ' fixture', screen_name: action + '_fixture' }, reason: 1 };
-      const send = (action, data) => chrome.runtime.sendMessage({ action, data });
+      const send = (action, data) => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action, data });
       await send('add_user_to_queue', user);
       const claim = await send('claim_user_from_queue');
       if (claim.result?.user?.user_id !== userId) throw new Error('Confirmed fixture could not reserve its account');
@@ -558,12 +544,12 @@ try {
     return BlockCounter === 2 && BlockCounterApplied === 2;
   });
 
-  const legacyHistory = await page.evaluate(() => chrome.runtime.sendMessage({
+  const legacyHistory = await page.evaluate(() => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' },
     action: 'add_user_to_history',
     data: { user_id: '1013', user: { name: 'Legacy fixture', screen_name: 'legacy_fixture' }, reason: 1, state: 0, time: Date.now() },
   }));
   assert.equal(legacyHistory.status, 'SUCCESS');
-  const unavailableHistory = await page.evaluate(() => chrome.runtime.sendMessage({
+  const unavailableHistory = await page.evaluate(() => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' },
     action: 'add_user_to_history',
     data: { user_id: '1014', user: { name: 'Unavailable fixture', screen_name: 'unavailable_fixture' }, reason: 1, state: 2, time: Date.now() },
   }));
@@ -575,14 +561,14 @@ try {
   for (const [handle, description] of [['mute_fixture', 'muted'], ['block_fixture', 'blocked'], ['legacy_fixture', 'handled']]) {
     await historyState(handle, description).waitFor();
   }
-  const wrongReversal = await page.evaluate(() => chrome.runtime.sendMessage({
+  const wrongReversal = await page.evaluate(() => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' },
     action: 'remove_user_from_history', data: { user_id: '1011', action: 'block' },
   }));
   assert.equal(wrongReversal.status, 'SUCCESS');
   await actionHistoryPage.reload();
   await historyState('mute_fixture', 'muted').waitFor();
   const reversals = await page.evaluate(async () => {
-    const send = (action, data) => chrome.runtime.sendMessage({ action, data });
+    const send = (action, data) => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action, data });
     return Promise.all([
       send('remove_user_from_history', { user_id: '1011', action: 'mute' }),
       send('remove_user_from_history', { user_id: '1012', action: 'block' }),
@@ -596,7 +582,7 @@ try {
     await historyState(handle, description).waitFor();
   }
   await historyState('unavailable_fixture', 'request failed (HTTP 404)').waitFor();
-  const duplicate = await page.evaluate(() => chrome.runtime.sendMessage({
+  const duplicate = await page.evaluate(() => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' },
     action: 'add_user_to_history',
     data: { user_id: '1018', user: { name: 'Reused handle', screen_name: 'UNAVAILABLE_FIXTURE' }, reason: 1, state: 2, time: Date.now() },
   }));
@@ -631,7 +617,7 @@ try {
     Date.now = () => now() + 120_000;
   });
   await page.evaluate(async ({ retryAt }) => {
-    const send = (action, data) => chrome.runtime.sendMessage({ action, data });
+    const send = (action, data) => chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action, data });
     const heldUser = { user_id: '2001', user: { name: 'Restart held', screen_name: 'restart_held' }, reason: 1 };
     const queuedUser = { user_id: '2002', user: { name: 'Restart queued', screen_name: 'restart_queued' }, reason: 1 };
     await send('add_user_to_queue', heldUser);
@@ -645,7 +631,7 @@ try {
     // writing a shared 429 cooldown via a second reservation.
     await send('add_user_to_queue', queuedUser);
     await new Promise((resolve, reject) => {
-      const open = indexedDB.open('blue-blocker-db');
+      const open = indexedDB.open('blue-blocker-db:fixture');
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;
@@ -708,7 +694,7 @@ try {
   await restartedPage.locator('#button-general').waitFor({ state: 'visible' });
   const restartedState = await restartedPage.evaluate(async () => {
     const unblocked = (await chrome.storage.sync.get('unblocked')).unblocked;
-    const waiting = await chrome.runtime.sendMessage({ action: 'claim_user_from_queue' });
+    const waiting = await chrome.runtime.sendMessage({ binding: { actor: '11', key: 'fixture', session: 'accepted' }, action: 'claim_user_from_queue' });
     return { unblocked, waiting };
   });
   assert.equal(restartedState.unblocked?.['1015'], 'protected_manual', 'synced safelist must survive browser restart');

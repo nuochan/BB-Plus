@@ -1,3 +1,4 @@
+import { pageKey, showAccount } from '../../account_page';
 import { api, HistoryStateBlocked, HistoryStateGone, ReasonExternal, ReasonMap, logstr } from '../../constants';
 import { QueuedAccountIds, WholeHistory, WholeQueue } from '../../background/db';
 import {
@@ -82,8 +83,8 @@ async function loadLocalExclusions() {
 	const [{ unblocked }, { mxgaWhitelist }, history, queued] = await Promise.all([
 		api.storage.sync.get({ unblocked: {} }),
 		api.storage.local.get({ mxgaWhitelist: [] as string[] }),
-		WholeHistory(),
-		QueuedAccountIds(),
+		WholeHistory(await pageKey()),
+		QueuedAccountIds(await pageKey()),
 	]);
 	return {
 		safelisted: new Set([...Object.keys(unblocked), ...mxgaWhitelist]),
@@ -413,7 +414,7 @@ whitelistClear.addEventListener('click', async () => {
 exportButton.addEventListener('click', async () => {
 	exportButton.classList.add('disabled');
 	try {
-		const history = await WholeHistory();
+		const history = await WholeHistory(await pageKey());
 		const records: BlockRecordLike[] = history
 			.filter(item => item.state === HistoryStateBlocked)
 			.map(item => ({
@@ -425,7 +426,7 @@ exportButton.addEventListener('click', async () => {
 			}));
 
 		if (exportQueue.checked) {
-			const queued = await WholeQueue();
+			const queued = await WholeQueue(await pageKey());
 			for (const item of queued) {
 				if (item.delivery) continue;
 				records.push({
@@ -462,3 +463,5 @@ exportButton.addEventListener('click', async () => {
 		exportButton.classList.remove('disabled');
 	}
 });
+
+void showAccount('import');

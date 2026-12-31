@@ -1,4 +1,4 @@
-import { clearActionHeaders, hasCurrentSession, SetHeaders } from '../shared';
+import { checkActor, clearActionHeaders, hasCurrentSession, SetHeaders } from '../shared';
 import { api, logstr, DefaultOptions, emojiRegExp, ErrorEvent, EventKey } from '../constants';
 import { escapeRegExp } from '../utilities';
 import { HandleInstructionsResponse } from '../parsers/instructions';
@@ -81,7 +81,7 @@ async function eventHandler(e: CustomEvent<BlueBlockerEvent>) {
 	}
 
 	if (e.detail.status < 300) {
-		await SetHeaders(e.detail.request.headers);
+		if (!await SetHeaders(e.detail.request.headers)) return;
 	} else {
 		if (e.detail.status === 401 || e.detail.status === 403) clearActionHeaders();
 		return;
@@ -205,8 +205,15 @@ window.addEventListener('message', async function (ev) {
 	);
 });
 
-// Only extension pages can ask. Never send credentials or account information.
+// Only the approval flow may request the local actor. Never expose credentials.
+window.addEventListener('focus', async () => {
+	if (hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) checkActor();
+});
 api.runtime.onMessage.addListener((message, sender, respond) => {
+	if (message?.action === 'bb-plus-actor' && sender.id === api.runtime.id) {
+		void api.storage.local.get(StartupConsentDefaults).then(items => respond(hasStartupConsent(items) ? checkActor() : null));
+		return true;
+	}
 	if (message?.action !== 'bb-plus-session-ready' || sender.id !== api.runtime.id) return;
 	respond(hasCurrentSession());
 });

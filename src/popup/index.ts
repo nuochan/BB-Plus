@@ -1,3 +1,4 @@
+import { accountPrompt } from '../account_page';
 import { api, DefaultOptions, logstr } from '../constants.js';
 import { abbreviate, clearSafelist, commafy, exportSafelist } from '../utilities.js';
 import { showQueueStatus } from '../queue_status';
@@ -348,6 +349,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 		return;
 	}
 
+	void accountPrompt(currentLocale);
 	const version = document.getElementById('version') as HTMLElement;
 	version.textContent = `v${api.runtime.getManifest().version}`;
 

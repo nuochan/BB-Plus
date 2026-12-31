@@ -1,3 +1,4 @@
+import { accountState, accountKeys, authorized } from '../models/account';
 import { isCurrentIntegrationConsent } from '../models/integration_consent';
 import { hasStartupConsent, LocalResetPendingKey, StartupConsentDefaults, StartupConsentVersion } from '../models/startup_consent';
 import {
@@ -43,6 +44,7 @@ import {
 	PopulateVerifiedDb,
 	PruneHistory,
 	ReadConfirmedQueueCount,
+	retainCooldown,
 	RemoveUserFromHistory,
 	RemoveUsersFromQueue,
 	WholeHistory,
@@ -96,7 +98,7 @@ api.storage.sync.onChanged.addListener(items => {
 
 const historyCleanupAlarm = 'history-cleanup';
 function expireHistory() {
-	void PruneHistory().catch(() => console.error(logstr, 'unable to remove expired History records'));
+	void accountKeys().then(keys => Promise.all([PruneHistory(), ...keys.map(key => PruneHistory(Date.now(), key))])).catch(() => console.error(logstr, 'unable to remove expired History records'));
 }
 
 api.alarms?.onAlarm.addListener(alarm => {
@@ -150,7 +152,7 @@ async function changeImportLists(change: SafelistChange | {
 	kind: 'queue-import';
 	users: unknown;
 	fromMxga: boolean;
-}) {
+}, scope: string) {
 	switch (change.kind) {
 		case 'queue-import': {
 			const users = validateQueueAccounts(change.users);
@@ -159,7 +161,7 @@ async function changeImportLists(change: SafelistChange | {
 				api.storage.local.get({ mxgaWhitelist: [] as string[] }),
 			]);
 			const safelisted = new Set([...Object.keys(unblocked), ...mxgaWhitelist]);
-			return AddImportedUsersToQueue(users, safelisted, change.fromMxga);
+			return AddImportedUsersToQueue(users, safelisted, change.fromMxga, scope);
 		}
 		case 'manual-add': {
 			if (!Array.isArray(change.entries) || !change.entries.every(entry =>
@@ -183,7 +185,7 @@ async function changeImportLists(change: SafelistChange | {
 			await api.storage.local.set({ mxgaWhitelist: merged });
 			let queueUpdate: 'complete' | 'in-progress' | 'failed';
 			try {
-				queueUpdate = await RemoveUsersFromQueue(change.ids) ? 'complete' : 'in-progress';
+				queueUpdate = await RemoveUsersFromQueue(change.ids, scope) ? 'complete' : 'in-progress';
 			} catch (error) {
 				console.error(logstr, 'could not remove safelisted MXGA accounts from the queue', error);
 				queueUpdate = 'failed';
@@ -202,7 +204,10 @@ const mxgaImportPage = api.runtime.getURL('src/pages/import/index.html');
 const queueImportPage = api.runtime.getURL('src/pages/queue/index.html');
 const historyPage = api.runtime.getURL('src/pages/history/index.html');
 const writeLocalData = serializeListChanges((operation: () => Promise<void>) => operation());
-const blockCounter = new BlockCounter(api.storage.local, ReadConfirmedQueueCount, writeLocalData);
+const blockCounter = new BlockCounter(api.storage.local, async () => {
+	const state = await accountState();
+	return authorized(state.activeAccount, state) ? ReadConfirmedQueueCount(state.activeAccount.key) : 0;
+}, writeLocalData);
 blockCounter.refresh();
 
 api.runtime.onMessage.addListener((m, s, r) => {
@@ -215,13 +220,48 @@ api.runtime.onMessage.addListener((m, s, r) => {
 		// 	2. contain a string value stored under message.action. should be one defined above
 		// other message contents change based on the defined action
 		try {
+			const state = await accountState();
+			const binding = message.binding ?? null;
+			const completing = message.action === FinishQueueAction || message.action === RemoveFromHistoryAction;
+			const shared = [ConsentGranted, ConsentWithdrawn, IsVerifiedAction, 'approve-account', 'pause-account'].includes(message.action)
+				|| (message.action === ChangeSafelistAction && message.data?.kind !== 'mxga-add');
+			if (!shared && !authorized(binding, state, completing)) throw new Error('Account approval required');
+			const scope = binding?.key ?? '';
 			switch (message?.action) {
+				case 'pause-account':
+					if (sender.id !== api.runtime.id) throw new Error('Invalid sender');
+					if (authorized(binding, state)) {
+						blockCounter.cancelRefresh();
+						await api.storage.local.set({ activeAccount: null, BlockCounter: 0, BlockCounterApplied: 0 });
+					}
+					response = { status: SuccessStatus, result: null };
+					break;
+				case 'approve-account': {
+					await requireStartupConsent();
+					if (sender.id !== api.runtime.id || sender.url !== api.runtime.getURL('src/popup/index.html')) {
+						throw new Error('Invalid approval sender');
+					}
+					const { actor, tab } = message.data;
+					if (!isValidUserId(actor) || !Number.isInteger(tab) ||
+						await api.tabs.sendMessage(tab, { action: 'bb-plus-actor' }, { frameId: 0 }) !== actor) {
+						throw new Error('Refresh X to verify the account');
+					}
+					const key = state.accountStores[actor] || crypto.randomUUID();
+					const activeAccount = { actor, key, session: crypto.randomUUID() };
+					const count = await ReadConfirmedQueueCount(key);
+					await api.storage.local.set({
+						accountStores: { ...state.accountStores, [actor]: key }, activeAccount,
+						BlockCounter: count, BlockCounterApplied: count,
+					});
+					response = { status: SuccessStatus, result: true };
+					break;
+				}
 				case ChangeSafelistAction:
 					if (sender.id !== api.runtime.id) throw new Error('Invalid safelist sender.');
 					if (!['manual-add', 'manual-clear', 'mxga-add', 'mxga-clear'].includes(message.data?.kind)) {
 						throw new Error('Invalid safelist change.');
 					}
-					response = { status: SuccessStatus, result: await changeImportLists(message.data) };
+					response = { status: SuccessStatus, result: await changeImportLists(message.data, scope) };
 					break;
 
 				case ImportQueueAction: {
@@ -235,7 +275,7 @@ api.runtime.onMessage.addListener((m, s, r) => {
 							kind: 'queue-import',
 							users: message.data.users,
 							fromMxga: page === mxgaImportPage,
-						}),
+						}, scope),
 					};
 					break;
 				}
@@ -252,39 +292,40 @@ api.runtime.onMessage.addListener((m, s, r) => {
 				case AddToHistoryAction:
 					await requireStartupConsent();
 					const historyMessage = message.data as BlockedUser;
-					await AddUserToHistory(historyMessage);
+					await AddUserToHistory(historyMessage, scope);
 					response = { status: SuccessStatus, result: null } as SuccessResponse;
 					break;
 
 				case RemoveFromHistoryAction:
 					// A successful undo can finish after the user withdraws consent.
 					const { user_id, action } = message.data as { user_id: string; action?: HistoryAction };
-					await RemoveUserFromHistory(user_id, action);
+					await RemoveUserFromHistory(user_id, action, scope);
 					response = { status: SuccessStatus, result: null } as SuccessResponse;
 					break;
 
 				case AddToQueueAction:
 					await requireStartupConsent();
 					const addToQueueMessage = message.data as BlockUser;
-					await AddUserToQueue(addToQueueMessage);
+					await AddUserToQueue(addToQueueMessage, scope);
 					response = { status: SuccessStatus, result: null } as SuccessResponse;
 					break;
 
 				case ClaimFromQueueAction:
 					await requireStartupConsent();
-					response = { status: SuccessStatus, result: await ClaimUserFromQueue() };
+					response = { status: SuccessStatus, result: await ClaimUserFromQueue(scope) };
 					break;
 
 				case BeginQueueAction: {
 					const consent = await api.storage.local.get(StartupConsentDefaults);
-					const started = hasStartupConsent(consent) ? await BeginQueuedAction(message.data.token, message.data.action) : null;
+					const started = hasStartupConsent(consent) ? await BeginQueuedAction(message.data.token, message.data.action, scope) : null;
 					response = { status: SuccessStatus, result: started };
 					break;
 				}
 
 				case FinishQueueAction: {
 					const { token, outcome, userId } = message.data as { token: string; outcome: QueueOutcome; userId?: string };
-					const finished = await FinishQueuedAction(token, outcome, userId);
+					const finished = await FinishQueuedAction(token, outcome, userId, scope);
+					if (finished && outcome.kind === 'release' && outcome.retryAt) await retainCooldown(outcome.retryAt, 'rate');
 					if (finished && outcome.kind === 'record' && outcome.state === HistoryStateBlocked) blockCounter.refresh();
 					response = { status: SuccessStatus, result: finished };
 					break;
@@ -295,7 +336,7 @@ api.runtime.onMessage.addListener((m, s, r) => {
 						throw new Error('Invalid History sender.');
 					}
 					await requireStartupConsent();
-					const [history, counter] = await Promise.all([WholeHistory(), api.storage.local.get({ BlockCounter: 0 })]);
+					const [history, counter] = await Promise.all([WholeHistory(scope), api.storage.local.get({ BlockCounter: 0 })]);
 					const handled = history.filter(row => row.state === HistoryStateBlocked || row.state === HistoryStateUnblocked).length;
 					const current = handled === message.data?.history && counter.BlockCounter === message.data?.toolbar;
 					if (current) await blockCounter.match(handled);
@@ -472,19 +513,21 @@ api.runtime.onMessageExternal.addListener((m, s, r) => {
 						reason: ReasonExternal,
 						external_reason: blockV1Message.reason,
 					};
-					await AddUserToQueue(userV1).catch(() => AddUserToQueue(userV1));
+					// External senders cannot attest which signed-in account initiated the request.
+					await AddUserToQueue(userV1);
 					response = {
 						status: SuccessStatus,
-						result: 'user queued for blocking',
+						result: 'held for manual review (account unknown)',
 					} as SuccessResponse;
 					break;
 
 				case blockAction:
 					const blockMessage = parseExternalBlockUser(message?.data);
-					await AddUserToQueue(blockMessage).catch(() => AddUserToQueue(blockMessage));
+					// External senders cannot attest which signed-in account initiated the request.
+					await AddUserToQueue(blockMessage);
 					response = {
 						status: SuccessStatus,
-						result: 'user queued for blocking',
+						result: 'held for manual review (account unknown)',
 					} as SuccessResponse;
 					break;
 

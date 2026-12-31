@@ -1,3 +1,5 @@
+import { documentBinding } from '../../models/account';
+import { activePageKey, pageKey, showAccount } from '../../account_page';
 import { showQueueStatus } from '../../queue_status';
 import { commafy, UsernameElement } from '../../utilities';
 import {
@@ -139,11 +141,15 @@ function renderHistory(users: BlockedUser[]) {
 		')';
 }
 
+let accountRequired = false;
+
 function applyHistoryLocale(locale: SupportedLocale) {
 	currentLocale = locale;
 	applyDocumentI18n(document, locale);
 	document.title = t(locale, 'pageTitle.history');
-	if (loadedUsers !== null) {
+	if (accountRequired) {
+		queueDiv.textContent = t(locale, 'account.wait');
+	} else if (loadedUsers !== null) {
 		renderHistory(loadedUsers);
 	}
 }
@@ -154,7 +160,7 @@ clearButton.addEventListener('click', async () => {
 	clearingHistory = true;
 	clearButton.disabled = true;
 	try {
-		await ClearHistory();
+		await ClearHistory(await pageKey());
 		historyCleared = true;
 		loadedUsers = [];
 		queueDiv.textContent = t(currentLocale, 'history.clearedEmpty');
@@ -189,6 +195,7 @@ matchHistoryCount.addEventListener('click', async () => {
 		if (historyCleared) return;
 		const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
 			action: MatchHistoryCountAction,
+			binding: documentBinding(),
 			data: { history: blockedCount, toolbar: count },
 		});
 		if (response?.status !== SuccessStatus) throw new Error('Could not match the toolbar count');
@@ -210,7 +217,20 @@ async function refreshHistory() {
 	const revision = historyRevision;
 	refreshing = true;
 	try {
-		const users = await WholeHistory();
+		const key = await activePageKey();
+		if (revision !== historyRevision) return;
+		if (!key) {
+			accountRequired = true;
+			loadedUsers = null;
+			mismatch = null;
+			resetCounter.style.display = 'none';
+			clearButton.disabled = true;
+			detailedCounts.textContent = '';
+			queueDiv.textContent = t(currentLocale, 'account.wait');
+			return;
+		}
+		accountRequired = false;
+		const users = await WholeHistory(key);
 		if (revision !== historyRevision) return;
 		if (users.length && historyCleared) {
 			historyCleared = false;
@@ -228,7 +248,7 @@ async function refreshHistory() {
 		console.error(logstr, 'could not refresh history', error);
 		if (loadedUsers === null) queueDiv.textContent = t(currentLocale, 'history.status.loadFailed');
 	} finally {
-		if (revision === historyRevision) clearButton.disabled = false;
+		if (revision === historyRevision && !accountRequired) clearButton.disabled = false;
 		refreshing = false;
 	}
 }
@@ -242,3 +262,5 @@ void loadLocale()
 	});
 
 showQueueStatus(() => currentLocale);
+
+void showAccount('history', stateLabel);

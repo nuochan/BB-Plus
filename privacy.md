@@ -1,6 +1,6 @@
 # BB-Plus Privacy Policy
 
-Last updated: 25 December 2026.
+Last updated: 31 December 2026.
 
 BB-Plus is an unofficial, open-source fork of
 [Blue Blocker](https://github.com/kheina-com/Blue-Blocker). It is not affiliated with
@@ -18,6 +18,13 @@ This policy describes what BB-Plus handles when you use it.
   request headers in memory for the current X tab. It checks a readable X CSRF
   cookie against the captured token before using the headers. The browser supplies
   session cookies to X when BB-Plus sends an action under your session.
+- **Account selection.** After startup consent, BB-Plus reads the numeric X account ID from the
+  twid cookie when available. Approving an account stores that ID and random
+  local identifiers on this device to separate queues, delivery records and
+  history. Switching accounts requires approval before processing resumes.
+  Settings and safelists remain shared. Entries without an owner, including
+  incoming extension requests, stay separate for manual review. Withdrawing
+  consent clears records for all accounts. An anonymous cooldown may remain.
 - **Settings and local state.** User settings are stored in browser extension
   synchronized storage and may be synchronized by the browser across devices
   using the browser's sync service. The manually maintained safelist is also synchronized.

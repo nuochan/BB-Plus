@@ -6,6 +6,7 @@ const states = [
 	'block',
 	'review',
 	'session',
+	'account',
 	'ready',
 	'gap',
 	'rest',

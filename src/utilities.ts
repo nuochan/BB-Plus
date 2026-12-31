@@ -1,3 +1,4 @@
+import { documentBinding } from './models/account';
 import {
 	api,
 	logstr,
@@ -61,6 +62,7 @@ async function sendMessage<T extends MessageResponse>(
 	message: RuntimeMessage,
 	err: string,
 ): Promise<T> {
+	message = { ...message, binding: documentBinding() };
 	const maxAttempts = 5;
 	let attempt: number = 0;
 	let response: MessageResponse | null = null;
@@ -276,6 +278,7 @@ export function updateSafelist(change: Exclude<SafelistChange, { kind: 'mxga-add
 export async function updateSafelist(change: SafelistChange): Promise<unknown> {
 	const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
 		action: ChangeSafelistAction,
+		binding: documentBinding(),
 		data: change,
 	});
 	if (!response || response.status !== SuccessStatus) {
@@ -287,6 +290,7 @@ export async function updateSafelist(change: SafelistChange): Promise<unknown> {
 export async function importQueueAccounts(users: BlockUser[]): Promise<QueueImportResult> {
 	const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
 		action: ImportQueueAction,
+		binding: documentBinding(),
 		data: { users },
 	});
 	if (!response || response.status !== SuccessStatus) {

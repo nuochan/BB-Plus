@@ -1,3 +1,4 @@
+import { accountKeys } from '../models/account';
 import type { QueueSnapshot, WaitReason } from '../models/queue_status';
 import {
 	api,
@@ -210,11 +211,11 @@ type LegacyQueueUser = Omit<BlockUser, 'user_id'> & {
 	user: BlockUser['user'] & { legacy?: QueueUser['user'] };
 };
 
-let dbConnection: Promise<IDBDatabase> | undefined;
+const connections = new Map<string, Promise<IDBDatabase>>();
 
-function OpenDb(): Promise<IDBDatabase> {
+function OpenDb(scope = ""): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
-		const request = indexedDB.open(dbName, dbVersion);
+		const request = indexedDB.open(scope ? dbName + ":" + scope : dbName, dbVersion);
 		let blocked = false;
 		request.onerror = () => reject(request.error ?? new Error('Unable to open the database'));
 		request.onblocked = () => {
@@ -337,22 +338,51 @@ async function MigrateLegacyQueue(database: IDBDatabase): Promise<void> {
 	});
 }
 
-export function ConnectDb(): Promise<IDBDatabase> {
-	if (!dbConnection) {
+export async function retainCooldown(deadline: number, reason: WaitReason | undefined) {
+	if (!Number.isFinite(deadline) || deadline <= Date.now()) return;
+	await updateQueue<void>('', (store, control, done) => {
+		if (deadline > (control.notBefore ?? 0)) {
+			store.put({ ...control, notBefore: deadline, waitReason: reason });
+		}
+		done();
+	});
+}
+
+async function restoreCooldown(database: IDBDatabase) {
+	const prior = await readQueueStatus();
+	if (prior.deadline <= Date.now()) return;
+	await new Promise<void>((resolve, reject) => {
+		const tx = database.transaction(queueDbStore, 'readwrite');
+		tx.oncomplete = () => resolve();
+		tx.onabort = () => reject(tx.error);
+		const store = tx.objectStore(queueDbStore);
+		const read = store.get(QueueControlKey);
+		read.onsuccess = () => {
+			if (prior.deadline > (read.result?.notBefore ?? 0)) {
+				store.put({ ...read.result, user_id: QueueControlKey, notBefore: prior.deadline, waitReason: prior.reason });
+			}
+		};
+	});
+}
+
+export function ConnectDb(scope = ''): Promise<IDBDatabase> {
+	const cached = connections.get(scope);
+	if (!cached) {
 		const clearConnection = () => {
-			if (dbConnection === connection) {
-				dbConnection = undefined;
+			if (connections.get(scope) === connection) {
+				connections.delete(scope);
 			}
 		};
 
-		const connection = OpenDb().then(async database => {
+		const connection = OpenDb(scope).then(async database => {
 			database.onclose = clearConnection;
 			database.onversionchange = () => {
 				database.close();
 				clearConnection();
 			};
 			try {
-				await MigrateLegacyQueue(database);
+				if (!scope) await MigrateLegacyQueue(database);
+				else await restoreCooldown(database);
 				return database;
 			} catch (error) {
 				database.close();
@@ -362,14 +392,15 @@ export function ConnectDb(): Promise<IDBDatabase> {
 			clearConnection();
 			throw error;
 		});
-		dbConnection = connection;
+		connections.set(scope, connection);
+		return connection;
 	}
 
-	return dbConnection;
+	return cached;
 }
 
-export async function AddUserToHistory(user: BlockedUser): Promise<void> {
-	const db = await ConnectDb();
+export async function AddUserToHistory(user: BlockedUser, scope = ''): Promise<void> {
+	const db = await ConnectDb(scope);
 	// @ts-ignore  // typescript is wrong here, this cannot return idb due to final throw
 	return new Promise<void>((resolve, reject) => {
 		const transaction = db.transaction([historyDbStore], 'readwrite');
@@ -382,14 +413,14 @@ export async function AddUserToHistory(user: BlockedUser): Promise<void> {
 		transaction.commit();
 	}).catch(e =>
 		// attempt to reconnect to the db
-		ConnectDb().finally(() => {
+		ConnectDb(scope).finally(() => {
 			throw e; // re-throw error to retry
 		}),
 	);
 }
 
-export function RemoveUserFromHistory(userId: string, action?: HistoryAction): Promise<void> {
-	return changeHistory(store => {
+export function RemoveUserFromHistory(userId: string, action?: HistoryAction, scope = ''): Promise<void> {
+	return changeHistory(scope, store => {
 		const request = store.get(userId);
 		request.onsuccess = () => {
 			const user = request.result as BlockedUser | undefined;
@@ -399,8 +430,8 @@ export function RemoveUserFromHistory(userId: string, action?: HistoryAction): P
 	});
 }
 
-export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
-	const db = await ConnectDb();
+export async function AddUserToQueue(blockUser: BlockUser, scope = ''): Promise<void> {
+	const db = await ConnectDb(scope);
 	const id = blockUser.user_id;
 	if (typeof id !== 'string' && !(typeof id === 'number' && Number.isSafeInteger(id))) {
 		throw new Error('Invalid queue account ID');
@@ -426,7 +457,7 @@ export async function AddUserToQueue(blockUser: BlockUser): Promise<void> {
 	}).catch(e => {
 		if (e?.target?.error?.name !== 'ConstraintError') {
 			// attempt to reconnect to the db
-			return ConnectDb().finally(() => {
+			return ConnectDb(scope).finally(() => {
 				throw e; // re-throw error to retry
 			});
 		}
@@ -466,10 +497,11 @@ function queueAccount(row: QueueUser): BlockUser {
 }
 
 function updateQueue<T>(
+	scope: string,
 	update: (store: IDBObjectStore, control: QueueControl, done: (result: T) => void, tx: IDBTransaction) => void,
 	includeHistory = false,
 ): Promise<T> {
-	return ConnectDb().then(database => new Promise<T>((resolve, reject) => {
+	return ConnectDb(scope).then(database => new Promise<T>((resolve, reject) => {
 		const stores = includeHistory ? [queueDbStore, historyDbStore] : [queueDbStore];
 		const tx = database.transaction(stores, 'readwrite', { durability: 'strict' });
 		let result: T;
@@ -492,8 +524,9 @@ export function AddImportedUsersToQueue(
 	users: BlockUser[],
 	safelisted: ReadonlySet<string>,
 	fromMxga: boolean,
+	scope = '',
 ): Promise<QueueImportResult> {
-	return updateQueue((queue, _control, done, tx) => {
+	return updateQueue(scope, (queue, _control, done, tx) => {
 		const result = { added: 0, safelisted: 0, unavailable: 0, duplicates: 0 };
 		done(result);
 		const enqueue = (unavailable: ReadonlySet<string>, tailOrder?: number) => {
@@ -547,8 +580,9 @@ export function AddImportedUsersToQueue(
 	}, fromMxga);
 }
 
-export function ClaimUserFromQueue(): Promise<QueueClaim> {
-	return updateQueue((store, control, done) => {
+export async function ClaimUserFromQueue(scope = ''): Promise<QueueClaim> {
+	if (scope) await restoreCooldown(await ConnectDb(scope));
+	return updateQueue(scope, (store, control, done) => {
 		const now = Date.now();
 		const active = control.active;
 		if (active && active.expiresAt > now) {
@@ -602,8 +636,8 @@ export function ClaimUserFromQueue(): Promise<QueueClaim> {
 	});
 }
 
-export function BeginQueuedAction(token: string, action?: HistoryAction): Promise<number | null> {
-	return updateQueue((store, control, done) => {
+export function BeginQueuedAction(token: string, action?: HistoryAction, scope = ''): Promise<number | null> {
+	return updateQueue(scope, (store, control, done) => {
 		const now = Date.now();
 		const active = control.active;
 		if (!active || active.token !== token || active.expiresAt <= now || (control.notBefore ?? 0) > now) {
@@ -639,8 +673,8 @@ export function BeginQueuedAction(token: string, action?: HistoryAction): Promis
 	});
 }
 
-export function ReadConfirmedQueueCount(): Promise<number> {
-	return updateQueue((_store, control, done) => done(control.confirmedCount ?? 0));
+export function ReadConfirmedQueueCount(scope = ''): Promise<number> {
+	return updateQueue(scope, (_store, control, done) => done(control.confirmedCount ?? 0));
 }
 
 function recordQueuedOutcome(
@@ -679,7 +713,7 @@ function releaseDispatchedRow(store: IDBObjectStore, row: QueueUser) {
 	else releaseQueuedRow(store, row);
 }
 
-export async function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string): Promise<boolean> {
+export async function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string, scope = ''): Promise<boolean> {
 	if (outcome.kind === 'record' && outcome.state !== HistoryStateBlocked && outcome.state !== HistoryStateGone) {
 		return false;
 	}
@@ -691,7 +725,7 @@ export async function FinishQueuedAction(token: string, outcome: QueueOutcome, u
 			console.error(logstr, 'could not load action pacing, using randomized pacing', error);
 		}
 	}
-	return updateQueue((store, control, done, tx) => {
+	return updateQueue(scope, (store, control, done, tx) => {
 		const active = control.active;
 		const retryAt = (outcome.kind === 'release' || outcome.kind === 'hold') && Number.isFinite(outcome.retryAt)
 			? outcome.retryAt : undefined;
@@ -771,12 +805,12 @@ function queueKeys(userId: string): Array<string | number> {
 	return Number.isFinite(numeric) && String(numeric) === userId ? [userId, numeric] : [userId];
 }
 
-export function RemoveUsersFromQueue(userIds: string[]): Promise<boolean> {
+export function RemoveUsersFromQueue(userIds: string[], scope = ''): Promise<boolean> {
 	if (userIds.length === 0) {
 		return Promise.resolve(true);
 	}
 
-	return updateQueue((store, control, done) => {
+	return updateQueue(scope, (store, control, done) => {
 		const active = control.active;
 		const keys = userIds.flatMap(queueKeys);
 		if (!active || active.expiresAt <= Date.now() || !keys.includes(active.key)) {
@@ -797,8 +831,8 @@ export function RemoveUsersFromQueue(userIds: string[]): Promise<boolean> {
 	});
 }
 
-export function ClearQueue(): Promise<{ inProgress: boolean }> {
-	return updateQueue((store, control, done) => {
+export function ClearQueue(scope = ''): Promise<{ inProgress: boolean }> {
+	return updateQueue(scope, (store, control, done) => {
 		const clear = (sending?: QueueUser) => {
 			store.clear();
 			if (sending) {
@@ -825,8 +859,8 @@ export function ClearQueue(): Promise<{ inProgress: boolean }> {
 	});
 }
 
-export function RetryHeldQueueUser(userId: string): Promise<boolean> {
-	return updateQueue((store, control, done) => {
+export function RetryHeldQueueUser(userId: string, scope = ''): Promise<boolean> {
+	return updateQueue(scope, (store, control, done) => {
 		const keys = queueKeys(userId);
 		const active = control.active;
 		if (active && keys.includes(active.key) && active.expiresAt > Date.now()) {
@@ -858,8 +892,8 @@ export function RetryHeldQueueUser(userId: string): Promise<boolean> {
 
 const historyRetentionMs = 30 * 24 * 60 * 60 * 1000;
 
-async function changeHistory(update: (store: IDBObjectStore) => void): Promise<void> {
-	const db = await ConnectDb();
+async function changeHistory(scope: string, update: (store: IDBObjectStore) => void): Promise<void> {
+	const db = await ConnectDb(scope);
 	return new Promise<void>((resolve, reject) => {
 		const transaction = db.transaction(historyDbStore, 'readwrite');
 		transaction.oncomplete = () => resolve();
@@ -873,8 +907,8 @@ async function clearLegacyHistoryEvent(): Promise<void> {
 	if (items[EventKey]?.type === 'UserBlockedEvent') await api.storage.local.remove(EventKey);
 }
 
-export async function ClearHistory(): Promise<void> {
-	await changeHistory(store => { store.clear(); });
+export async function ClearHistory(scope = ''): Promise<void> {
+	await changeHistory(scope, store => { store.clear(); });
 	await clearLegacyHistoryEvent();
 }
 
@@ -895,6 +929,26 @@ export async function ClearLocalData(): Promise<void> {
 		legacyDatabase.close();
 	}
 
+	for (const key of await accountKeys()) {
+		// Preserve only anonymous pacing metadata across withdrawal, even if
+		// clearing a later database fails and the user has to retry.
+		const snapshot = await readQueueStatus(key);
+		await retainCooldown(snapshot.deadline, snapshot.reason);
+		const db = await ConnectDb(key);
+		await new Promise<void>((resolve, reject) => {
+			const tx = db.transaction([queueDbStore, historyDbStore], 'readwrite', { durability: 'strict' });
+			tx.oncomplete = () => resolve();
+			tx.onabort = () => reject(tx.error);
+			tx.objectStore(queueDbStore).clear();
+			tx.objectStore(historyDbStore).clear();
+		});
+		db.close();
+		connections.delete(key);
+		await new Promise<void>(resolve => {
+			const deletion = indexedDB.deleteDatabase(dbName + ':' + key);
+			deletion.onsuccess = deletion.onerror = deletion.onblocked = () => resolve();
+		});
+	}
 	const database = await OpenDb();
 	try {
 		await navigator.locks.request(legacyQueueLock, async () => {
@@ -918,10 +972,10 @@ export async function ClearLocalData(): Promise<void> {
 	}
 }
 
-export async function PruneHistory(now = Date.now()): Promise<void> {
+export async function PruneHistory(now = Date.now(), scope = ''): Promise<void> {
 	const cutoff = now - historyRetentionMs;
 	const cutoffDate = new Date(cutoff);
-	await changeHistory(store => {
+	await changeHistory(scope, store => {
 		const index = store.index('time');
 		// Shipped data can contain Dates, numbers, or ISO strings from message
 		// serialization. IndexedDB sorts those types in separate groups.
@@ -939,9 +993,9 @@ export async function PruneHistory(now = Date.now()): Promise<void> {
 	await clearLegacyHistoryEvent();
 }
 
-export async function WholeHistory(): Promise<BlockedUser[]> {
-	await PruneHistory();
-	return ConnectDb().then(
+export async function WholeHistory(scope = ''): Promise<BlockedUser[]> {
+	await PruneHistory(Date.now(), scope);
+	return ConnectDb(scope).then(
 		hdb =>
 			new Promise<BlockedUser[]>((resolve, reject) => {
 				const transaction = hdb.transaction([historyDbStore], 'readonly');
@@ -953,8 +1007,8 @@ export async function WholeHistory(): Promise<BlockedUser[]> {
 	);
 }
 
-export function WholeQueue(): Promise<QueuedAccount[]> {
-	return ConnectDb()
+export function WholeQueue(scope = ''): Promise<QueuedAccount[]> {
+	return ConnectDb(scope)
 		.then(qdb => {
 			return new Promise<QueuedAccount[]>((resolve, reject) => {
 				const transaction = qdb.transaction([queueDbStore], 'readonly');
@@ -978,11 +1032,14 @@ export function WholeQueue(): Promise<QueuedAccount[]> {
 				};
 			});
 		})
-		.catch(() => api.storage.local.get({ BlockQueue: [] }).then(items => items?.BlockQueue ?? []));
+		.catch(error => {
+			if (scope) throw error;
+			return api.storage.local.get({ BlockQueue: [] }).then(items => items?.BlockQueue ?? []);
+		});
 }
 
-export async function QueuedAccountIds(): Promise<Set<string>> {
-	const db = await ConnectDb();
+export async function QueuedAccountIds(scope = ''): Promise<Set<string>> {
+	const db = await ConnectDb(scope);
 	return new Promise((resolve, reject) => {
 		const transaction = db.transaction([queueDbStore], 'readonly');
 		const keys = transaction.objectStore(queueDbStore).index('queue').getAllKeys();
@@ -992,8 +1049,8 @@ export async function QueuedAccountIds(): Promise<Set<string>> {
 }
 
 // Read just the control row and index metadata in a single snapshot.
-export async function readQueueStatus(): Promise<QueueSnapshot> {
-	const db = await ConnectDb();
+export async function readQueueStatus(scope = ''): Promise<QueueSnapshot> {
+	const db = await ConnectDb(scope);
 	return new Promise((resolve, reject) => {
 		const tx = db.transaction(queueDbStore, 'readonly');
 		tx.onabort = tx.onerror = () => reject(tx.error);
@@ -1016,8 +1073,8 @@ export async function readQueueStatus(): Promise<QueueSnapshot> {
 	});
 }
 
-export function QueueLength(): Promise<number> {
-	return ConnectDb()
+export function QueueLength(scope = ''): Promise<number> {
+	return ConnectDb(scope)
 		.then(qdb => {
 			return new Promise<number>((resolve, reject) => {
 				const transaction = qdb.transaction([queueDbStore], 'readonly');
@@ -1032,7 +1089,8 @@ export function QueueLength(): Promise<number> {
 				};
 			});
 		})
-		.catch(() =>
-			api.storage.local.get({ BlockQueue: [] }).then(items => items?.BlockQueue?.length ?? 0),
-		);
+		.catch(error => {
+			if (scope) throw error;
+			return api.storage.local.get({ BlockQueue: [] }).then(items => items?.BlockQueue?.length ?? 0);
+		});
 }

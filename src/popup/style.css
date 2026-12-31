@@ -540,3 +540,10 @@ textarea {
 	max-width: 1em;
 	width: 1em;
 }
+
+.account-panel {
+	margin: 0.5rem 1rem;
+	font-size: 0.9rem;
+	line-height: 1.5;
+	text-align: center;
+}
