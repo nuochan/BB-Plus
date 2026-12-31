@@ -48,8 +48,8 @@ const hooks = registerHooks({
 				shortCircuit: true,
 			};
 		}
-		if (specifier === './startup.ts') {
-			return { url: 'data:text/javascript,', shortCircuit: true };
+		if (specifier === './startup') {
+			return { url: 'data:text/javascript,export const responseBridge = { event: "bbPlusTimelineFixture", transport: "dom" };', shortCircuit: true };
 		}
 		// This repository uses extensionless imports in its Vite sources.
 		if (specifier.startsWith('.') && !specifier.endsWith('.ts')) {
@@ -104,7 +104,7 @@ async function receive(operation: string, body: unknown) {
 	users.length = 0;
 	headers.length = 0;
 	document.dispatchEvent(
-		new CustomEvent('blue-blocker-event', {
+		new CustomEvent('bbPlusTimelineFixture', {
 			detail: { parsedUrl: ['', operation], status: 200, request: { headers: {} }, body },
 		}),
 	);

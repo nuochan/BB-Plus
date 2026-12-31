@@ -30,7 +30,14 @@ try {
         if (url.pathname === '/i/api/graphql/fixture/HomeTimeline') {
           await route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{}}' });
         } else {
-          await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body>Fixture</body></html>' });
+          await route.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><html><body>
+            <script id="injected-blue-block-xhr" data-active="false"></script>
+            <script>
+              window.legacyCallbackCalls = 0;
+              window.legacyEventCalls = 0;
+              window.blueBlockerRequest = () => { window.legacyCallbackCalls++; };
+              document.addEventListener('blue-blocker-event', () => { window.legacyEventCalls++; });
+            </script>Fixture</body></html>` });
         }
       } else {
         await route.abort();
@@ -128,7 +135,7 @@ try {
     }
   });
   await initialXPage.goto('https://x.com/');
-  assert.equal(await initialXPage.locator('#injected-blue-block-xhr').count(), 0, 'no interception before startup consent');
+  assert.equal(await initialXPage.locator('script[data-bb-plus-injection]').count(), 0, 'no interception before startup consent');
   assert.equal(await probeInterception(initialXPage), 0, 'no page traffic cloned before startup consent');
   await initialXPage.close();
 
@@ -208,9 +215,41 @@ try {
 
   const xPage = await context.newPage();
   await xPage.goto('https://x.com/');
-  await xPage.locator('#injected-blue-block-xhr[data-active="true"]').waitFor({ state: 'attached' });
+  await xPage.locator('script[data-bb-plus-injection][data-active="true"][data-load="loaded"][data-hooks="installed"]').waitFor({ state: 'attached' });
   await xPage.waitForFunction(() => !window.fetch.toString().includes('[native code]'));
+  const waitForBridgeReceipt = fixturePage => fixturePage.waitForFunction(() => {
+    const script = document.querySelector('script[data-bb-plus-injection]');
+    return script?.dataset.forwarded === 'true' && script.dataset.received === 'true';
+  });
+  const initialBridge = await xPage.evaluate(() => {
+    const script = document.querySelector('script[data-bb-plus-injection]');
+    window.bridgeAtDispatch = null;
+    document.addEventListener(script.dataset.responseEvent, () => {
+      window.bridgeAtDispatch = { forwarded: script.dataset.forwarded, received: script.dataset.received };
+    }, { once: true });
+    return { transport: script.dataset.transport, forwarded: script.dataset.forwarded, received: script.dataset.received,
+      legacyActive: document.getElementById('injected-blue-block-xhr')?.dataset.active,
+      foreignCallback: typeof window.blueBlockerRequest };
+  });
+  assert.deepEqual(initialBridge, { transport: 'dom', forwarded: 'false', received: 'false',
+    legacyActive: 'false', foreignCallback: 'function' });
   assert.equal(await probeInterception(xPage), 1, 'the enabled hook clones the matched response');
+  await waitForBridgeReceipt(xPage);
+  const deliveredBridge = await xPage.evaluate(() => ({ atDispatch: window.bridgeAtDispatch,
+    legacyCallbackCalls: window.legacyCallbackCalls, legacyEventCalls: window.legacyEventCalls,
+    legacyActive: document.getElementById('injected-blue-block-xhr').dataset.active }));
+  assert.deepEqual(deliveredBridge, { atDispatch: { forwarded: 'false', received: 'false' },
+    legacyCallbackCalls: 0, legacyEventCalls: 0, legacyActive: 'false' },
+    'foreign callback/legacy event must not receive traffic; receipt is acknowledged asynchronously by content');
+
+  const nonCallablePage = await context.newPage();
+  await nonCallablePage.goto('https://x.com/');
+  await nonCallablePage.locator('script[data-bb-plus-injection][data-load="loaded"][data-hooks="installed"]').waitFor({ state: 'attached' });
+  await nonCallablePage.evaluate(() => { window.blueBlockerRequest = { foreign: true }; });
+  assert.equal(await probeInterception(nonCallablePage), 1, 'a non-callable foreign callback cannot drop DOM traffic');
+  await waitForBridgeReceipt(nonCallablePage);
+  assert.equal(await nonCallablePage.evaluate(() => window.legacyEventCalls), 0);
+  await nonCallablePage.close();
 
   const privacyPage = await context.newPage();
   await privacyPage.goto(origin + '/src/pages/consent/index.html');
@@ -328,8 +367,12 @@ try {
     };
   }));
   assert.deepEqual(cleared, [0, 0], 'withdrawal must erase queued accounts and History in IndexedDB');
-  await xPage.locator('#injected-blue-block-xhr[data-active="false"]').waitFor({ state: 'attached' });
+  await xPage.locator('script[data-bb-plus-injection][data-active="false"]').waitFor({ state: 'attached' });
   assert.equal(await probeInterception(xPage), 0, 'the hook stops cloning traffic after withdrawal');
+  assert.deepEqual(await xPage.evaluate(() => {
+    const { forwarded, received } = document.querySelector('script[data-bb-plus-injection]').dataset;
+    return { forwarded, received };
+  }), { forwarded: 'false', received: 'false' }, 'withdrawal resets both bridge stages');
   const withdrawn = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
   assert.equal(withdrawn.status, 'ERROR', 'withdrawal pauses the queue');
   await privacyPage.close();
@@ -369,8 +412,10 @@ try {
   const reopenedConsent = await reviewDisclosure();
   await reopenedConsent.locator('#accept').click();
   await reopenedPopup.close();
-  await xPage.locator('#injected-blue-block-xhr[data-active="true"]').waitFor({ state: 'attached' });
+  await xPage.locator('script[data-bb-plus-injection][data-active="true"][data-load="loaded"][data-hooks="installed"]').waitFor({ state: 'attached' });
   assert.equal(await probeInterception(xPage), 1, 'the existing hook resumes after renewed acceptance');
+  await waitForBridgeReceipt(xPage);
+  assert.equal(await xPage.evaluate(() => window.legacyCallbackCalls + window.legacyEventCalls), 0);
   await page.locator('#button-general').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#consent-required').isVisible(), false, 'acceptance restores settings');
   await page.bringToFront();
