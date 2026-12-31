@@ -9,6 +9,12 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.3.0 [2026.12.28]
+
+-   feat: add an optional local Diagnostic report page linked from Block Queue and Block History with per-report consent, local preview, live locale switching, and copy/discard controls
+-   docs: document optional local diagnostic reports in the English and Simplified Chinese privacy policies and README
+-   chore: deploy the static documentation site through a gated Cloudflare Worker workflow with live asset verification
+
 # v1.2.0 [2026.12.25]
 
 -   feat: show live queue processing status with countdowns and session readiness across the popup, Block Queue, and Block History
