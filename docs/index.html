@@ -120,7 +120,7 @@
 					<p class="hero-meta-link">
 						<a href="https://github.com/nuochan/BB-Plus">View source code on GitHub (MPL-2.0)</a>
 						<span class="hero-meta-sep" aria-hidden="true">&middot;</span>
-						<a href="https://github.com/nuochan/BB-Plus/releases">Releases (v1.2.0)</a>
+						<a href="https://github.com/nuochan/BB-Plus/releases">Releases (v1.3.0)</a>
 					</p>
 
 					<p class="browser-banner" id="browser-note" role="status"></p>
@@ -213,7 +213,7 @@
 
 								<div class="preview-popup">
 									<div class="bbp-header">
-										<span class="bbp-ver">v1.2.0</span>
+										<span class="bbp-ver">v1.3.0</span>
 										<div class="bbp-title">
 											<img src="./icon.png" width="17" height="17" alt="" />
 											<span>BB-Plus</span>
@@ -560,12 +560,12 @@
 							<summary>Does BB-Plus work on Safari or mobile browsers?</summary>
 							<p>
 								Desktop Chrome, Microsoft Edge, and Firefox are published on
-								their extension stores. An unsigned macOS Safari Web Extension
-								archive is also attached to
-								<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>
-								for local Xcode conversion; Mac App Store publication is
-								deferred until combined Chrome, Edge, and Firefox users reach
-								1,000. Mobile browsers are not supported.
+								their extension stores. Automated macOS Safari builds are
+								currently paused (earlier unsigned archives remain on
+								<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>),
+								and Mac App Store publication is deferred until combined Chrome,
+								Edge, and Firefox users reach 1,000. Mobile browsers are not
+								supported.
 							</p>
 						</details>
 
@@ -587,8 +587,9 @@
 
 					<p class="platform-note">
 						<strong>Desktop Chrome, Microsoft Edge, and Firefox</strong>
-						(plus unsigned macOS Safari archives on
-						<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>).
+						(verified release archives on
+						<a href="https://github.com/nuochan/BB-Plus/releases">GitHub Releases</a>;
+						macOS Safari builds are currently paused).
 						The extension interface supports English and Simplified Chinese.
 					</p>
 				</div>
@@ -660,7 +661,7 @@
 				else if (/Safari\//.test(ua)) {
 					if (banner) {
 						banner.textContent =
-							"You appear to be using Safari. Mac App Store publication is deferred; an unsigned macOS Safari archive is available on GitHub Releases, or install BB-Plus on desktop Chrome, Microsoft Edge, or Firefox.";
+							"You appear to be using Safari. macOS Safari builds are currently paused and Mac App Store publication is deferred; install BB-Plus on desktop Chrome, Microsoft Edge, or Firefox.";
 						banner.classList.add("visible");
 					}
 					return;
