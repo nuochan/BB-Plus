@@ -30,7 +30,7 @@ try {
         if (url.pathname === '/i/api/graphql/fixture/HomeTimeline') {
           await route.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{}}' });
         } else {
-          await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body>Fixture</body></html>' });
+          await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body><script id="injected-blue-block-xhr" data-active="false"></script>Fixture</body></html>' });
         }
       } else {
         await route.abort();
@@ -128,7 +128,7 @@ try {
     }
   });
   await initialXPage.goto('https://x.com/');
-  assert.equal(await initialXPage.locator('#injected-blue-block-xhr').count(), 0, 'no interception before startup consent');
+  assert.equal(await initialXPage.locator('script[data-bb-plus-injection]').count(), 0, 'no interception before startup consent');
   assert.equal(await probeInterception(initialXPage), 0, 'no page traffic cloned before startup consent');
   await initialXPage.close();
 
@@ -208,7 +208,7 @@ try {
 
   const xPage = await context.newPage();
   await xPage.goto('https://x.com/');
-  await xPage.locator('#injected-blue-block-xhr[data-active="true"]').waitFor({ state: 'attached' });
+  await xPage.locator('script[data-bb-plus-injection][data-active="true"][data-load="loaded"][data-hooks="installed"]').waitFor({ state: 'attached' });
   await xPage.waitForFunction(() => !window.fetch.toString().includes('[native code]'));
   assert.equal(await probeInterception(xPage), 1, 'the enabled hook clones the matched response');
 
@@ -328,7 +328,7 @@ try {
     };
   }));
   assert.deepEqual(cleared, [0, 0], 'withdrawal must erase queued accounts and History in IndexedDB');
-  await xPage.locator('#injected-blue-block-xhr[data-active="false"]').waitFor({ state: 'attached' });
+  await xPage.locator('script[data-bb-plus-injection][data-active="false"]').waitFor({ state: 'attached' });
   assert.equal(await probeInterception(xPage), 0, 'the hook stops cloning traffic after withdrawal');
   const withdrawn = await page.evaluate(() => chrome.runtime.sendMessage({ action: 'claim_user_from_queue' }));
   assert.equal(withdrawn.status, 'ERROR', 'withdrawal pauses the queue');
@@ -369,7 +369,7 @@ try {
   const reopenedConsent = await reviewDisclosure();
   await reopenedConsent.locator('#accept').click();
   await reopenedPopup.close();
-  await xPage.locator('#injected-blue-block-xhr[data-active="true"]').waitFor({ state: 'attached' });
+  await xPage.locator('script[data-bb-plus-injection][data-active="true"][data-load="loaded"][data-hooks="installed"]').waitFor({ state: 'attached' });
   assert.equal(await probeInterception(xPage), 1, 'the existing hook resumes after renewed acceptance');
   await page.locator('#button-general').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#consent-required').isVisible(), false, 'acceptance restores settings');

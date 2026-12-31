@@ -9,24 +9,67 @@ import inject from '/src/injected/inject?script&module';
 // accepted BB-Plus's startup consent. This also gates the statically registered
 // content script in Chromium, where Firefox's dynamic registration API is absent.
 let interception: HTMLScriptElement | undefined;
+let startupAllowed = false;
+let waitingForRoot = false;
+let consentRevision = 0;
 function applyStartupConsent(allowed: boolean) {
+	startupAllowed = allowed;
 	if (interception) {
-		interception.dataset.active = String(allowed);
+		interception.dataset.allowed = String(allowed);
+		interception.dataset.active = String(allowed && interception.dataset.hooks !== 'failed');
+		if (!allowed) interception.dataset.observing = 'false';
 		return;
 	}
 	if (!allowed) return;
 
-	// The content script now runs at document_start, so <head> and <body> may not
-	// exist yet. Use the document element as the injection host, then wait for the
-	// body before creating the toast container.
+	// One DOM-ready attempt is enough; do not poll or repeatedly inject scripts.
 	const documentRoot = document.head || document.documentElement;
+	if (!documentRoot) {
+		if (!waitingForRoot && document.readyState === 'loading') {
+			waitingForRoot = true;
+			document.addEventListener('DOMContentLoaded', () => {
+				waitingForRoot = false;
+				applyStartupConsent(startupAllowed);
+			}, { once: true });
+		} else if (!waitingForRoot) {
+			console.error('[BB-Plus] no document root for page hooks; reload X to retry');
+		}
+		return;
+	}
+
 	const script = document.createElement('script');
 	script.src = api.runtime.getURL(inject);
-	script.id = 'injected-blue-block-xhr';
+	script.id = `bb-plus-injected-${api.runtime.id}`;
 	script.type = 'module';
+	script.dataset.bbPlusInjection = api.runtime.id;
+	script.dataset.allowed = 'true';
 	script.dataset.active = 'true';
-	interception = script;
+	script.dataset.load = 'pending';
+	script.dataset.hooks = 'pending';
+	script.dataset.observing = 'false';
+	const fail = (message: string) => {
+		script.dataset.active = 'false';
+		script.dataset.hooks = 'failed';
+		script.dataset.observing = 'false';
+		console.error('[BB-Plus]', message);
+	};
+	// Plain DOM events also cross Firefox's page/content boundary without payloads.
+	script.addEventListener('bb-plus-hook-installed', () => {
+		if (script.dataset.hooks !== 'failed') script.dataset.hooks = 'installed';
+	}, { once: true });
+	script.addEventListener('load', () => {
+		script.dataset.load = 'loaded';
+		if (script.dataset.hooks !== 'installed') {
+			fail('page hook loaded without installation acknowledgment; reload X to retry');
+		}
+	}, { once: true });
+	script.addEventListener('error', () => {
+		script.dataset.load = 'failed';
+		fail('page hook failed to load; reload X to retry');
+	}, { once: true });
 	documentRoot.prepend(script);
+	// An insertion exception must not leave a reference to an unattached script.
+	interception = script;
 
 	const link = document.createElement('link');
 	link.href = api.runtime.getURL('src/injected/style.css');
@@ -76,12 +119,14 @@ function applyStartupConsent(allowed: boolean) {
 
 api.storage.local.onChanged.addListener(items => {
 	if (items.startupConsentVersion) {
+		consentRevision++;
 		applyStartupConsent(hasStartupConsent({ startupConsentVersion: items.startupConsentVersion.newValue }));
 	}
 });
 
+const initialConsentRevision = consentRevision;
 api.storage.local.get(StartupConsentDefaults).then(items => {
-	applyStartupConsent(hasStartupConsent(items));
+	if (consentRevision === initialConsentRevision) applyStartupConsent(hasStartupConsent(items));
 }).catch(error => {
 	console.error('[BB-Plus] failed to initialize after consent check', error);
 });

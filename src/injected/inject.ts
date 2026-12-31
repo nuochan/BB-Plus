@@ -5,8 +5,13 @@
 import { collectHeaders, matchEndpoint } from './match';
 
 (function () {
-	const script = document.currentScript ?? document.getElementById('injected-blue-block-xhr');
-	const isActive = () => script instanceof HTMLElement && script.dataset.active === 'true';
+	// currentScript is null for modules; a shared ID can belong to Blue Blocker
+	// or another installed copy. Bind only to our marked, exact module URL.
+	const injection = Array.from(document.querySelectorAll<HTMLScriptElement>('script[data-bb-plus-injection]'))
+		.find(candidate => candidate.src === import.meta.url);
+	if (!injection) return;
+	const script = injection;
+	const isActive = () => script.dataset.active === 'true';
 
 	function dispatch(
 		parsedUrl: RegExpExecArray,
@@ -31,6 +36,7 @@ import { collectHeaders, matchEndpoint } from './match';
 			} else {
 				document.dispatchEvent(event);
 			}
+			if (isActive()) script.dataset.observing = 'true';
 		} catch (e) {
 			console.debug('[BB-Plus] could not dispatch an intercepted response', e);
 		}
@@ -129,4 +135,7 @@ import { collectHeaders, matchEndpoint } from './match';
 		}, { once: true });
 		return send.apply(this, arguments as any);
 	};
+
+	// Installation is distinct from consent and from seeing a matched response.
+	script.dispatchEvent(new Event('bb-plus-hook-installed'));
 })();
