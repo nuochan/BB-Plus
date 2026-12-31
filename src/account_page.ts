@@ -38,9 +38,11 @@ export async function accountPrompt(locale: SupportedLocale) {
 			actor = await api.tabs.sendMessage(tab.id, { action: 'bb-plus-actor' }, { frameId: 0 });
 		} catch { /* No content script on this tab. */ }
 	}
+	const anchor = document.querySelector('.blocked-users-count');
+	if (!anchor) return;
 	const panel = document.createElement('section');
 	panel.className = 'account-panel';
-	document.querySelector('.blocked-users-count')!.before(panel);
+	anchor.before(panel);
 	let currentLocale = locale;
 	let mode: 'active' | 'wait' | 'approve' = 'wait';
 	let activeActor: string | null = null;
@@ -89,6 +91,7 @@ export async function showAccount(kind: 'history' | 'queue' | 'import', label?: 
 		if (kind === 'queue') await WholeQueue();
 		return;
 	}
+	if (!document.body) return;
 	const panel = document.createElement('section');
 	document.body.prepend(panel);
 	const ready = authorized(state.activeAccount, state) && pin(state.activeAccount);
