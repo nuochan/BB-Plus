@@ -100,6 +100,9 @@ export const [
 	ChangeSafelistAction,
 	ImportQueueAction,
 	MatchHistoryCountAction,
+	ClearQueueAction,
+	RemoveFromQueueAction,
+	RetryHeldQueueAction,
 ] = [
 	'is_verified',
 	'add_user_to_history',
@@ -113,6 +116,9 @@ export const [
 	'change_safelist',
 	'import_queue',
 	'match_history_count',
+	'clear_queue',
+	'remove_from_queue',
+	'retry_held_queue',
 ];
 export const SuccessStatus: SuccessStatus = 'SUCCESS';
 export const ErrorStatus: ErrorStatus = 'ERROR';

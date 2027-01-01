@@ -492,6 +492,14 @@ interface QueueControl {
 	waitReason?: WaitReason;
 	confirmedCount?: number;
 	pace?: PaceState;
+	minAuthorizedRevision?: number;
+	owedPause?: 'rest' | 'cap';
+}
+
+export interface QueueControlMeta {
+	minAuthorizedRevision: number;
+	owedPause?: 'rest' | 'cap';
+	eligibleCount: number;
 }
 
 function queueAccount(row: QueueUser): BlockUser {
@@ -989,6 +997,42 @@ function releaseDispatchedRow(store: IDBObjectStore, row: QueueUser) {
 	else releaseQueuedRow(store, row);
 }
 
+function deferRowToTailInTx(store: IDBObjectStore, row: QueueUser, onDone: () => void) {
+	if (row.discardOnRelease) {
+		store.delete(row.user_id);
+		onDone();
+		return;
+	}
+	const tail = store.index('queue').openKeyCursor(ReadyQueueRange, 'prev');
+	tail.onsuccess = () => {
+		const tailKey = tail.result?.key as number | undefined;
+		const anchor = tailKey ?? QueueId();
+		const step = Math.max(1, Math.abs(anchor) * Number.EPSILON * 16);
+		row.queue = tailKey === undefined ? Math.abs(anchor) : tailKey + step;
+		row.unpacedDeferred = true;
+		delete row.deliveryToken;
+		delete row.discardOnRelease;
+		store.put(row);
+		onDone();
+	};
+}
+
+export function ReadQueueControlMeta(scope = ''): Promise<QueueControlMeta> {
+	return updateQueue(scope, (store, control, done) => {
+		const req = store.getAll();
+		req.onsuccess = () => {
+			const eligibleCount = (req.result as unknown[])
+				.filter(isQueueRow)
+				.filter(row => row.queue > 0 && !row.discardOnRelease && !row.unpacedDeferred).length;
+			done({
+				minAuthorizedRevision: control.minAuthorizedRevision ?? 0,
+				owedPause: control.owedPause,
+				eligibleCount,
+			});
+		};
+	});
+}
+
 export async function FinishQueuedAction(token: string, outcome: QueueOutcome, userId?: string, scope = ''): Promise<boolean> {
 	if (outcome.kind === 'record' && outcome.state !== HistoryStateBlocked && outcome.state !== HistoryStateGone) {
 		return false;
@@ -1012,7 +1056,7 @@ export async function FinishQueuedAction(token: string, outcome: QueueOutcome, u
 		};
 		if (!active || active.token !== token) {
 			const lateHold = outcome.kind === 'hold' && retryAt !== undefined;
-			if ((outcome.kind !== 'record' && outcome.kind !== 'release' && !lateHold) || typeof userId !== 'string') {
+			if ((outcome.kind !== 'record' && outcome.kind !== 'release' && outcome.kind !== 'defer' && !lateHold) || typeof userId !== 'string') {
 				done(false);
 				return;
 			}
@@ -1023,14 +1067,22 @@ export async function FinishQueuedAction(token: string, outcome: QueueOutcome, u
 				request.onsuccess = () => {
 					const row = request.result as QueueUser | undefined;
 					if (row && row.queue < 0 && row.deliveryToken === token) {
+						const finishLate = () => {
+							applyRetry();
+							if (outcome.kind === 'record' || retryAt !== undefined) store.put(control);
+							done(true);
+						};
 						if (outcome.kind === 'record') {
 							recordQueuedOutcome(tx, store, control, row, outcome, preference);
+							finishLate();
 						} else if (outcome.kind === 'release') {
 							releaseDispatchedRow(store, row);
+							finishLate();
+						} else if (outcome.kind === 'defer') {
+							deferRowToTailInTx(store, row, finishLate);
+						} else {
+							finishLate();
 						}
-						applyRetry();
-						if (outcome.kind === 'record' || retryAt !== undefined) store.put(control);
-						done(true);
 					} else if (remaining.length) {
 						lookup(remaining);
 					} else {
@@ -1045,32 +1097,41 @@ export async function FinishQueuedAction(token: string, outcome: QueueOutcome, u
 		request.onsuccess = () => {
 			const row = request.result as QueueUser | undefined;
 			const sent = row && row.queue < 0;
-			if (!row || (sent ? outcome.kind === 'discard' : outcome.kind === 'record' || outcome.kind === 'hold')) {
+			if (!row || (sent ? outcome.kind === 'discard' : outcome.kind === 'record' || outcome.kind === 'hold' || outcome.kind === 'defer')) {
 				done(false);
 				return;
 			}
 
+			const completeActive = () => {
+				applyRetry();
+				delete control.active;
+				store.put(control);
+				done(true);
+			};
+
 			switch (outcome.kind) {
 				case 'record':
 					recordQueuedOutcome(tx, store, control, row, outcome, preference);
+					completeActive();
 					break;
 				case 'discard':
 					store.delete(active.key);
+					completeActive();
 					break;
 				case 'release':
 					if (sent) releaseDispatchedRow(store, row);
+					completeActive();
 					break;
 				case 'hold':
+					completeActive();
+					break;
+				case 'defer':
+					deferRowToTailInTx(store, row, completeActive);
 					break;
 				default:
 					done(false);
 					return;
 			}
-
-			applyRetry();
-			delete control.active;
-			store.put(control);
-			done(true);
 		};
 	}, outcome.kind === 'record');
 }

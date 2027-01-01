@@ -329,13 +329,19 @@ async function unblockUser(
 	});
 }
 
-function showCompletedAction(epoch: symbol, { user, user_id }: BlockUser, config: Config) {
+function showCompletedAction(
+	epoch: symbol,
+	{ user, user_id }: BlockUser,
+	config: Config,
+	effectiveAction: HistoryAction,
+) {
 	const locale = resolveActiveLocale(config.language);
+	const isMute = effectiveAction === 'mute';
 	const name = user.name.length > 25 ? user.name.substring(0, 23).trim() + '...' : user.name;
 	const undo = document.createElement('button');
 	undo.textContent = t(locale, 'toast.undo');
 	undo.onclick = () => {
-		unblockUser(epoch, user, user_id, config.mute).catch(() => console.error(logstr, 'unblock failed'));
+		unblockUser(epoch, user, user_id, isMute).catch(() => console.error(logstr, 'unblock failed'));
 		undo.remove();
 	};
 	const account = document.createElement('a');
@@ -344,7 +350,7 @@ function showCompletedAction(epoch: symbol, { user, user_id }: BlockUser, config
 	const span = document.createElement('span');
 	span.append(
 		...buildTemplateParts(
-			t(locale, config.mute ? 'toast.mutedUser' : 'toast.blockedUser'),
+			t(locale, isMute ? 'toast.mutedUser' : 'toast.blockedUser'),
 			{ name },
 			{ account },
 		),
@@ -587,14 +593,15 @@ async function blockUser(epoch: symbol, user: BlockUser, token: string): Promise
 
 	const root = match[0];
 	const base = root.includes('tweetdeck') ? 'https://api.twitter.com/1.1/' : `${root}/i/api/1.1/`;
-	const url = base + (config.mute ? 'mutes/users/create.json' : 'blocks/create.json');
-	const verb = config.mute ? 'mute' : 'block';
+	const effectiveAction: HistoryAction = config.mute ? 'mute' : 'block';
+	const url = base + (effectiveAction === 'mute' ? 'mutes/users/create.json' : 'blocks/create.json');
+	const verb = effectiveAction;
 	if (!sameSession(epoch)) {
 		await QueueFinish(token, { kind: 'release' }, user.user_id);
 		return false;
 	}
 
-	const sendBy = await QueueBegin(token, config.mute ? 'mute' : 'block');
+	const sendBy = await QueueBegin(token, effectiveAction);
 	const allowed = await accountState().then(state => authorized(documentBinding(), state), () => false);
 	const sessionHeaders = getActionHeaders();
 	if (generation !== localDataGeneration) return false;
@@ -672,17 +679,17 @@ async function blockUser(epoch: symbol, user: BlockUser, token: string): Promise
 		throw error;
 	}
 
-	await finish({ kind: 'record', state: HistoryStateBlocked, action: verb });
+	await finish({ kind: 'record', state: HistoryStateBlocked, action: effectiveAction });
 	if (generation !== localDataGeneration) return false;
 	console.log(
 		logstr,
-		`${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(user.user)} due to ${
+		`${effectiveAction === 'mute' ? 'mut' : 'block'}ed ${FormatLegacyName(user.user)} due to ${
 			ReasonMap?.[user.reason] ?? user?.external_reason
 		}.`,
 	);
 	if (config.showBlockPopups && sameSession(epoch)) {
 		try {
-			showCompletedAction(epoch, user, config);
+			showCompletedAction(epoch, user, config, effectiveAction);
 		} catch {
 			console.error(logstr, 'could not show the completed action');
 		}

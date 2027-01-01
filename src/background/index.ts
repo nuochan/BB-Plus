@@ -23,6 +23,9 @@ import {
 	ChangeSafelistAction,
 	ImportQueueAction,
 	MatchHistoryCountAction,
+	ClearQueueAction,
+	RemoveFromQueueAction,
+	RetryHeldQueueAction,
 	HistoryStateBlocked,
 	HistoryStateUnblocked,
 } from '../constants';
@@ -38,6 +41,7 @@ import {
 	AddImportedUsersToQueue,
 	CheckDbIsUserLegacyVerified,
 	ClearLocalData,
+	ClearQueue,
 	ClaimUserFromQueue,
 	BeginQueuedAction,
 	FinishQueuedAction,
@@ -47,6 +51,7 @@ import {
 	retainCooldown,
 	RemoveUserFromHistory,
 	RemoveUsersFromQueue,
+	RetryHeldQueueUser,
 	WholeHistory,
 } from './db';
 
@@ -334,6 +339,41 @@ api.runtime.onMessage.addListener((m, s, r) => {
 					if (finished && outcome.kind === 'release' && outcome.retryAt) await retainCooldown(outcome.retryAt, 'rate');
 					if (finished && outcome.kind === 'record' && outcome.state === HistoryStateBlocked) blockCounter.refresh();
 					response = { status: SuccessStatus, result: finished };
+					break;
+				}
+
+				case ClearQueueAction: {
+					const page = sender.url?.split(/[?#]/)[0];
+					if (sender.id !== api.runtime.id || page !== queueImportPage) {
+						throw new Error('Invalid queue page sender.');
+					}
+					response = { status: SuccessStatus, result: await ClearQueue(scope) };
+					break;
+				}
+
+				case RemoveFromQueueAction: {
+					const page = sender.url?.split(/[?#]/)[0];
+					if (sender.id !== api.runtime.id || page !== queueImportPage) {
+						throw new Error('Invalid queue page sender.');
+					}
+					const userIds = message.data?.userIds;
+					if (!Array.isArray(userIds) || !userIds.every((id: unknown) => typeof id === 'string' && id.length > 0)) {
+						throw new Error('Invalid queue user IDs.');
+					}
+					response = { status: SuccessStatus, result: await RemoveUsersFromQueue(userIds, scope) };
+					break;
+				}
+
+				case RetryHeldQueueAction: {
+					const page = sender.url?.split(/[?#]/)[0];
+					if (sender.id !== api.runtime.id || page !== queueImportPage) {
+						throw new Error('Invalid queue page sender.');
+					}
+					const userId = message.data?.userId;
+					if (typeof userId !== 'string' || !userId) {
+						throw new Error('Invalid queue user ID.');
+					}
+					response = { status: SuccessStatus, result: await RetryHeldQueueUser(userId, scope) };
 					break;
 				}
 
