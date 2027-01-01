@@ -31,6 +31,94 @@
 				<span id="blocked-user-queue-length" class="header-pill-count">0</span>
 			</a>
 		</div>
+		<section id="unsafe-pacing-banner" class="unsafe-banner" role="alert" hidden>
+			<p id="unsafe-pacing-banner-text"></p>
+			<button class="button unsafe-danger-btn" type="button" id="unsafe-pacing-disable-banner" data-i18n="popup.unsafe.returnSafe">Return to safe pacing</button>
+		</section>
+		<section id="unsafe-pacing-wizard" class="unsafe-wizard" aria-labelledby="unsafe-wizard-heading" hidden>
+			<div class="unsafe-wizard-header">
+				<span id="unsafe-wizard-badge" class="unsafe-step-badge" data-level="green">1 / 4</span>
+				<h3 id="unsafe-wizard-heading" data-i18n="popup.unsafe.wizardTitle">No-delay mode (high risk)</h3>
+			</div>
+			<div class="unsafe-progress-track" aria-hidden="true">
+				<div id="unsafe-progress-bar" class="unsafe-progress-bar" data-level="green" style="width: 25%"></div>
+			</div>
+
+			<div class="unsafe-step" data-step="1">
+				<h4 data-i18n="popup.unsafe.step1Title">X API limits and account risk</h4>
+				<p data-i18n="popup.unsafe.step1Summary">
+					Sending unpaced requests can trigger X rate limits (HTTP 429), forced logouts, verification challenges, temporary locks, or account suspension.
+				</p>
+				<ul class="unsafe-links">
+					<li>
+						<a href="https://help.x.com/en/rules-and-policies/x-automation" target="_blank" rel="noopener" data-i18n="popup.unsafe.linkAutomation">X Automation Rules</a>
+					</li>
+					<li>
+						<a href="https://docs.x.com/x-api/fundamentals/rate-limits" target="_blank" rel="noopener" data-i18n="popup.unsafe.linkRateLimits">X API Rate Limits</a>
+					</li>
+				</ul>
+			</div>
+
+			<div class="unsafe-step" data-step="2" hidden>
+				<h4 data-i18n="popup.unsafe.step2Title">What changes and what stays enforced</h4>
+				<p class="unsafe-subheading" data-i18n="popup.unsafe.step2ChangesHeading">What changes</p>
+				<ul class="unsafe-list">
+					<li data-i18n="popup.unsafe.step2ChangeLocal">Applies only to this browser and the currently approved X session; never syncs across devices.</li>
+					<li data-i18n="popup.unsafe.step2ChangeBypass">Bypasses 45–240 s action gaps, 8–40 min batch rests, and the 300-action session cap while running.</li>
+					<li data-i18n="popup.unsafe.step2ChangePurge">Purges duplicate, safelisted, recent 404, and matching-action History entries before checking the &gt; 100 threshold.</li>
+					<li data-i18n="popup.unsafe.step2ChangeAutoOff">Automatically returns to safe pacing below 100 eligible accounts and imposes a safe cooldown before the next action.</li>
+				</ul>
+				<p class="unsafe-subheading" data-i18n="popup.unsafe.step2StaysHeading">What stays enforced</p>
+				<ul class="unsafe-list">
+					<li data-i18n="popup.unsafe.step2StaySequential">At most one unexpired automatic queue reservation at a time (manual Undo remains separate).</li>
+					<li data-i18n="popup.unsafe.step2StayTimers">Queued accounts are never wiped and existing wait timers remain intact.</li>
+					<li data-i18n="popup.unsafe.step2StayBreakers">HTTP 429, 401, 403, and transport failures disable no-delay mode immediately; 5xx and uncertain replies stay held for review; definite 4xx rejections defer to the bottom for safe pacing.</li>
+				</ul>
+			</div>
+
+			<div class="unsafe-step" data-step="3" hidden>
+				<h4 data-i18n="popup.unsafe.step3Title">Choose action for this no-delay run</h4>
+				<p class="unsafe-note" data-i18n="popup.unsafe.step3Desc">
+					This choice applies only while no-delay mode is active on this browser and does not change your synced default setting.
+				</p>
+				<div class="unsafe-action-choices" role="radiogroup" aria-labelledby="unsafe-wizard-heading">
+					<label class="unsafe-choice">
+						<input type="radio" name="unsafe-action" value="mute" checked />
+						<div>
+							<strong data-i18n="popup.unsafe.actionMuteTitle">Mute (recommended default)</strong>
+							<span data-i18n="popup.unsafe.actionMuteDesc">Easier to reverse if you change your mind.</span>
+						</div>
+					</label>
+					<label class="unsafe-choice">
+						<input type="radio" name="unsafe-action" value="block" />
+						<div>
+							<strong data-i18n="popup.unsafe.actionBlockTitle">Block</strong>
+							<span data-i18n="popup.unsafe.actionBlockDesc">Stronger restriction on X; higher account-enforcement exposure.</span>
+						</div>
+					</label>
+				</div>
+				<p id="unsafe-step3-tail-note" class="unsafe-note"></p>
+			</div>
+
+			<div class="unsafe-step" data-step="4" hidden>
+				<h4 data-i18n="popup.unsafe.step4Title">Final confirmation</h4>
+				<p id="unsafe-step4-summary" class="unsafe-final-summary"></p>
+				<label class="unsafe-ack-label">
+					<input type="checkbox" id="unsafe-ack-checkbox" />
+					<span data-i18n="popup.unsafe.step4Ack">I understand that removing delays may trigger X rate limits, forced logouts, locks, or account suspension, and I accept this risk.</span>
+				</label>
+			</div>
+
+			<p id="unsafe-wizard-error" class="unsafe-error" role="status"></p>
+			<div class="unsafe-wizard-actions">
+				<button class="button" type="button" id="unsafe-wizard-cancel" data-i18n="popup.unsafe.cancel">Cancel</button>
+				<div class="unsafe-wizard-nav">
+					<button class="button" type="button" id="unsafe-wizard-back" hidden data-i18n="popup.unsafe.back">Back</button>
+					<button class="button" type="button" id="unsafe-wizard-next" data-i18n="popup.unsafe.next">Next</button>
+					<button class="button unsafe-danger-btn" type="button" id="unsafe-wizard-enable" hidden disabled data-i18n="popup.unsafe.enable">Enable no-delay mode</button>
+				</div>
+			</div>
+		</section>
 		<p id="queue-status" hidden></p>
 		<div class="tabs">
 			<a id="button-general">
@@ -426,6 +514,17 @@
 					</div>
 				</fieldset>
 			</form>
+			<section id="unsafe-pacing-panel" class="settings-section unsafe-panel" aria-labelledby="unsafe-pacing-heading">
+				<h3 id="unsafe-pacing-heading" data-i18n="popup.unsafe.panelHeading">No-delay mode (high risk)</h3>
+				<p id="unsafe-pacing-panel-desc" class="unsafe-note" data-i18n="popup.unsafe.panelDesc">
+					Device-local override for large queues (&gt; 100 eligible accounts). Automatically turns off below 100 accounts with a safe cooldown.
+				</p>
+				<p id="unsafe-pacing-status-line" class="unsafe-status-line" role="status"></p>
+				<div class="pacing-row">
+					<button class="button" type="button" id="open-unsafe-wizard" disabled data-i18n="popup.unsafe.openWizard">Review warning to enable…</button>
+					<button class="button unsafe-danger-btn" type="button" id="unsafe-pacing-disable-panel" hidden data-i18n="popup.unsafe.returnSafe">Return to safe pacing</button>
+				</div>
+			</section>
 			<section class="settings-section" aria-labelledby="advanced-imports-heading">
 				<h3 id="advanced-imports-heading" data-i18n="popup.advanced.importToolsHeading">Import tools</h3>
 				<ul>

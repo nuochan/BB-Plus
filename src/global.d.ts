@@ -188,9 +188,9 @@ type QueueClaim =
 type HistoryAction = 'mute' | 'block';
 
 type QueueOutcome =
-	| { kind: 'release'; retryAt?: number }
+	| { kind: 'release'; retryAt?: number; breaker?: 'rate' | 'auth' | 'transport' }
 	| { kind: 'discard' }
-	| { kind: 'hold'; retryAt?: number }
+	| { kind: 'hold'; retryAt?: number; breaker?: 'rate' | 'auth' | 'transport' }
 	| { kind: 'defer' }
 	| { kind: 'record'; state: number; action?: HistoryAction };
 

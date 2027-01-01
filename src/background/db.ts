@@ -13,7 +13,17 @@ import {
 } from '../constants';
 import { commafy, QueueId } from '../utilities';
 import { BlockPacing, DefaultActionPacing, DefaultPacing, type PaceState } from '../models/pacing';
-import { hasStartupConsent, StartupConsentDefaults } from '../models/startup_consent';
+import { hasStartupConsent, LocalResetPendingKey, StartupConsentDefaults } from '../models/startup_consent';
+import {
+	computeTurnOffCooldown,
+	isUnsafePacingAuthorized,
+	normalizeUnsafePacing,
+	UnsafePacingKey,
+	UnsafePacingThreshold,
+	UnsafePacingWarningVersion,
+	type UnsafeDisableReason,
+	type UnsafePacingState,
+} from '../models/unsafe_pacing';
 import {
 	alreadyHandledIds,
 	detectHandleConflicts,
@@ -483,6 +493,7 @@ interface QueueReservation {
 	key: string | number;
 	token: string;
 	expiresAt: number;
+	unpaced?: boolean;
 }
 
 interface QueueControl {
@@ -500,6 +511,111 @@ export interface QueueControlMeta {
 	minAuthorizedRevision: number;
 	owedPause?: 'rest' | 'cap';
 	eligibleCount: number;
+}
+
+interface LocalUnpacedSnapshot {
+	consentValid: boolean;
+	resetPending: boolean;
+	activeSession: string | null;
+	grant: UnsafePacingState | null;
+}
+
+interface TurnOffInvalidation {
+	revision: number;
+	reason: UnsafeDisableReason;
+	action: HistoryAction;
+	session: string;
+}
+
+async function readLocalUnpacedSnapshot(scope: string): Promise<LocalUnpacedSnapshot> {
+	try {
+		const data = await api.storage.local.get({
+			...StartupConsentDefaults,
+			[LocalResetPendingKey]: false,
+			activeAccount: null,
+			[UnsafePacingKey]: null,
+		});
+		const consentValid = hasStartupConsent(data);
+		const resetPending = data[LocalResetPendingKey] === true;
+		const activeAccount = data.activeAccount as { key?: string; session?: string } | null;
+		const scopeMatches = !scope || activeAccount?.key === scope;
+		const activeSession = scopeMatches && typeof activeAccount?.session === 'string' && activeAccount.session
+			? activeAccount.session
+			: null;
+		const grant = normalizeUnsafePacing(data[UnsafePacingKey]);
+		return { consentValid, resetPending, activeSession, grant };
+	} catch {
+		return { consentValid: false, resetPending: true, activeSession: null, grant: null };
+	}
+}
+
+function isUnpacedAuthorizedForControl(
+	snapshot: LocalUnpacedSnapshot,
+	control: QueueControl,
+): snapshot is LocalUnpacedSnapshot & { grant: UnsafePacingState & { enabled: true }; activeSession: string } {
+	return isUnsafePacingAuthorized(snapshot.grant, {
+		consentValid: snapshot.consentValid,
+		resetPending: snapshot.resetPending,
+		activeSession: snapshot.activeSession,
+		minAuthorizedRevision: control.minAuthorizedRevision ?? 0,
+	});
+}
+
+function applyTurnOffInTx(
+	store: IDBObjectStore,
+	control: QueueControl,
+	reason: UnsafeDisableReason,
+	now: number,
+	snapshot: LocalUnpacedSnapshot,
+	scheduleCooldown: boolean,
+): TurnOffInvalidation {
+	const nextRev = Math.max((control.minAuthorizedRevision ?? 0) + 1, (snapshot.grant?.revision ?? 0) + 1);
+	control.minAuthorizedRevision = nextRev;
+	if (scheduleCooldown) {
+		const { delayMs, reason: waitReason } = computeTurnOffCooldown(control.owedPause);
+		delete control.owedPause;
+		const cooldownAt = now + delayMs;
+		if (cooldownAt > (control.notBefore ?? 0)) {
+			control.notBefore = cooldownAt;
+			control.waitReason = waitReason;
+		}
+	}
+	store.put(control);
+	return {
+		revision: nextRev,
+		reason,
+		action: snapshot.grant?.action ?? 'mute',
+		session: snapshot.grant?.session ?? snapshot.activeSession ?? '',
+	};
+}
+
+async function mirrorDisableUnsafePacing(invalidation: TurnOffInvalidation | undefined): Promise<void> {
+	if (!invalidation || !invalidation.session) return;
+	try {
+		const current = normalizeUnsafePacing(
+			(await api.storage.local.get({ [UnsafePacingKey]: null }))[UnsafePacingKey],
+		);
+		if (current && current.revision > invalidation.revision && current.session === invalidation.session) {
+			return;
+		}
+		const disabled: UnsafePacingState = {
+			enabled: false,
+			action: current?.action ?? invalidation.action,
+			acknowledgedVersion: current?.acknowledgedVersion ?? UnsafePacingWarningVersion,
+			session: invalidation.session,
+			revision: invalidation.revision,
+			lastAutoDisabledReason: invalidation.reason,
+		};
+		await api.storage.local.set({ [UnsafePacingKey]: disabled });
+	} catch (error) {
+		console.error(logstr, 'could not mirror disabled no-delay state to local storage', error);
+	}
+}
+
+function countEligibleRows(rawRows: unknown[]): number {
+	return rawRows
+		.filter(isQueueRow)
+		.filter(row => row.queue > 0 && !row.discardOnRelease && !row.unpacedDeferred).length;
 }
 
 function queueAccount(row: QueueUser): BlockUser {
@@ -716,30 +832,245 @@ function purgeQueueInTx(
 	};
 }
 
-export function PurgeAccountQueue(scope: string, options: QueuePurgeOptions): Promise<QueuePurgeResult> {
-	return updateQueue(scope, (store, control, done, tx) => {
+export async function PurgeAccountQueue(scope: string, options: QueuePurgeOptions): Promise<QueuePurgeResult> {
+	const snapshot = await readLocalUnpacedSnapshot(scope);
+	let invalidation: TurnOffInvalidation | undefined;
+	const result = await updateQueue<QueuePurgeResult>(scope, (store, control, done, tx) => {
 		const queueReq = store.getAll();
 		const historyReq = tx.objectStore(historyDbStore).getAll();
 		let queueRows: unknown[] | undefined;
 		let historyRows: BlockedUser[] | undefined;
 		const finish = () => {
 			if (queueRows === undefined || historyRows === undefined) return;
-			const { result } = purgeQueueInTx(store, control, queueRows, historyRows, options);
-			done(result);
+			const { result: purgeResult } = purgeQueueInTx(store, control, queueRows, historyRows, options);
+			if (
+				purgeResult.eligibleRemaining < UnsafePacingThreshold &&
+				isUnpacedAuthorizedForControl(snapshot, control)
+			) {
+				invalidation = applyTurnOffInTx(
+					store,
+					control,
+					'threshold',
+					options.now ?? Date.now(),
+					snapshot,
+					true,
+				);
+			}
+			done(purgeResult);
 		};
 		queueReq.onsuccess = () => { queueRows = queueReq.result; finish(); };
 		historyReq.onsuccess = () => { historyRows = historyReq.result as BlockedUser[]; finish(); };
 	}, true);
+	await mirrorDisableUnsafePacing(invalidation);
+	return result;
 }
 
-export function AddImportedUsersToQueue(
+export interface EnableUnsafePacingResult {
+	ok: boolean;
+	reason?: 'stale' | 'below-threshold' | 'storage-error';
+	revision: number;
+	purgeSummary?: QueuePurgeResult;
+	grant?: UnsafePacingState;
+}
+
+export async function EnableUnsafePacing(
+	scope: string,
+	options: {
+		action: HistoryAction;
+		expectedRevision: number;
+		session: string;
+		safelisted: ReadonlySet<string>;
+		now?: number;
+	},
+): Promise<EnableUnsafePacingResult> {
+	const now = options.now ?? Date.now();
+	const txResult = await updateQueue<{
+		ok: boolean;
+		reason?: 'stale' | 'below-threshold';
+		revision: number;
+		purgeSummary?: QueuePurgeResult;
+	}>(scope, (store, control, done, tx) => {
+		const currentRev = control.minAuthorizedRevision ?? 0;
+		if (options.expectedRevision !== currentRev) {
+			done({ ok: false, reason: 'stale', revision: currentRev });
+			return;
+		}
+		const queueReq = store.getAll();
+		const historyReq = tx.objectStore(historyDbStore).getAll();
+		let queueRows: unknown[] | undefined;
+		let historyRows: BlockedUser[] | undefined;
+		const finish = () => {
+			if (queueRows === undefined || historyRows === undefined) return;
+			const { result: purgeSummary } = purgeQueueInTx(store, control, queueRows, historyRows, {
+				safelisted: options.safelisted,
+				targetAction: options.action,
+				now,
+			});
+			if (purgeSummary.eligibleRemaining <= UnsafePacingThreshold) {
+				done({ ok: false, reason: 'below-threshold', revision: currentRev, purgeSummary });
+				return;
+			}
+			const newRev = currentRev + 1;
+			control.minAuthorizedRevision = newRev;
+			// Preserve any active control.notBefore wait timer unchanged (L14).
+			store.put(control);
+			done({ ok: true, revision: newRev, purgeSummary });
+		};
+		queueReq.onsuccess = () => { queueRows = queueReq.result; finish(); };
+		historyReq.onsuccess = () => { historyRows = historyReq.result as BlockedUser[]; finish(); };
+	}, true);
+
+	if (!txResult.ok) {
+		return txResult;
+	}
+
+	const grant: UnsafePacingState = {
+		enabled: true,
+		action: options.action,
+		acknowledgedVersion: UnsafePacingWarningVersion,
+		session: options.session,
+		revision: txResult.revision,
+	};
+	try {
+		await api.storage.local.set({ [UnsafePacingKey]: grant });
+		return { ok: true, revision: txResult.revision, purgeSummary: txResult.purgeSummary, grant };
+	} catch (error) {
+		console.error(logstr, 'could not persist no-delay grant; advancing revision fence', error);
+		const fencedRev = await updateQueue<number>(scope, (store, control, done) => {
+			const next = Math.max((control.minAuthorizedRevision ?? 0) + 1, txResult.revision + 1);
+			control.minAuthorizedRevision = next;
+			store.put(control);
+			done(next);
+		});
+		return {
+			ok: false,
+			reason: 'storage-error',
+			revision: fencedRev,
+			purgeSummary: txResult.purgeSummary,
+		};
+	}
+}
+
+export async function DisableUnsafePacing(
+	scope: string,
+	session: string,
+	reason: UnsafeDisableReason = 'manual',
+	now = Date.now(),
+): Promise<{ ok: boolean; revision: number }> {
+	const snapshot = await readLocalUnpacedSnapshot(scope);
+	const effectiveSnapshot: LocalUnpacedSnapshot = {
+		...snapshot,
+		activeSession: session || snapshot.activeSession,
+	};
+	const invalidation = await updateQueue<TurnOffInvalidation>(scope, (store, control, done) => {
+		const active = isUnpacedAuthorizedForControl(effectiveSnapshot, control);
+		const scheduleCooldown = active || control.owedPause !== undefined;
+		done(applyTurnOffInTx(store, control, reason, now, effectiveSnapshot, scheduleCooldown));
+	});
+	const disabled: UnsafePacingState = {
+		enabled: false,
+		action: effectiveSnapshot.grant?.action ?? 'mute',
+		acknowledgedVersion: effectiveSnapshot.grant?.acknowledgedVersion ?? UnsafePacingWarningVersion,
+		session: session || invalidation.session || 'revoked',
+		revision: invalidation.revision,
+		lastAutoDisabledReason: reason,
+	};
+	await api.storage.local.set({ [UnsafePacingKey]: disabled });
+	return { ok: true, revision: invalidation.revision };
+}
+
+export async function TripUnsafePacingBreaker(
+	scope: string,
+	session: string,
+	reason: 'rate' | 'auth' | 'transport',
+	retryAt?: number,
+	now = Date.now(),
+): Promise<{ revision: number }> {
+	const snapshot = await readLocalUnpacedSnapshot(scope);
+	const effectiveSnapshot: LocalUnpacedSnapshot = {
+		...snapshot,
+		activeSession: session || snapshot.activeSession,
+	};
+	const invalidation = await updateQueue<TurnOffInvalidation>(scope, (store, control, done) => {
+		const active = isUnpacedAuthorizedForControl(effectiveSnapshot, control);
+		const scheduleCooldown = active || control.owedPause !== undefined;
+		const inv = applyTurnOffInTx(store, control, reason, now, effectiveSnapshot, scheduleCooldown);
+		if (retryAt !== undefined && Number.isFinite(retryAt) && retryAt > (control.notBefore ?? 0)) {
+			control.notBefore = retryAt;
+			control.waitReason = reason === 'rate' ? 'rate' : 'interrupted';
+			store.put(control);
+		}
+		done(inv);
+	});
+	await mirrorDisableUnsafePacing(invalidation);
+	return { revision: invalidation.revision };
+}
+
+export async function DeactivateUnsafePacingForAccount(
+	scope: string,
+	session: string,
+	reason: UnsafeDisableReason = 'manual',
+	now = Date.now(),
+): Promise<void> {
+	if (!scope) return;
+	const snapshot = await readLocalUnpacedSnapshot(scope);
+	const effectiveSnapshot: LocalUnpacedSnapshot = {
+		...snapshot,
+		activeSession: session || snapshot.activeSession,
+	};
+	let invalidation: TurnOffInvalidation | undefined;
+	await updateQueue<void>(scope, (store, control, done) => {
+		const active = isUnpacedAuthorizedForControl(effectiveSnapshot, control);
+		if (active || control.owedPause !== undefined) {
+			invalidation = applyTurnOffInTx(store, control, reason, now, effectiveSnapshot, true);
+		}
+		done();
+	});
+	await mirrorDisableUnsafePacing(invalidation);
+}
+
+export async function RetainUnpacedCooldownBeforeReset(now = Date.now()): Promise<void> {
+	const data = await api.storage.local.get({
+		...StartupConsentDefaults,
+		[LocalResetPendingKey]: false,
+		activeAccount: null,
+		[UnsafePacingKey]: null,
+	});
+	const activeAccount = data.activeAccount as { key?: string; session?: string } | null;
+	const grant = normalizeUnsafePacing(data[UnsafePacingKey]);
+	const keys = new Set(await accountKeys());
+	if (typeof activeAccount?.key === 'string' && activeAccount.key) {
+		keys.add(activeAccount.key);
+	}
+	for (const key of keys) {
+		const meta = await ReadQueueControlMeta(key).catch(() => null);
+		if (!meta) continue;
+		const activeForKey =
+			activeAccount?.key === key &&
+			typeof activeAccount.session === 'string' &&
+			isUnsafePacingAuthorized(grant, {
+				consentValid: true,
+				resetPending: false,
+				activeSession: activeAccount.session,
+				minAuthorizedRevision: meta.minAuthorizedRevision,
+			});
+		if (activeForKey || meta.owedPause !== undefined) {
+			const { delayMs, reason } = computeTurnOffCooldown(meta.owedPause);
+			await retainCooldown(now + delayMs, reason);
+		}
+	}
+}
+
+export async function AddImportedUsersToQueue(
 	users: BlockUser[],
 	safelisted: ReadonlySet<string>,
 	fromMxga: boolean,
 	scope = '',
 	options: QueueImportOptions = {},
 ): Promise<QueueImportResult> {
-	return updateQueue(scope, (queue, control, done, tx) => {
+	const snapshot = fromMxga ? await readLocalUnpacedSnapshot(scope) : null;
+	let invalidation: TurnOffInvalidation | undefined;
+	const importResult = await updateQueue<QueueImportResult>(scope, (queue, control, done, tx) => {
 		const result: QueueImportResult = {
 			added: 0,
 			safelisted: 0,
@@ -760,6 +1091,7 @@ export function AddImportedUsersToQueue(
 			let allPresentIds: Set<string>;
 			let unavailable: Set<string>;
 			let alreadyHandled: Set<string>;
+			let eligibleCount = 0;
 
 			if (fromMxga) {
 				const purged = purgeQueueInTx(queue, control, rawQueueRows, historyRows, {
@@ -771,6 +1103,7 @@ export function AddImportedUsersToQueue(
 				allPresentIds = purged.allPresentIds;
 				unavailable = purged.unavailable;
 				alreadyHandled = purged.alreadyHandled;
+				eligibleCount = purged.result.eligibleRemaining;
 			} else {
 				const rows = rawQueueRows.filter(isQueueRow);
 				allPresentIds = new Set(rows.map(canonicalQueueId));
@@ -831,7 +1164,17 @@ export function AddImportedUsersToQueue(
 					queue.add(QueueRecord(user, order));
 					allPresentIds.add(id);
 					result.added++;
+					eligibleCount++;
 				}
+			}
+
+			if (
+				fromMxga &&
+				snapshot &&
+				eligibleCount < UnsafePacingThreshold &&
+				isUnpacedAuthorizedForControl(snapshot, control)
+			) {
+				invalidation = applyTurnOffInTx(queue, control, 'threshold', now, snapshot, true);
 			}
 		};
 
@@ -850,11 +1193,15 @@ export function AddImportedUsersToQueue(
 		queueReq.onsuccess = () => { queueRows = queueReq.result; ready(); };
 		historyReq.onsuccess = () => { historyRows = historyReq.result as BlockedUser[]; ready(); };
 	}, fromMxga);
+	await mirrorDisableUnsafePacing(invalidation);
+	return importResult;
 }
 
 export async function ClaimUserFromQueue(scope = ''): Promise<QueueClaim> {
 	if (scope) await restoreCooldown(await ConnectDb(scope));
-	return updateQueue(scope, (store, control, done) => {
+	const snapshot = await readLocalUnpacedSnapshot(scope);
+	let invalidation: TurnOffInvalidation | undefined;
+	const result = await updateQueue<QueueClaim>(scope, (store, control, done) => {
 		const now = Date.now();
 		const active = control.active;
 		if (active && active.expiresAt > now) {
@@ -873,48 +1220,84 @@ export async function ClaimUserFromQueue(scope = ''): Promise<QueueClaim> {
 			return;
 		}
 
-		const request = store.index('queue').openCursor(ReadyQueueRange);
-		request.onsuccess = () => {
-			const cursor = request.result;
-			if (!cursor) {
-				done({ status: 'empty' });
-				return;
-			}
-			const row = cursor.value as QueueUser;
-			if (row.discardOnRelease) {
-				cursor.delete();
-				cursor.continue();
-				return;
-			}
-			const reserve = () => {
-				const token = crypto.randomUUID();
-				control.active = { key: row.user_id, token, expiresAt: now + ClaimLeaseMs };
-				store.put(control);
-				done({ status: 'claimed', token, user: queueAccount(row) });
-			};
-			const otherKey = queueKeys(String(row.user_id)).find(key => key !== row.user_id);
-			if (otherKey === undefined) {
-				reserve();
-				return;
-			}
-			const alternate = store.get(otherKey);
-			alternate.onsuccess = () => {
-				const duplicate = alternate.result as QueueUser | undefined;
-				if (duplicate && duplicate.queue < 0) {
-					// A historical duplicate must not bypass a held action.
+		const claimNext = (unpaced: boolean, effectiveAction?: HistoryAction) => {
+			const request = store.index('queue').openCursor(ReadyQueueRange);
+			request.onsuccess = () => {
+				const cursor = request.result;
+				if (!cursor) {
+					done({ status: 'empty' });
+					return;
+				}
+				const row = cursor.value as QueueUser;
+				if (row.discardOnRelease) {
 					cursor.delete();
 					cursor.continue();
 					return;
 				}
-				if (duplicate) store.delete(otherKey);
-				reserve();
+				if (unpaced && row.unpacedDeferred) {
+					cursor.continue();
+					return;
+				}
+				const reserve = () => {
+					const token = crypto.randomUUID();
+					control.active = {
+						key: row.user_id,
+						token,
+						expiresAt: now + ClaimLeaseMs,
+						...(unpaced && effectiveAction ? { unpaced: true, action: effectiveAction } : {}),
+					};
+					store.put(control);
+					done({
+						status: 'claimed',
+						token,
+						user: queueAccount(row),
+						...(unpaced && effectiveAction ? { effectiveAction, unpaced: true } : {}),
+					});
+				};
+				const otherKey = queueKeys(String(row.user_id)).find(key => key !== row.user_id);
+				if (otherKey === undefined) {
+					reserve();
+					return;
+				}
+				const alternate = store.get(otherKey);
+				alternate.onsuccess = () => {
+					const duplicate = alternate.result as QueueUser | undefined;
+					if (duplicate && duplicate.queue < 0) {
+						// A historical duplicate must not bypass a held action.
+						cursor.delete();
+						cursor.continue();
+						return;
+					}
+					if (duplicate) store.delete(otherKey);
+					reserve();
+				};
 			};
 		};
+
+		if (!isUnpacedAuthorizedForControl(snapshot, control)) {
+			claimNext(false);
+			return;
+		}
+
+		const allReq = store.getAll();
+		allReq.onsuccess = () => {
+			const eligibleCount = countEligibleRows(allReq.result);
+			if (eligibleCount < UnsafePacingThreshold) {
+				invalidation = applyTurnOffInTx(store, control, 'threshold', now, snapshot, true);
+				done({ status: 'waiting', retryAt: control.notBefore ?? now });
+				return;
+			}
+			claimNext(true, snapshot.grant.action);
+		};
 	});
+	await mirrorDisableUnsafePacing(invalidation);
+	return result;
 }
 
-export function BeginQueuedAction(token: string, action?: HistoryAction, scope = ''): Promise<number | null> {
-	return updateQueue(scope, (store, control, done) => {
+export async function BeginQueuedAction(token: string, action?: HistoryAction, scope = ''): Promise<number | null> {
+	const snapshot = await readLocalUnpacedSnapshot(scope);
+	let invalidation: TurnOffInvalidation | undefined;
+	const result = await updateQueue<number | null>(scope, (store, control, done) => {
 		const now = Date.now();
 		const active = control.active;
 		if (!active || active.token !== token || active.expiresAt <= now || (control.notBefore ?? 0) > now) {
@@ -942,19 +1325,47 @@ export function BeginQueuedAction(token: string, action?: HistoryAction, scope =
 				return;
 			}
 
-			// Commit the fact that this request may reach X before sending it.
-			row.queue = -row.queue;
-			row.deliveryToken = token;
-			store.put(row);
-			const sendBy = now + DispatchWindowMs;
-			active.expiresAt = now + DispatchLeaseMs;
-			if (action === 'mute' || action === 'block') active.action = action;
-			control.waitReason = 'gap';
-			control.notBefore = sendBy + DefaultPacing.perBlockMinMs;
-			store.put(control);
-			done(sendBy);
+			const commitSend = (unpaced: boolean, effectiveAction?: HistoryAction) => {
+				// Commit the fact that this request may reach X before sending it.
+				row.queue = -row.queue;
+				row.deliveryToken = token;
+				store.put(row);
+				const sendBy = now + DispatchWindowMs;
+				active.expiresAt = now + DispatchLeaseMs;
+				active.unpaced = unpaced;
+				const chosen = unpaced ? effectiveAction : action;
+				if (chosen === 'mute' || chosen === 'block') active.action = chosen;
+				// B1: in unpaced mode with eligibleCount >= 100, skip writing the 50s perBlockMinMs floor
+				// while preserving any pre-existing control.notBefore unchanged.
+				if (!unpaced) {
+					control.waitReason = 'gap';
+					control.notBefore = sendBy + DefaultPacing.perBlockMinMs;
+				}
+				store.put(control);
+				done(sendBy);
+			};
+
+			if (!isUnpacedAuthorizedForControl(snapshot, control)) {
+				commitSend(false);
+				return;
+			}
+
+			const allReq = store.getAll();
+			allReq.onsuccess = () => {
+				const eligibleCount = countEligibleRows(allReq.result);
+				if (eligibleCount < UnsafePacingThreshold || row.unpacedDeferred) {
+					invalidation = applyTurnOffInTx(store, control, 'threshold', now, snapshot, true);
+					delete control.active;
+					store.put(control);
+					done(null);
+					return;
+				}
+				commitSend(true, snapshot.grant.action);
+			};
 		};
 	});
+	await mirrorDisableUnsafePacing(invalidation);
+	return result;
 }
 
 export function ReadConfirmedQueueCount(scope = ''): Promise<number> {
@@ -965,6 +1376,7 @@ function recordQueuedOutcome(
 	tx: IDBTransaction, store: IDBObjectStore, control: QueueControl, row: QueueUser,
 	{ state, action }: Extract<QueueOutcome, { kind: 'record' }>,
 	preference: unknown,
+	unpaced = false,
 ) {
 	tx.objectStore(historyDbStore).put({
 		...queueAccount(row),
@@ -977,10 +1389,30 @@ function recordQueuedOutcome(
 		control.confirmedCount = (control.confirmedCount ?? 0) + 1;
 		const { delay, state: pace, reason } = new BlockPacing().afterSuccess(control.pace, preference);
 		control.pace = pace;
-		const deadline = Date.now() + delay;
+		if (unpaced) {
+			// B1/B2/N3: skip ordinaryGap extension in unpaced mode, while latching cap/rest debt
+			// onto top-level QueueControl.owedPause (cap dominates rest).
+			if (reason === 'cap') {
+				control.owedPause = 'cap';
+			} else if (reason === 'rest' && control.owedPause !== 'cap') {
+				control.owedPause = 'rest';
+			}
+			return;
+		}
+		let effectiveDelay = delay;
+		let effectiveReason: WaitReason = reason;
+		if (control.owedPause !== undefined) {
+			const owed = computeTurnOffCooldown(control.owedPause);
+			delete control.owedPause;
+			if (owed.delayMs > effectiveDelay) {
+				effectiveDelay = owed.delayMs;
+				effectiveReason = owed.reason;
+			}
+		}
+		const deadline = Date.now() + effectiveDelay;
 		if (deadline > (control.notBefore ?? 0)) {
 			control.notBefore = deadline;
-			control.waitReason = reason;
+			control.waitReason = effectiveReason;
 		}
 	}
 }
@@ -1037,16 +1469,23 @@ export async function FinishQueuedAction(token: string, outcome: QueueOutcome, u
 	if (outcome.kind === 'record' && outcome.state !== HistoryStateBlocked && outcome.state !== HistoryStateGone) {
 		return false;
 	}
-	let preference: unknown = DefaultActionPacing;
-	if (outcome.kind === 'record' && outcome.state === HistoryStateBlocked) {
-		try {
-			preference = (await api.storage.sync.get({ actionPacing: DefaultActionPacing })).actionPacing;
-		} catch (error) {
-			console.error(logstr, 'could not load action pacing, using randomized pacing', error);
-		}
-	}
-	return updateQueue(scope, (store, control, done, tx) => {
+	const [preference, snapshot] = await Promise.all([
+		outcome.kind === 'record' && outcome.state === HistoryStateBlocked
+			? api.storage.sync.get({ actionPacing: DefaultActionPacing })
+				.then(items => items.actionPacing)
+				.catch(error => {
+					console.error(logstr, 'could not load action pacing, using randomized pacing', error);
+					return DefaultActionPacing;
+				})
+			: Promise.resolve(DefaultActionPacing),
+		readLocalUnpacedSnapshot(scope),
+	]);
+	let invalidation: TurnOffInvalidation | undefined;
+	const breaker = outcome.kind === 'release' || outcome.kind === 'hold' ? outcome.breaker : undefined;
+	const result = await updateQueue<boolean>(scope, (store, control, done, tx) => {
+		const now = Date.now();
 		const active = control.active;
+		const unpacedAuthorized = isUnpacedAuthorizedForControl(snapshot, control);
 		const retryAt = (outcome.kind === 'release' || outcome.kind === 'hold') && Number.isFinite(outcome.retryAt)
 			? outcome.retryAt : undefined;
 		const applyRetry = () => {
@@ -1054,9 +1493,46 @@ export async function FinishQueuedAction(token: string, outcome: QueueOutcome, u
 			control.notBefore = retryAt;
 			control.waitReason = outcome.kind === 'release' ? 'rate' : 'interrupted';
 		};
+		const applyBreakerIfNeeded = (wasUnpaced: boolean) => {
+			if (!breaker) return;
+			const shouldCooldown = unpacedAuthorized || wasUnpaced || control.owedPause !== undefined;
+			invalidation = applyTurnOffInTx(store, control, breaker, now, snapshot, shouldCooldown);
+		};
+		const checkThresholdAndFinish = (wasUnpaced: boolean, saveControl: boolean, clearActive: boolean, returnValue: boolean) => {
+			if (breaker) {
+				applyBreakerIfNeeded(wasUnpaced);
+				applyRetry();
+				if (clearActive) delete control.active;
+				store.put(control);
+				done(returnValue);
+				return;
+			}
+			applyRetry();
+			if (clearActive) delete control.active;
+			if (!unpacedAuthorized) {
+				if (saveControl || clearActive || retryAt !== undefined) store.put(control);
+				done(returnValue);
+				return;
+			}
+			const allReq = store.getAll();
+			allReq.onsuccess = () => {
+				if (countEligibleRows(allReq.result) < UnsafePacingThreshold) {
+					invalidation = applyTurnOffInTx(store, control, 'threshold', now, snapshot, true);
+					applyRetry();
+				}
+				store.put(control);
+				done(returnValue);
+			};
+		};
+
 		if (!active || active.token !== token) {
-			const lateHold = outcome.kind === 'hold' && retryAt !== undefined;
+			const lateHold = outcome.kind === 'hold' && (retryAt !== undefined || breaker !== undefined);
 			if ((outcome.kind !== 'record' && outcome.kind !== 'release' && outcome.kind !== 'defer' && !lateHold) || typeof userId !== 'string') {
+				if (breaker && unpacedAuthorized) {
+					applyBreakerIfNeeded(true);
+					applyRetry();
+					store.put(control);
+				}
 				done(false);
 				return;
 			}
@@ -1067,13 +1543,14 @@ export async function FinishQueuedAction(token: string, outcome: QueueOutcome, u
 				request.onsuccess = () => {
 					const row = request.result as QueueUser | undefined;
 					if (row && row.queue < 0 && row.deliveryToken === token) {
-						const finishLate = () => {
-							applyRetry();
-							if (outcome.kind === 'record' || retryAt !== undefined) store.put(control);
-							done(true);
-						};
+						const finishLate = () => checkThresholdAndFinish(
+							unpacedAuthorized,
+							outcome.kind === 'record' || retryAt !== undefined,
+							false,
+							true,
+						);
 						if (outcome.kind === 'record') {
-							recordQueuedOutcome(tx, store, control, row, outcome, preference);
+							recordQueuedOutcome(tx, store, control, row, outcome, preference, unpacedAuthorized);
 							finishLate();
 						} else if (outcome.kind === 'release') {
 							releaseDispatchedRow(store, row);
@@ -1086,6 +1563,12 @@ export async function FinishQueuedAction(token: string, outcome: QueueOutcome, u
 					} else if (remaining.length) {
 						lookup(remaining);
 					} else {
+						// L22: breaker persists independently of whether the row still exists.
+						if (breaker && (unpacedAuthorized || control.owedPause !== undefined)) {
+							applyBreakerIfNeeded(unpacedAuthorized);
+							applyRetry();
+							store.put(control);
+						}
 						done(false);
 					}
 				};
@@ -1097,21 +1580,23 @@ export async function FinishQueuedAction(token: string, outcome: QueueOutcome, u
 		request.onsuccess = () => {
 			const row = request.result as QueueUser | undefined;
 			const sent = row && row.queue < 0;
+			const wasUnpaced = active.unpaced === true || unpacedAuthorized;
 			if (!row || (sent ? outcome.kind === 'discard' : outcome.kind === 'record' || outcome.kind === 'hold' || outcome.kind === 'defer')) {
+				if (breaker) {
+					applyBreakerIfNeeded(wasUnpaced);
+					applyRetry();
+					if (!row) delete control.active;
+					store.put(control);
+				}
 				done(false);
 				return;
 			}
 
-			const completeActive = () => {
-				applyRetry();
-				delete control.active;
-				store.put(control);
-				done(true);
-			};
+			const completeActive = () => checkThresholdAndFinish(wasUnpaced, true, true, true);
 
 			switch (outcome.kind) {
 				case 'record':
-					recordQueuedOutcome(tx, store, control, row, outcome, preference);
+					recordQueuedOutcome(tx, store, control, row, outcome, preference, wasUnpaced && unpacedAuthorized);
 					completeActive();
 					break;
 				case 'discard':
@@ -1134,6 +1619,8 @@ export async function FinishQueuedAction(token: string, outcome: QueueOutcome, u
 			}
 		};
 	}, outcome.kind === 'record');
+	await mirrorDisableUnsafePacing(invalidation);
+	return result;
 }
 
 // Older versions wrote numeric account keys. Accept either representation.
@@ -1142,17 +1629,33 @@ function queueKeys(userId: string): Array<string | number> {
 	return Number.isFinite(numeric) && String(numeric) === userId ? [userId, numeric] : [userId];
 }
 
-export function RemoveUsersFromQueue(userIds: string[], scope = ''): Promise<boolean> {
+export async function RemoveUsersFromQueue(userIds: string[], scope = ''): Promise<boolean> {
 	if (userIds.length === 0) {
-		return Promise.resolve(true);
+		return true;
 	}
 
-	return updateQueue(scope, (store, control, done) => {
+	const snapshot = await readLocalUnpacedSnapshot(scope);
+	let invalidation: TurnOffInvalidation | undefined;
+	const result = await updateQueue<boolean>(scope, (store, control, done) => {
+		const now = Date.now();
 		const active = control.active;
 		const keys = userIds.flatMap(queueKeys);
-		if (!active || active.expiresAt <= Date.now() || !keys.includes(active.key)) {
+		const finalize = (removedAll: boolean) => {
+			if (!isUnpacedAuthorizedForControl(snapshot, control)) {
+				done(removedAll);
+				return;
+			}
+			const allReq = store.getAll();
+			allReq.onsuccess = () => {
+				if (countEligibleRows(allReq.result) < UnsafePacingThreshold) {
+					invalidation = applyTurnOffInTx(store, control, 'threshold', now, snapshot, true);
+				}
+				done(removedAll);
+			};
+		};
+		if (!active || active.expiresAt <= now || !keys.includes(active.key)) {
 			for (const key of keys) store.delete(key);
-			done(true);
+			finalize(true);
 			return;
 		}
 
@@ -1163,13 +1666,18 @@ export function RemoveUsersFromQueue(userIds: string[], scope = ''): Promise<boo
 			for (const key of keys) {
 				if (!sending || key !== active.key) store.delete(key);
 			}
-			done(!sending);
+			finalize(!sending);
 		};
 	});
+	await mirrorDisableUnsafePacing(invalidation);
+	return result;
 }
 
-export function ClearQueue(scope = ''): Promise<{ inProgress: boolean }> {
-	return updateQueue(scope, (store, control, done) => {
+export async function ClearQueue(scope = ''): Promise<{ inProgress: boolean }> {
+	const snapshot = await readLocalUnpacedSnapshot(scope);
+	let invalidation: TurnOffInvalidation | undefined;
+	const result = await updateQueue<{ inProgress: boolean }>(scope, (store, control, done) => {
+		const now = Date.now();
 		const clear = (sending?: QueueUser) => {
 			store.clear();
 			if (sending) {
@@ -1179,12 +1687,16 @@ export function ClearQueue(scope = ''): Promise<{ inProgress: boolean }> {
 			} else {
 				delete control.active;
 			}
-			store.put(control);
+			if (isUnpacedAuthorizedForControl(snapshot, control)) {
+				invalidation = applyTurnOffInTx(store, control, 'threshold', now, snapshot, true);
+			} else {
+				store.put(control);
+			}
 			done({ inProgress: sending !== undefined });
 		};
 
 		const active = control.active;
-		if (!active || active.expiresAt <= Date.now()) {
+		if (!active || active.expiresAt <= now) {
 			clear();
 			return;
 		}
@@ -1194,6 +1706,8 @@ export function ClearQueue(scope = ''): Promise<{ inProgress: boolean }> {
 			clear(row && row.queue < 0 ? row : undefined);
 		};
 	});
+	await mirrorDisableUnsafePacing(invalidation);
+	return result;
 }
 
 export function RetryHeldQueueUser(userId: string, scope = ''): Promise<boolean> {

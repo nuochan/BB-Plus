@@ -139,6 +139,76 @@ export const en = {
 	'popup.advanced.pacingInterval': 'Interval in seconds',
 	'popup.advanced.pacingHelp': 'The first eligible action can run immediately. Batch rests and cooldowns apply in both modes.',
 	'popup.advanced.savePacing': 'Save pacing',
+	'popup.unsafe.panelHeading': 'No-delay mode (high risk)',
+	'popup.unsafe.panelDesc':
+		'Device-local override for large queues (> 100 eligible accounts). Automatically turns off below 100 accounts with a safe cooldown.',
+	'popup.unsafe.openWizard': 'Review warning to enable…',
+	'popup.unsafe.returnSafe': 'Return to safe pacing',
+	'popup.unsafe.bannerActive':
+		'High-risk no-delay mode is active ({action}). Auto-off below 100 eligible accounts.',
+	'popup.unsafe.actionLabelMute': 'Mute',
+	'popup.unsafe.actionLabelBlock': 'Block',
+	'popup.unsafe.statusNoAccount': 'Approve an active X account before enabling no-delay mode.',
+	'popup.unsafe.statusBelowThreshold':
+		'Requires more than 100 eligible queued accounts (currently {eligible}).',
+	'popup.unsafe.statusReady':
+		'Eligible queue: {eligible} accounts. Review the 4-step warning to enable.',
+	'popup.unsafe.statusActive':
+		'Active for this browser session ({action}). Remaining eligible accounts: {eligible}.',
+	'popup.unsafe.reason.threshold': 'Last auto-disabled: queue dropped below 100 eligible accounts.',
+	'popup.unsafe.reason.rate': 'Last auto-disabled: X rate limit (HTTP 429).',
+	'popup.unsafe.reason.auth': 'Last auto-disabled: X session logged out or rejected (HTTP 401/403).',
+	'popup.unsafe.reason.transport': 'Last auto-disabled: network error or redirect interrupted delivery.',
+	'popup.unsafe.reason.manual': 'Returned to safe pacing.',
+	'popup.unsafe.reason.error': 'Last auto-disabled: unexpected pacing error.',
+	'popup.unsafe.purgeSummary': 'Pre-check purged {purged} accounts ({eligible} eligible remaining).',
+	'popup.unsafe.purgeSummaryConflicts':
+		'Pre-check purged {purged} accounts and held {conflicts} conflicting-handle entries ({eligible} eligible remaining).',
+	'popup.unsafe.wizardTitle': 'No-delay mode (high risk)',
+	'popup.unsafe.step1Title': 'X API limits and account risk',
+	'popup.unsafe.step1Summary':
+		'Sending unpaced requests can trigger X rate limits (HTTP 429), forced logouts, verification challenges, temporary locks, or account suspension.',
+	'popup.unsafe.linkAutomation': 'X Automation Rules',
+	'popup.unsafe.linkRateLimits': 'X API Rate Limits',
+	'popup.unsafe.step2Title': 'What changes and what stays enforced',
+	'popup.unsafe.step2ChangesHeading': 'What changes',
+	'popup.unsafe.step2ChangeLocal':
+		'Applies only to this browser and the currently approved X session; never syncs across devices.',
+	'popup.unsafe.step2ChangeBypass':
+		'Bypasses 45–240 s action gaps, 8–40 min batch rests, and the 300-action session cap while running.',
+	'popup.unsafe.step2ChangePurge':
+		'Purges duplicate, safelisted, recent 404, and matching-action History entries before checking the > 100 threshold.',
+	'popup.unsafe.step2ChangeAutoOff':
+		'Automatically returns to safe pacing below 100 eligible accounts and imposes a safe cooldown before the next action.',
+	'popup.unsafe.step2StaysHeading': 'What stays enforced',
+	'popup.unsafe.step2StaySequential':
+		'At most one unexpired automatic queue reservation at a time (manual Undo remains separate).',
+	'popup.unsafe.step2StayTimers':
+		'Queued accounts are never wiped and existing wait timers remain intact.',
+	'popup.unsafe.step2StayBreakers':
+		'HTTP 429, 401, 403, and transport failures disable no-delay mode immediately; 5xx and uncertain replies stay held for review; definite 4xx rejections defer to the bottom for safe pacing.',
+	'popup.unsafe.step3Title': 'Choose action for this no-delay run',
+	'popup.unsafe.step3Desc':
+		'This choice applies only while no-delay mode is active on this browser and does not change your synced default setting.',
+	'popup.unsafe.actionMuteTitle': 'Mute (recommended default)',
+	'popup.unsafe.actionMuteDesc': 'Easier to reverse if you change your mind.',
+	'popup.unsafe.actionBlockTitle': 'Block',
+	'popup.unsafe.actionBlockDesc': 'Stronger restriction on X; higher account-enforcement exposure.',
+	'popup.unsafe.step3TailNote':
+		'When no-delay mode turns off, remaining accounts resume under your synced default action ({defaultAction}) after a safe cooldown.',
+	'popup.unsafe.step4Title': 'Final confirmation',
+	'popup.unsafe.step4Summary':
+		'Run action: {action}. Auto-off below 100 eligible accounts, then resume under synced default ({defaultAction}) after a safe cooldown.',
+	'popup.unsafe.step4Ack':
+		'I understand that removing delays may trigger X rate limits, forced logouts, locks, or account suspension, and I accept this risk.',
+	'popup.unsafe.cancel': 'Cancel',
+	'popup.unsafe.back': 'Back',
+	'popup.unsafe.next': 'Next',
+	'popup.unsafe.enable': 'Enable no-delay mode',
+	'popup.unsafe.errorStale': 'Pacing state changed while reviewing the warning. Close and reopen to try again.',
+	'popup.unsafe.errorBelowThreshold':
+		'Cannot enable: {eligible} eligible accounts remain (more than 100 required).',
+	'popup.unsafe.errorFailed': 'Could not update no-delay pacing state. Try again.',
 	'popup.advanced.importToolsHeading': 'Import tools',
 	'popup.advanced.mxgaLists': 'MXGA lists',
 	'popup.advanced.importQueue': 'Import block queue',

@@ -40,3 +40,34 @@ test('diagnostics distinguish empty, unavailable and approximate backlog', () =>
 	assert.equal(unapproved.processor, 'account');
 	assert.equal(unapproved.queueSize, 'unknown');
 });
+
+test('diagnostics project bounded unpaced pacing and effective action without leaking grant secrets', () => {
+	const secretSession = 'secret-session-token-xyz';
+	const settings = {
+		mute: true,
+		effectiveAction: 'block',
+		suspendedBlockCollection: false,
+		actionPacing: { mode: 'unpaced', intervalSeconds: 90 },
+		unsafePacing: {
+			enabled: true,
+			action: 'block',
+			session: secretSession,
+			revision: 42,
+			acknowledgedVersion: 1,
+		},
+	};
+	const raw = diagnosticReport('1.4.0', 'chrome', 'ready', 120, settings);
+	assert.ok(!raw.includes(secretSession), 'session identifier must never appear in diagnostics');
+	assert.ok(!raw.includes('acknowledgedVersion'), 'warning version must not appear in diagnostics');
+	assert.ok(!raw.includes('revision'), 'revision must not appear in diagnostics');
+	assert.deepEqual(JSON.parse(raw), {
+		schema: 'bb-plus/1',
+		version: '1.4.0',
+		browserFamily: 'chromium',
+		processor: 'ready',
+		queueSize: '101+',
+		action: 'block',
+		collection: 'enabled',
+		pacing: 'unpaced',
+	});
+});

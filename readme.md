@@ -45,6 +45,16 @@ fixed interval between 45 and 240 seconds. A saved setting applies when the
 next wait is scheduled. The first eligible action can run immediately. Batch
 rests and rate-limit cooldowns apply in both modes.
 
+For large backlogs (**more than 100 eligible queued accounts** after deduplicating
+and purging safelisted, recent 404, and already-handled entries), the **Advanced**
+tab also provides an optional, high-risk **No-delay mode** behind a four-step
+warning wizard. No-delay mode is strictly device-local and bound to the currently
+approved X session; it never synchronises across devices. It uses a run-scoped
+action choice (defaulting to **Mute**) without changing synced preferences,
+automatically returns to safe pacing below 100 eligible accounts with a safe
+cooldown, preserves existing wait timers, and disables immediately on HTTP 429,
+401, 403, or transport failures.
+
 **Switching X accounts** — Open BB-Plus on a signed-in X tab, check the
 numeric account ID and choose **Allow and resume**. Refresh X after approval.
 The extension requires a readable account cookie and matching CSRF header
@@ -99,12 +109,15 @@ BB-Plus can read the public v1 snapshots published by
 
 -   **`blacklist/v1.json`** queues accounts for blocking or muting. BB-Plus keeps
     the X numeric ID and records the verdict, confidence, and first reasons as the
-    queue reason. BB-Plus skips entries without a valid X numeric ID, duplicate IDs,
-    accounts already queued or on either safelist, and accounts marked unavailable
-    in Block History in the past seven days. The preview shows the first ten eligible
-    candidates in rank order and reports when the loaded list falls short. Each MXGA
-    batch joins the end of Block Queue in that order. Queue rows show pending positions
-    and recorded reasons, including MXGA verdicts and confidence when available.
+    queue reason. BB-Plus skips entries without a valid positive numeric X ID,
+    duplicate IDs, accounts already queued or on either safelist, accounts already
+    handled with the same action in Block History, accounts marked unavailable in
+    Block History in the past seven days, and handles mapped to multiple distinct
+    numeric IDs (flagged for manual review). The preview shows the first ten
+    eligible candidates in rank order and reports when the loaded list falls short.
+    Each MXGA batch joins the end of Block Queue in that order. Queue rows show
+    pending positions and recorded reasons, including MXGA verdicts and confidence
+    when available.
 -   **`whitelist/v1.json`** adds accounts to a local safelist. They are never
     blocked, and matching entries are removed from the queue.
 

@@ -62,6 +62,7 @@ Object.assign(globalThis, {
 					case 'pause-account':
 					case 'change_safelist':
 					case 'remove_user_from_history':
+					case 'trip_unsafe_pacing_breaker':
 						return { status: 'SUCCESS' };
 					default:
 						return assert.fail('Unexpected message ' + message.action);
@@ -547,3 +548,79 @@ test('reapproval never rebinds old work and withdrawal invalidates outstanding r
 	assert.equal(account.authorized(a, { ...state, startupConsentVersion: 0 }, true), false);
 	assert.equal(account.authorized(a, { ...state, accountStores: {} }, true), false);
 });
+
+test('unpaced claim effectiveAction overrides synced mute preference for endpoint and History', async () => {
+	mute = true;
+	claim = { status: 'claimed', token: 'fixture-token', user, effectiveAction: 'block', unpaced: true };
+	assert.equal(await consume(), true);
+	assert.deepEqual(requestPaths, ['/i/api/1.1/blocks/create.json']);
+	assert.deepEqual(lastOutcome(), { kind: 'record', state: 0, action: 'block' });
+});
+
+for (const status of [400, 422]) {
+	test(`unpaced definite non-auth HTTP ${status} defers row to tail without stopping the consumer`, async () => {
+		claim = { status: 'claimed', token: 'fixture-token', user, effectiveAction: 'mute', unpaced: true };
+		reply = new Response('bad request', { status });
+		assert.equal(await consume(), true);
+		assert.equal(requestPaths.length, 1);
+		assert.deepEqual(lastOutcome(), { kind: 'defer' });
+		assert.equal(stopped, 0);
+	});
+}
+
+for (const status of [401, 403]) {
+	test(`unpaced HTTP ${status} signals auth breaker`, async () => {
+		claim = { status: 'claimed', token: 'fixture-token', user, effectiveAction: 'mute', unpaced: true };
+		reply = new Response(null, { status });
+		assert.equal(await consume(), false);
+		assert.deepEqual(lastOutcome(), { kind: 'release', breaker: 'auth' });
+	});
+}
+
+test('unpaced HTTP 429 honours x-rate-limit-reset and signals rate breaker', async () => {
+	claim = { status: 'claimed', token: 'fixture-token', user, effectiveAction: 'mute', unpaced: true };
+	const resetSeconds = Math.floor((Date.now() + 600_000) / 1000);
+	reply = new Response(null, { status: 429, headers: { 'x-rate-limit-reset': String(resetSeconds) } });
+	assert.equal(await consume(), false);
+	const outcome = lastOutcome();
+	assert.equal(outcome.kind, 'release');
+	assert.equal((outcome as { breaker?: string }).breaker, 'rate');
+	assert.ok((outcome as { retryAt: number }).retryAt >= resetSeconds * 1000);
+});
+
+test('unpaced fetch transport/redirect failure signals transport breaker while keeping redirect: error', async () => {
+	claim = { status: 'claimed', token: 'fixture-token', user, effectiveAction: 'mute', unpaced: true };
+	reply = new TypeError('Failed to fetch (redirect blocked)');
+	assert.equal(await consume(), false);
+	const outcome = lastOutcome();
+	assert.equal(outcome.kind, 'hold');
+	assert.equal((outcome as { breaker?: string }).breaker, 'transport');
+	assert.ok((outcome as { retryAt?: number }).retryAt !== undefined);
+});
+
+for (const [status, expectedReason] of [[401, 'auth'], [403, 'auth'], [429, 'rate']] as const) {
+	test(`manual Undo HTTP ${status} trips the no-delay breaker (${expectedReason})`, async t => {
+		const elements: Array<{ onclick?: () => void; remove: () => void }> = [];
+		Object.assign(document, {
+			getElementById: () => ({ appendChild() {} }),
+			createElement: () => {
+				const element = { append() {}, appendChild() {}, remove() {} };
+				elements.push(element);
+				return element;
+			},
+		});
+		showBlockPopups = true;
+		t.after(() => { showBlockPopups = false; });
+		assert.equal(await consume(), true);
+		elements[4].onclick!();
+		reply = new Response(null, { status, headers: status === 429 ? { 'retry-after': '300' } : undefined });
+		elements[0].onclick!();
+		await setImmediate();
+		const breakerMsg = messages.find(m => m.action === 'trip_unsafe_pacing_breaker');
+		assert.ok(breakerMsg, `Undo HTTP ${status} must trip unsafe pacing breaker`);
+		assert.equal(breakerMsg.data.reason, expectedReason);
+		if (status === 429) {
+			assert.ok(typeof breakerMsg.data.retryAt === 'number' && breakerMsg.data.retryAt > Date.now());
+		}
+	});
+}

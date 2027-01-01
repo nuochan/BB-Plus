@@ -103,6 +103,10 @@ export const [
 	ClearQueueAction,
 	RemoveFromQueueAction,
 	RetryHeldQueueAction,
+	EnableUnsafePacingAction,
+	DisableUnsafePacingAction,
+	GetUnsafePacingStatusAction,
+	TripUnsafePacingBreakerAction,
 ] = [
 	'is_verified',
 	'add_user_to_history',
@@ -119,6 +123,10 @@ export const [
 	'clear_queue',
 	'remove_from_queue',
 	'retry_held_queue',
+	'enable_unsafe_pacing',
+	'disable_unsafe_pacing',
+	'get_unsafe_pacing_status',
+	'trip_unsafe_pacing_breaker',
 ];
 export const SuccessStatus: SuccessStatus = 'SUCCESS';
 export const ErrorStatus: ErrorStatus = 'ERROR';

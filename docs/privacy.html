@@ -25,7 +25,7 @@
 	</head>
 	<body id="top">
 		<!-- Synced counterparts: privacy.md, docs/privacy.html, docs/zh-Hans/privacy.html -->
-		<!-- privacy-source-sha256: 59e46bee4a09445535a0cd36a0e1f445a69c8ea858cc45745f26488291450cf5 -->
+		<!-- privacy-source-sha256: 331d102a83a5ce736dafaa92faa7ac240c24f04bf348b13edab36d6d03ba350b -->
 		<main class="policy">
 			<div class="policy-bar">
 				<a class="policy-home" href="./">
@@ -43,7 +43,7 @@
 
 			<h1>BB-Plus Privacy Policy</h1>
 			<p class="muted">
-				Last updated: <time datetime="2026-12-31">31 December 2026</time>.
+				Last updated: <time datetime="2027-01-01">1 January 2027</time>.
 			</p>
 
 			<p>
@@ -85,10 +85,13 @@
 					<strong>Settings and local state.</strong> Settings and the manually
 					maintained safelist use browser sync and may be copied to other devices.
 					The queue, block history (including the action type when recorded),
-					aggregate toolbar count, and imported Make X Great Again account IDs are
-					kept in extension local storage and IndexedDB. When you import an MXGA
-					blacklist, BB-Plus checks the safelists and recent unavailable results
-					in local History before adding accounts to the queue.
+					aggregate toolbar count, device-local no-delay pacing state
+					(session-bound override choice, warning version, and auto-disable
+					reason, never synchronized across devices), and imported Make X Great
+					Again account IDs are kept in extension local storage and IndexedDB.
+					When you import an MXGA blacklist or enable no-delay mode, BB-Plus
+					checks the safelists, local queue, and local History before queueing
+					or processing accounts.
 				</li>
 			</ul>
 
@@ -96,8 +99,9 @@
 			<p>Troubleshooting is optional. Each report requires separate, one-time consent.
 				BB-Plus generates a preview locally with extension version, browser family,
 				approximate queue size, processor state (including X session readiness),
-				action mode, collection status and pacing. It excludes account details, URLs,
-				credentials and raw logs. BB-Plus does not save or upload the report.
+				action mode, collection status and pacing (randomized, fixed, or unpaced).
+				It excludes account details, URLs, credentials, session identifiers, and raw logs.
+				BB-Plus does not save or upload the report.
 				Declining has no effect on normal operation. Discarding or closing clears
 				the preview. If you choose Copy, your clipboard and any copies you share
 				are outside BB-Plus control. Public issue posts can be read by anyone.</p>
