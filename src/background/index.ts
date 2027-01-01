@@ -23,9 +23,22 @@ import {
 	ChangeSafelistAction,
 	ImportQueueAction,
 	MatchHistoryCountAction,
+	ClearQueueAction,
+	RemoveFromQueueAction,
+	RetryHeldQueueAction,
+	EnableUnsafePacingAction,
+	DisableUnsafePacingAction,
+	GetUnsafePacingStatusAction,
+	TripUnsafePacingBreakerAction,
 	HistoryStateBlocked,
 	HistoryStateUnblocked,
 } from '../constants';
+import {
+	isUnsafePacingAuthorized,
+	normalizeUnsafePacing,
+	UnsafePacingKey,
+	UnsafePacingWarningVersion,
+} from '../models/unsafe_pacing';
 import { BlockCounter } from '../models/block_counter';
 import { mergeIds, normalizeXUserId } from '../models/mxga';
 import { validateQueueAccounts } from '../models/import_lists';
@@ -38,15 +51,23 @@ import {
 	AddImportedUsersToQueue,
 	CheckDbIsUserLegacyVerified,
 	ClearLocalData,
+	ClearQueue,
 	ClaimUserFromQueue,
+	DeactivateUnsafePacingForAccount,
+	DisableUnsafePacing,
+	EnableUnsafePacing,
 	BeginQueuedAction,
 	FinishQueuedAction,
 	PopulateVerifiedDb,
 	PruneHistory,
 	ReadConfirmedQueueCount,
+	ReadQueueControlMeta,
 	retainCooldown,
+	RetainUnpacedCooldownBeforeReset,
 	RemoveUserFromHistory,
 	RemoveUsersFromQueue,
+	RetryHeldQueueUser,
+	TripUnsafePacingBreaker,
 	WholeHistory,
 } from './db';
 
@@ -205,6 +226,7 @@ async function changeImportLists(change: SafelistChange | {
 	}
 }
 
+const popupPageUrl = api.runtime.getURL('src/popup/index.html');
 const mxgaImportPage = api.runtime.getURL('src/pages/import/index.html');
 const queueImportPage = api.runtime.getURL('src/pages/queue/index.html');
 const historyPage = api.runtime.getURL('src/pages/history/index.html');
@@ -228,14 +250,24 @@ api.runtime.onMessage.addListener((m, s, r) => {
 			const state = await accountState();
 			const binding = message.binding ?? null;
 			const completing = message.action === FinishQueueAction || message.action === RemoveFromHistoryAction;
-			const shared = [ConsentGranted, ConsentWithdrawn, IsVerifiedAction, 'approve-account', 'pause-account'].includes(message.action)
+			const shared = [
+				ConsentGranted,
+				ConsentWithdrawn,
+				IsVerifiedAction,
+				'approve-account',
+				'pause-account',
+				GetUnsafePacingStatusAction,
+				EnableUnsafePacingAction,
+				DisableUnsafePacingAction,
+			].includes(message.action)
 				|| (message.action === ChangeSafelistAction && message.data?.kind !== 'mxga-add');
 			if (!shared && !authorized(binding, state, completing)) throw new Error('Account approval required');
 			const scope = binding?.key ?? '';
 			switch (message?.action) {
 				case 'pause-account':
 					if (sender.id !== api.runtime.id) throw new Error('Invalid sender');
-					if (authorized(binding, state)) {
+					if (authorized(binding, state) && state.activeAccount) {
+						await DeactivateUnsafePacingForAccount(state.activeAccount.key, state.activeAccount.session, 'manual');
 						blockCounter.cancelRefresh();
 						await api.storage.local.set({ activeAccount: null, BlockCounter: 0, BlockCounterApplied: 0 });
 					}
@@ -243,13 +275,20 @@ api.runtime.onMessage.addListener((m, s, r) => {
 					break;
 				case 'approve-account': {
 					await requireStartupConsent();
-					if (sender.id !== api.runtime.id || sender.url !== api.runtime.getURL('src/popup/index.html')) {
+					if (sender.id !== api.runtime.id || sender.url !== popupPageUrl) {
 						throw new Error('Invalid approval sender');
 					}
 					const { actor, tab } = message.data;
 					if (!isValidUserId(actor) || !Number.isInteger(tab) ||
 						await api.tabs.sendMessage(tab, { action: 'bb-plus-actor' }, { frameId: 0 }) !== actor) {
 						throw new Error('Refresh X to verify the account');
+					}
+					if (state.activeAccount?.key && state.activeAccount?.session) {
+						await DeactivateUnsafePacingForAccount(
+							state.activeAccount.key,
+							state.activeAccount.session,
+							'manual',
+						);
 					}
 					const key = state.accountStores[actor] || crypto.randomUUID();
 					const activeAccount = { actor, key, session: crypto.randomUUID() };
@@ -259,6 +298,125 @@ api.runtime.onMessage.addListener((m, s, r) => {
 						BlockCounter: count, BlockCounterApplied: count,
 					});
 					response = { status: SuccessStatus, result: true };
+					break;
+				}
+				case GetUnsafePacingStatusAction: {
+					const page = sender.url?.split(/[?#]/)[0];
+					if (sender.id !== api.runtime.id || page !== popupPageUrl) {
+						throw new Error('Invalid no-delay status sender.');
+					}
+					const local = await api.storage.local.get({
+						...StartupConsentDefaults,
+						[LocalResetPendingKey]: false,
+						[UnsafePacingKey]: null,
+					});
+					const grant = normalizeUnsafePacing(local[UnsafePacingKey]);
+					if (!authorized(state.activeAccount, state)) {
+						response = {
+							status: SuccessStatus,
+							result: {
+								hasAccount: false,
+								authorized: false,
+								grant,
+								minAuthorizedRevision: 0,
+								eligibleCount: 0,
+							},
+						};
+						break;
+					}
+					const meta = await ReadQueueControlMeta(state.activeAccount.key);
+					const isAuth = isUnsafePacingAuthorized(grant, {
+						consentValid: hasStartupConsent(local),
+						resetPending: local[LocalResetPendingKey] === true,
+						activeSession: state.activeAccount.session,
+						minAuthorizedRevision: meta.minAuthorizedRevision,
+					});
+					response = {
+						status: SuccessStatus,
+						result: {
+							hasAccount: true,
+							authorized: isAuth,
+							grant,
+							minAuthorizedRevision: meta.minAuthorizedRevision,
+							eligibleCount: meta.eligibleCount,
+						},
+					};
+					break;
+				}
+				case EnableUnsafePacingAction: {
+					const page = sender.url?.split(/[?#]/)[0];
+					if (sender.id !== api.runtime.id || page !== popupPageUrl) {
+						throw new Error('Invalid no-delay enable sender.');
+					}
+					await requireStartupConsent();
+					const local = await api.storage.local.get({
+						[LocalResetPendingKey]: false,
+						mxgaWhitelist: [] as string[],
+					});
+					if (local[LocalResetPendingKey]) {
+						throw new Error('Local data reset is in progress.');
+					}
+					if (!authorized(state.activeAccount, state)) {
+						throw new Error('Account approval required');
+					}
+					const { action: chosenAction, expectedRevision, acknowledgedVersion } = message.data ?? {};
+					if (
+						(chosenAction !== 'mute' && chosenAction !== 'block') ||
+						typeof expectedRevision !== 'number' ||
+						!Number.isSafeInteger(expectedRevision) ||
+						expectedRevision < 0 ||
+						acknowledgedVersion !== UnsafePacingWarningVersion
+					) {
+						throw new Error('Invalid no-delay acknowledgement payload.');
+					}
+					const { unblocked } = await api.storage.sync.get({ unblocked: {} });
+					const safelisted = new Set([...Object.keys(unblocked), ...(local.mxgaWhitelist as string[])]);
+					const enableResult = await EnableUnsafePacing(state.activeAccount.key, {
+						action: chosenAction,
+						expectedRevision,
+						session: state.activeAccount.session,
+						safelisted,
+					});
+					response = { status: SuccessStatus, result: enableResult };
+					break;
+				}
+				case DisableUnsafePacingAction: {
+					const page = sender.url?.split(/[?#]/)[0];
+					if (sender.id !== api.runtime.id || page !== popupPageUrl) {
+						throw new Error('Invalid no-delay disable sender.');
+					}
+					if (!authorized(state.activeAccount, state)) {
+						throw new Error('Account approval required');
+					}
+					const disableResult = await DisableUnsafePacing(
+						state.activeAccount.key,
+						state.activeAccount.session,
+						'manual',
+					);
+					response = { status: SuccessStatus, result: disableResult };
+					break;
+				}
+				case TripUnsafePacingBreakerAction: {
+					if (sender.id !== api.runtime.id) {
+						throw new Error('Invalid no-delay breaker sender.');
+					}
+					const reason = message.data?.reason;
+					const retryAt = typeof message.data?.retryAt === 'number' && Number.isFinite(message.data.retryAt)
+						? message.data.retryAt
+						: undefined;
+					if (reason !== 'rate' && reason !== 'auth' && reason !== 'transport') {
+						throw new Error('Invalid no-delay breaker reason.');
+					}
+					const breakerResult = await TripUnsafePacingBreaker(
+						scope,
+						binding?.session ?? state.activeAccount?.session ?? '',
+						reason,
+						retryAt,
+					);
+					if (reason === 'rate' && retryAt !== undefined) {
+						await retainCooldown(retryAt, 'rate');
+					}
+					response = { status: SuccessStatus, result: breakerResult };
 					break;
 				}
 				case ChangeSafelistAction:
@@ -337,6 +495,41 @@ api.runtime.onMessage.addListener((m, s, r) => {
 					break;
 				}
 
+				case ClearQueueAction: {
+					const page = sender.url?.split(/[?#]/)[0];
+					if (sender.id !== api.runtime.id || page !== queueImportPage) {
+						throw new Error('Invalid queue page sender.');
+					}
+					response = { status: SuccessStatus, result: await ClearQueue(scope) };
+					break;
+				}
+
+				case RemoveFromQueueAction: {
+					const page = sender.url?.split(/[?#]/)[0];
+					if (sender.id !== api.runtime.id || page !== queueImportPage) {
+						throw new Error('Invalid queue page sender.');
+					}
+					const userIds = message.data?.userIds;
+					if (!Array.isArray(userIds) || !userIds.every((id: unknown) => typeof id === 'string' && id.length > 0)) {
+						throw new Error('Invalid queue user IDs.');
+					}
+					response = { status: SuccessStatus, result: await RemoveUsersFromQueue(userIds, scope) };
+					break;
+				}
+
+				case RetryHeldQueueAction: {
+					const page = sender.url?.split(/[?#]/)[0];
+					if (sender.id !== api.runtime.id || page !== queueImportPage) {
+						throw new Error('Invalid queue page sender.');
+					}
+					const userId = message.data?.userId;
+					if (typeof userId !== 'string' || !userId) {
+						throw new Error('Invalid queue user ID.');
+					}
+					response = { status: SuccessStatus, result: await RetryHeldQueueUser(userId, scope) };
+					break;
+				}
+
 				case MatchHistoryCountAction: {
 					if (sender.id !== api.runtime.id || sender.url?.split(/[?#]/)[0] !== historyPage) {
 						throw new Error('Invalid History sender.');
@@ -402,6 +595,9 @@ async function updateStartupConsent(granted: boolean): Promise<void> {
 		await api.storage.local.set({ startupConsentVersion: StartupConsentVersion });
 		void PopulateVerifiedDb().catch(() => console.error(logstr, 'unable to enable legacy verification'));
 	} else {
+		await RetainUnpacedCooldownBeforeReset().catch(error =>
+			console.error(logstr, 'could not retain unpaced turn-off cooldown before reset', error),
+		);
 		await api.storage.local.set({ ...StartupConsentDefaults, canLoad: false, [LocalResetPendingKey]: true });
 		blockCounter.cancelRefresh();
 		await ClearLocalData();

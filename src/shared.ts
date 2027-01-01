@@ -1,5 +1,6 @@
 import { actorCookie, authorized, documentBinding, pin, accountState } from './models/account';
 import { DefaultPacing } from './models/pacing';
+import { parseServerResetDeadline } from './models/unsafe_pacing';
 import { QueueConsumer } from './models/queue_consumer';
 import { hasStartupConsent, StartupConsentDefaults, StartupConsentVersion } from './models/startup_consent';
 import {
@@ -39,6 +40,7 @@ import {
 	QueueBegin,
 	QueueFinish,
 	QueuePush,
+	tripUnsafePacingBreaker,
 	RefId,
 	getUserName,
 	getScreenName,
@@ -249,6 +251,7 @@ async function unblockUser(
 						if (!sameSession(epoch) && !response.ok) return;
 						if (response.status === 401 || response.status === 403) {
 							clearActionHeaders();
+							void tripUnsafePacingBreaker('auth');
 							// user has been logged out, we need to stop queue and re-add
 							MakeToast(
 								t(locale, mute ? 'toast.undoLoggedOutMute' : 'toast.undoLoggedOutBlock', {
@@ -261,6 +264,23 @@ async function unblockUser(
 								`user is logged out, failed to un${
 									mute ? 'mute' : 'block'
 								} user.`,
+							);
+						} else if (response.status === 429) {
+							const retryAt = Math.max(
+								consumer.cooldownUntil(),
+								parseServerResetDeadline(response.headers) ?? 0,
+							);
+							void tripUnsafePacingBreaker('rate', retryAt);
+							consumer.deferUntil(retryAt);
+							MakeToast(
+								t(locale, mute ? 'toast.undoHttpErrorMute' : 'toast.undoHttpErrorBlock', {
+									screenName: user.screen_name,
+								}),
+								config,
+							);
+							console.warn(
+								logstr,
+								`rate limited while attempting to un${mute ? 'mute' : 'block'} ${FormatLegacyName(user)}`,
 							);
 						} else if (response.status === 404) {
 							MakeToast(
@@ -329,13 +349,19 @@ async function unblockUser(
 	});
 }
 
-function showCompletedAction(epoch: symbol, { user, user_id }: BlockUser, config: Config) {
+function showCompletedAction(
+	epoch: symbol,
+	{ user, user_id }: BlockUser,
+	config: Config,
+	effectiveAction: HistoryAction,
+) {
 	const locale = resolveActiveLocale(config.language);
+	const isMute = effectiveAction === 'mute';
 	const name = user.name.length > 25 ? user.name.substring(0, 23).trim() + '...' : user.name;
 	const undo = document.createElement('button');
 	undo.textContent = t(locale, 'toast.undo');
 	undo.onclick = () => {
-		unblockUser(epoch, user, user_id, config.mute).catch(() => console.error(logstr, 'unblock failed'));
+		unblockUser(epoch, user, user_id, isMute).catch(() => console.error(logstr, 'unblock failed'));
 		undo.remove();
 	};
 	const account = document.createElement('a');
@@ -344,7 +370,7 @@ function showCompletedAction(epoch: symbol, { user, user_id }: BlockUser, config
 	const span = document.createElement('span');
 	span.append(
 		...buildTemplateParts(
-			t(locale, config.mute ? 'toast.mutedUser' : 'toast.blockedUser'),
+			t(locale, isMute ? 'toast.mutedUser' : 'toast.blockedUser'),
 			{ name },
 			{ account },
 		),
@@ -531,7 +557,7 @@ async function checkBlockQueue(): Promise<boolean> {
 	}
 
 	try {
-		return await blockUser(epoch, claim.user, claim.token);
+		return await blockUser(epoch, claim.user, claim.token, claim.unpaced === true, claim.effectiveAction);
 	} catch (error) {
 		console.error(logstr, 'unexpected error while processing the queue', error);
 		if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== localDataGeneration) return false;
@@ -559,7 +585,13 @@ function confirmedActionAccount(result: unknown): unknown {
 	return id_str ?? rest_id ?? (typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : id);
 }
 
-async function blockUser(epoch: symbol, user: BlockUser, token: string): Promise<boolean> {
+async function blockUser(
+	epoch: symbol,
+	user: BlockUser,
+	token: string,
+	unpaced = false,
+	claimedAction?: HistoryAction,
+): Promise<boolean> {
 	const generation = localDataGeneration;
 	const match = window.location.href.match(twitterWindowRegex);
 	if (!match) {
@@ -587,14 +619,15 @@ async function blockUser(epoch: symbol, user: BlockUser, token: string): Promise
 
 	const root = match[0];
 	const base = root.includes('tweetdeck') ? 'https://api.twitter.com/1.1/' : `${root}/i/api/1.1/`;
-	const url = base + (config.mute ? 'mutes/users/create.json' : 'blocks/create.json');
-	const verb = config.mute ? 'mute' : 'block';
+	const effectiveAction: HistoryAction = unpaced && claimedAction ? claimedAction : (config.mute ? 'mute' : 'block');
+	const url = base + (effectiveAction === 'mute' ? 'mutes/users/create.json' : 'blocks/create.json');
+	const verb = effectiveAction;
 	if (!sameSession(epoch)) {
 		await QueueFinish(token, { kind: 'release' }, user.user_id);
 		return false;
 	}
 
-	const sendBy = await QueueBegin(token, config.mute ? 'mute' : 'block');
+	const sendBy = await QueueBegin(token, effectiveAction);
 	const allowed = await accountState().then(state => authorized(documentBinding(), state), () => false);
 	const sessionHeaders = getActionHeaders();
 	if (generation !== localDataGeneration) return false;
@@ -625,7 +658,7 @@ async function blockUser(epoch: symbol, user: BlockUser, token: string): Promise
 	} catch {
 		if (generation !== localDataGeneration) return false;
 		const retryAt = Date.now() + DefaultPacing.perBlockMaxMs;
-		await finish({ kind: 'hold', retryAt });
+		await finish({ kind: 'hold', retryAt, ...(unpaced ? { breaker: 'transport' } : {}) });
 		if (generation !== localDataGeneration) return false;
 		consumer.deferUntil(retryAt);
 		console.warn(logstr, 'The queued request was interrupted. Review the held account in Block Queue.');
@@ -642,7 +675,7 @@ async function blockUser(epoch: symbol, user: BlockUser, token: string): Promise
 		}
 		clearActionHeaders();
 		await api.storage.local.set({ [EventKey]: { type: UserLogoutEvent } });
-		await finish({ kind: 'release' });
+		await finish({ kind: 'release', ...(unpaced ? { breaker: 'auth' } : {}) });
 		consumer.stop();
 		console.log(logstr, 'user is logged out, queue consumer has been halted.');
 		return false;
@@ -653,13 +686,24 @@ async function blockUser(epoch: symbol, user: BlockUser, token: string): Promise
 		return false;
 	}
 	if (response.status === 429) {
-		const retryAt = consumer.cooldownUntil();
-		await finish({ kind: 'release', retryAt });
+		const retryAt = Math.max(
+			consumer.cooldownUntil(),
+			parseServerResetDeadline(response.headers) ?? 0,
+		);
+		await finish({ kind: 'release', retryAt, ...(unpaced ? { breaker: 'rate' } : {}) });
 		consumer.deferUntil(retryAt);
 		console.warn(logstr, 'rate limited by x.com. Queue delivery has paused.');
 		return false;
 	}
 	if (!response.ok) {
+		if (unpaced && response.status >= 400 && response.status < 500) {
+			await finish({ kind: 'defer' });
+			console.warn(
+				logstr,
+				`deferred ${FormatLegacyName(user.user)} to the bottom of the queue after HTTP ${response.status} during no-delay mode.`,
+			);
+			return true;
+		}
 		await finish({ kind: 'hold' });
 		throw new Error(`The ${verb} returned HTTP ${response.status}. Its outcome requires review.`);
 	}
@@ -672,17 +716,17 @@ async function blockUser(epoch: symbol, user: BlockUser, token: string): Promise
 		throw error;
 	}
 
-	await finish({ kind: 'record', state: HistoryStateBlocked, action: verb });
+	await finish({ kind: 'record', state: HistoryStateBlocked, action: effectiveAction });
 	if (generation !== localDataGeneration) return false;
 	console.log(
 		logstr,
-		`${config.mute ? 'mut' : 'block'}ed ${FormatLegacyName(user.user)} due to ${
+		`${effectiveAction === 'mute' ? 'mut' : 'block'}ed ${FormatLegacyName(user.user)} due to ${
 			ReasonMap?.[user.reason] ?? user?.external_reason
 		}.`,
 	);
 	if (config.showBlockPopups && sameSession(epoch)) {
 		try {
-			showCompletedAction(epoch, user, config);
+			showCompletedAction(epoch, user, config, effectiveAction);
 		} catch {
 			console.error(logstr, 'could not show the completed action');
 		}

@@ -1,6 +1,6 @@
 # BB-Plus Privacy Policy
 
-Last updated: 31 December 2026.
+Last updated: 1 January 2027.
 
 BB-Plus is an unofficial, open-source fork of
 [Blue Blocker](https://github.com/kheina-com/Blue-Blocker). It is not affiliated with
@@ -29,18 +29,20 @@ This policy describes what BB-Plus handles when you use it.
   synchronized storage and may be synchronized by the browser across devices
   using the browser's sync service. The manually maintained safelist is also synchronized.
   The queue, block history (including the action type when recorded), aggregate
-  toolbar count, and imported Make X Great Again account IDs are kept
-  in extension local storage and IndexedDB. When you import an MXGA blacklist,
-  BB-Plus checks the safelists and recent unavailable results in local History
-  before adding accounts to the queue.
+  toolbar count, device-local no-delay pacing state (session-bound override
+  choice, warning version, and auto-disable reason, never synchronized across
+  devices), and imported Make X Great Again account IDs are kept
+  in extension local storage and IndexedDB. When you import an MXGA blacklist or
+  enable no-delay mode, BB-Plus checks the safelists, local queue, and local
+  History before queueing or processing accounts.
 
 ## Optional diagnostic reports
 
 Troubleshooting is optional. Each report requires separate, one-time consent.
 BB-Plus generates a preview locally with extension version, browser family,
 approximate queue size, processor state (including X session readiness),
-action mode, collection status and pacing. It excludes account details, URLs,
-credentials and raw logs. BB-Plus does not save or upload the report.
+action mode, collection status and pacing (randomized, fixed, or unpaced). It excludes account details, URLs,
+credentials, session identifiers, and raw logs. BB-Plus does not save or upload the report.
 Declining has no effect on normal operation. Discarding or closing clears
 the preview. If you choose Copy, your clipboard and any copies you share
 are outside BB-Plus control. Public issue posts can be read by anyone.

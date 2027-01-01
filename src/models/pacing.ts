@@ -154,6 +154,10 @@ export class BlockPacing {
 		return randLog(this.bounds.cooldownMinMs, this.bounds.cooldownMaxMs, this.rng);
 	}
 
+	restDelay(): number {
+		return randLog(this.bounds.restMinMs, this.bounds.restMaxMs, this.rng);
+	}
+
 	capPauseDelay(): number {
 		return randLog(this.bounds.capPauseMinMs, this.bounds.capPauseMaxMs, this.rng);
 	}

@@ -49,6 +49,10 @@ timeline. It is a maintained fork of the unmaintained Blue Blocker project.
 -   Silent mode hides all popups.
 -   Optional third-party integrations, behind a blocking, versioned warning; they are
     off by default and revocable.
+-   Optional high-risk, device-local no-delay mode for large queues (over 100
+    eligible accounts), gated behind a four-step warning; it never syncs across
+    devices, auto-disables below 100 accounts with a safe cooldown, and trips
+    immediately on X rate-limit or auth responses.
 
 **Open source**
 

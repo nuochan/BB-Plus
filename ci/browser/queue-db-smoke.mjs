@@ -53,17 +53,40 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
         { user_id: '1002', user: { name: 'Second account', screen_name: 'second' }, reason: 2 },
       ];
       let failCleanup = false;
+      let failUnsafeWrite = false;
       let cleanupAttempts = 0;
       let startupConsentVersion = 0;
       let legacyHistoryEvent = null;
+      let activeAccount = null;
+      let accountStores = {};
+      let unsafePacing = null;
+      let localResetPending = false;
       globalThis.queueTestExtensionApi = {
         runtime: {},
         storage: {
           sync: { get: async options => ({ ...options, actionPacing: { mode: 'fixed', intervalSeconds: 45 } }) },
           local: {
-            get: async defaults => ({ ...defaults, BlockQueue: legacyQueue, startupConsentVersion, MultiTabEvent: legacyHistoryEvent }),
-            remove: async key => { if (key === 'MultiTabEvent') legacyHistoryEvent = null; },
+            get: async defaults => ({
+              ...defaults,
+              BlockQueue: legacyQueue,
+              startupConsentVersion,
+              MultiTabEvent: legacyHistoryEvent,
+              activeAccount,
+              accountStores,
+              unsafePacing,
+              bbPlusLocalResetPending: localResetPending,
+            }),
+            remove: async key => {
+              if (key === 'MultiTabEvent') legacyHistoryEvent = null;
+            },
             set: async items => {
+              if (Object.hasOwn(items, 'unsafePacing')) {
+                if (failUnsafeWrite) throw new Error('fixture unsafePacing write failed');
+                unsafePacing = items.unsafePacing;
+              }
+              if (Object.hasOwn(items, 'activeAccount')) activeAccount = items.activeAccount;
+              if (Object.hasOwn(items, 'accountStores')) accountStores = items.accountStores;
+              if (Object.hasOwn(items, 'bbPlusLocalResetPending')) localResetPending = items.bbPlusLocalResetPending;
               if (!Object.hasOwn(items, 'BlockQueue')) return;
               cleanupAttempts++;
               if (failCleanup) throw new Error('fixture storage write failed');
@@ -598,6 +621,201 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       } finally {
         Date.now = originalNow;
       }
+      let unsafePacingChecks;
+      Date.now = () => importTime;
+      try {
+        const uScope = 'unpaced-scope';
+        const session = 'sess-unpaced-1';
+        activeAccount = { actor: '999', key: uScope, session };
+        accountStores = { '999': uScope };
+        unsafePacing = null;
+        localResetPending = false;
+        const makeBatch = (start, count) => Array.from({ length: count }, (_, idx) => ({
+          user_id: String(start + idx),
+          user: { name: 'U ' + (start + idx), screen_name: 'u_' + (start + idx) },
+          reason: 1,
+        }));
+        await db.AddImportedUsersToQueue(makeBatch(30001, 102), new Set(), false, uScope);
+        // Set an existing control.notBefore timer to prove EnableUnsafePacing preserves it (L14).
+        const existingNotBefore = importTime + 120_000;
+        const uDb = await new Promise((resolve, reject) => {
+          const req = indexedDB.open('blue-blocker-db:' + uScope, 2);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        await new Promise((resolve, reject) => {
+          const tx = uDb.transaction('block_queue', 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onabort = tx.onerror = () => reject(tx.error);
+          const s = tx.objectStore('block_queue');
+          const r = s.get(['bb-plus', 'delivery']);
+          r.onsuccess = () => {
+            const ctrl = r.result ?? { user_id: ['bb-plus', 'delivery'] };
+            ctrl.notBefore = existingNotBefore;
+            ctrl.waitReason = 'rate';
+            s.put(ctrl);
+          };
+        });
+        uDb.close();
+
+        // N1: stale expectedRevision must fail.
+        const staleAttempt = await db.EnableUnsafePacing(uScope, {
+          action: 'block',
+          expectedRevision: 99,
+          session,
+          safelisted: new Set(),
+          now: importTime,
+        });
+        // N1: failed storage write must advance minAuthorizedRevision fence.
+        failUnsafeWrite = true;
+        const storageFailAttempt = await db.EnableUnsafePacing(uScope, {
+          action: 'block',
+          expectedRevision: 0,
+          session,
+          safelisted: new Set(),
+          now: importTime,
+        });
+        failUnsafeWrite = false;
+        const metaAfterFence = await db.ReadQueueControlMeta(uScope);
+
+        // Now enable cleanly at the fenced revision.
+        const enableOk = await db.EnableUnsafePacing(uScope, {
+          action: 'block',
+          expectedRevision: metaAfterFence.minAuthorizedRevision,
+          session,
+          safelisted: new Set(),
+          now: importTime,
+        });
+        // L14: existing control.notBefore must remain intact.
+        const claimWhileOldTimer = await db.ClaimUserFromQueue(uScope);
+        // Advance past existingNotBefore.
+        importTime = existingNotBefore + 1;
+
+        // B1: unpaced skips 50_000 ms floor AND ordinaryGap; consecutive claims run at same timestamp.
+        const c1 = await db.ClaimUserFromQueue(uScope);
+        if (c1.status !== 'claimed') throw new Error('Expected unpaced claim c1');
+        const b1 = await db.BeginQueuedAction(c1.token, c1.effectiveAction, uScope);
+        if (!b1) throw new Error('Expected unpaced begin b1');
+        await db.FinishQueuedAction(c1.token, { kind: 'record', state: 0, action: 'block' }, c1.user.user_id, uScope);
+        const c2 = await db.ClaimUserFromQueue(uScope);
+        if (c2.status !== 'claimed') throw new Error('Expected immediate unpaced claim c2 (no 50s floor / no ordinaryGap)');
+        // N7: defer c2 (definite 4xx) to tail and verify unpaced skips it.
+        await db.BeginQueuedAction(c2.token, c2.effectiveAction, uScope);
+        await db.FinishQueuedAction(c2.token, { kind: 'defer' }, c2.user.user_id, uScope);
+        // Now 100 eligible remain (30003..30102); 30002 is unpacedDeferred at tail.
+        const c3 = await db.ClaimUserFromQueue(uScope);
+        if (c3.status !== 'claimed') throw new Error('Expected unpaced claim c3 at exact 100 eligible');
+
+        // B2 / N3: simulate accumulated owedPause='cap' surviving an unpaced afterSuccess and consumed on turn-off.
+        const uDb2 = await new Promise((resolve, reject) => {
+          const req = indexedDB.open('blue-blocker-db:' + uScope, 2);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        await new Promise((resolve, reject) => {
+          const tx = uDb2.transaction('block_queue', 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onabort = tx.onerror = () => reject(tx.error);
+          const s = tx.objectStore('block_queue');
+          const r = s.get(['bb-plus', 'delivery']);
+          r.onsuccess = () => {
+            const ctrl = r.result;
+            ctrl.owedPause = 'cap';
+            s.put(ctrl);
+          };
+        });
+        uDb2.close();
+
+        // Add 2 more rows so c3 completion stays >= 100 eligible first, verifying owedPause survives afterSuccess.
+        await db.AddImportedUsersToQueue(makeBatch(30201, 2), new Set(), false, uScope);
+        await db.BeginQueuedAction(c3.token, c3.effectiveAction, uScope);
+        await db.FinishQueuedAction(c3.token, { kind: 'record', state: 0, action: 'block' }, c3.user.user_id, uScope);
+        const metaAfterSuccess = await db.ReadQueueControlMeta(uScope);
+
+        // N2: RemoveUsersFromQueue dropping eligible below 100 must atomically invalidate grant & consume owedPause='cap'.
+        const toRemove = ['30201', '30202', '30004'];
+        await db.RemoveUsersFromQueue(toRemove, uScope);
+        const metaAfterDrop = await db.ReadQueueControlMeta(uScope);
+        const waitAfterCapDrop = await db.ClaimUserFromQueue(uScope);
+        // Refill above 100 with stale grant object restored -> minAuthorizedRevision must reject revival (N2).
+        const staleGrantCopy = { ...enableOk.grant };
+        unsafePacing = staleGrantCopy;
+        await db.AddImportedUsersToQueue(makeBatch(30301, 10), new Set(), false, uScope);
+        importTime = waitAfterCapDrop.retryAt + 1;
+        const claimAfterRefill = await db.ClaimUserFromQueue(uScope);
+        if (claimAfterRefill.status === 'claimed') {
+          await db.FinishQueuedAction(claimAfterRefill.token, { kind: 'release' }, claimAfterRefill.user.user_id, uScope);
+        }
+
+        // B5 / C6: DeactivateUnsafePacingForAccount sets direct account-scoped control.notBefore.
+        const metaBeforeReenable = await db.ReadQueueControlMeta(uScope);
+        const reEnable = await db.EnableUnsafePacing(uScope, {
+          action: 'mute',
+          expectedRevision: metaBeforeReenable.minAuthorizedRevision,
+          session,
+          safelisted: new Set(),
+          now: importTime,
+        });
+        await db.DeactivateUnsafePacingForAccount(uScope, session, 'manual', importTime);
+        const waitAfterDeactivate = await db.ClaimUserFromQueue(uScope);
+
+        // B5: RetainUnpacedCooldownBeforeReset persists anonymous cooldown before withdrawal reset.
+        importTime = waitAfterDeactivate.retryAt + 1;
+        const metaBeforeWithdraw = await db.ReadQueueControlMeta(uScope);
+        await db.EnableUnsafePacing(uScope, {
+          action: 'mute',
+          expectedRevision: metaBeforeWithdraw.minAuthorizedRevision,
+          session,
+          safelisted: new Set(),
+          now: importTime,
+        });
+        await db.RetainUnpacedCooldownBeforeReset(importTime);
+        const postResetScope = 'post-reset-scope';
+        await db.AddUserToQueue(
+          { user_id: '39999', user: { name: 'After reset', screen_name: 'after_reset' }, reason: 1 },
+          postResetScope,
+        );
+        const waitAfterReset = await db.ClaimUserFromQueue(postResetScope);
+        const retainedDelayMs = waitAfterReset.status === 'waiting' ? waitAfterReset.retryAt - importTime : 0;
+
+        // N7: verify deferred row 30002 was placed at tail relative to pre-deferral rows.
+        const tailQueue = (await db.WholeQueue(uScope)).map(r => r.user_id);
+
+        unsafePacingChecks = {
+          staleAttempt,
+          storageFailAttempt,
+          metaAfterFence,
+          enableOk,
+          claimWhileOldTimer,
+          existingNotBefore,
+          c1Action: c1.effectiveAction,
+          c1Unpaced: c1.unpaced,
+          c2Id: c2.user.user_id,
+          c3Id: c3.user.user_id,
+          owedPauseSurvived: metaAfterSuccess.owedPause,
+          owedPauseClearedOnDrop: metaAfterDrop.owedPause,
+          revAfterDrop: metaAfterDrop.minAuthorizedRevision,
+          waitAfterCapDrop,
+          capDelayMs: waitAfterCapDrop.retryAt - (existingNotBefore + 1),
+          claimAfterRefillUnpaced: claimAfterRefill.status === 'claimed' ? Boolean(claimAfterRefill.unpaced) : null,
+          reEnableOk: reEnable.ok,
+          waitAfterDeactivate,
+          deactivateDelayMs: waitAfterDeactivate.retryAt - (waitAfterCapDrop.retryAt + 1),
+          waitAfterReset,
+          retainedDelayMs,
+          deferredIndex: tailQueue.indexOf('30002'),
+          tailAnchorIndex: tailQueue.indexOf('30102'),
+        };
+        activeAccount = null;
+        accountStores = {};
+        unsafePacing = null;
+        // Advance importTime past the retained cooldown so subsequent DB tests start unblocked.
+        if (waitAfterReset.status === 'waiting') {
+          importTime = waitAfterReset.retryAt + 1;
+        }
+      } finally {
+        Date.now = originalNow;
+      }
       // Stay beyond the earlier simulated cooldowns when testing new databases.
       Date.now = () => importTime;
       try {
@@ -634,7 +852,7 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       higherVersion.close();
       const failedStart = await importDb();
       const openFailure = await settle(failedStart.ClaimUserFromQueue());
-      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, bulkClear, rankedImport, purgeChecks, openFailure, retainedHistoryIds, undoneState, undoRefreshedTime, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
+      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, bulkClear, rankedImport, purgeChecks, unsafePacingChecks, openFailure, retainedHistoryIds, undoneState, undoRefreshedTime, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
     });
 
     assert.equal(result.legacyVerification.downloadsBeforeConsent, 0, 'neither legacy entry point may fetch before acceptance');
@@ -758,6 +976,29 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       conflictingHandles: 2,
       conflicts: [{ handle: 'shared_conflict', userIds: ['9204', '9205'] }],
     });
+    const up = result.unsafePacingChecks;
+    assert.equal(up.staleAttempt.ok, false, 'N1: stale expectedRevision must fail');
+    assert.equal(up.staleAttempt.reason, 'stale');
+    assert.equal(up.storageFailAttempt.ok, false, 'N1: failed storage write must fail enable');
+    assert.equal(up.storageFailAttempt.reason, 'storage-error');
+    assert.ok(up.metaAfterFence.minAuthorizedRevision >= 2, 'N1: storage error must advance revision fence');
+    assert.equal(up.enableOk.ok, true, 'valid enable above 100 must succeed');
+    assert.deepEqual(up.claimWhileOldTimer, { status: 'waiting', retryAt: up.existingNotBefore }, 'L14: enable must preserve existing control.notBefore');
+    assert.equal(up.c1Action, 'block', 'N4: unpaced claim carries chosen effectiveAction');
+    assert.equal(up.c1Unpaced, true, 'unpaced claim marks unpaced=true');
+    assert.notEqual(up.c3Id, up.c2Id, 'N7: unpaced skips unpacedDeferred row');
+    assert.equal(up.owedPauseSurvived, 'cap', 'B2/N3: owedPause must survive unpaced afterSuccess');
+    assert.equal(up.owedPauseClearedOnDrop, undefined, 'B2/N3: owedPause must be consumed on turn-off');
+    assert.ok(up.revAfterDrop > up.enableOk.revision, 'N2: dropping below 100 must bump minAuthorizedRevision');
+    assert.equal(up.waitAfterCapDrop.status, 'waiting', 'N3: cap owedPause must impose cooldown on turn-off');
+    assert.ok(up.capDelayMs >= 2 * 60 * 60 * 1000 && up.capDelayMs <= 4 * 60 * 60 * 1000, 'N3: cap owedPause cooldown must be in the 2-4 hour capPause band');
+    assert.equal(up.claimAfterRefillUnpaced, false, 'N2: refilling above 100 must never revive invalidated grant');
+    assert.equal(up.reEnableOk, true);
+    assert.equal(up.waitAfterDeactivate.status, 'waiting', 'B5/C6: DeactivateUnsafePacingForAccount must set direct account-scoped cooldown');
+    assert.ok(up.deactivateDelayMs >= 8 * 60 * 1000, 'B5/C6: manual turn-off cooldown must be at least 8 minutes');
+    assert.equal(up.waitAfterReset.status, 'waiting', 'B5: consent withdrawal must retain unpaced turn-off cooldown for future accounts');
+    assert.ok(up.retainedDelayMs >= 8 * 60 * 1000, 'B5: retained withdrawal cooldown must be at least 8 minutes');
+    assert.ok(up.deferredIndex > up.tailAnchorIndex, 'N7: deferred row must sit after prior tail row');
     assert.equal(result.openFailure.error, 'VersionError', 'database open failure must settle the queue claim');
     console.log('Queue database smoke passed: migration, reservation recovery, atomic History, review, cooldown and bulk clear');
   } finally {

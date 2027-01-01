@@ -15,6 +15,10 @@ import {
 	HistoryStateBlocked,
 	ChangeSafelistAction,
 	ImportQueueAction,
+	ClearQueueAction,
+	RemoveFromQueueAction,
+	RetryHeldQueueAction,
+	TripUnsafePacingBreakerAction,
 } from './constants';
 import type { SafelistChange } from './models/safelist';
 import { formatSafelistCsv } from './models/import_lists';
@@ -297,6 +301,57 @@ export async function importQueueAccounts(users: BlockUser[], limit?: number): P
 		throw new Error(response?.message ?? 'Could not save the queue import.');
 	}
 	return response.result;
+}
+
+export async function clearAccountQueue(): Promise<{ inProgress: boolean }> {
+	const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
+		action: ClearQueueAction,
+		binding: documentBinding(),
+		data: null,
+	});
+	if (!response || response.status !== SuccessStatus) {
+		throw new Error(response?.message ?? 'Could not clear the queue.');
+	}
+	return response.result;
+}
+
+export async function removeAccountQueueUsers(userIds: string[]): Promise<boolean> {
+	const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
+		action: RemoveFromQueueAction,
+		binding: documentBinding(),
+		data: { userIds },
+	});
+	if (!response || response.status !== SuccessStatus) {
+		throw new Error(response?.message ?? 'Could not remove accounts from the queue.');
+	}
+	return response.result;
+}
+
+export async function retryHeldAccountQueueUser(userId: string): Promise<boolean> {
+	const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
+		action: RetryHeldQueueAction,
+		binding: documentBinding(),
+		data: { userId },
+	});
+	if (!response || response.status !== SuccessStatus) {
+		throw new Error(response?.message ?? 'Could not retry the queued action.');
+	}
+	return response.result;
+}
+
+export async function tripUnsafePacingBreaker(
+	reason: 'rate' | 'auth' | 'transport',
+	retryAt?: number,
+): Promise<void> {
+	try {
+		await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
+			action: TripUnsafePacingBreakerAction,
+			binding: documentBinding(),
+			data: retryAt !== undefined ? { reason, retryAt } : { reason },
+		});
+	} catch (error) {
+		console.error(logstr, 'could not trip the no-delay pacing breaker', error);
+	}
 }
 
 export function showSafelistStatus(message: string) {

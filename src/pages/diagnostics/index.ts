@@ -1,6 +1,6 @@
 import { activePageKey } from '../../account_page';
 import { api, Browser, DefaultOptions } from '../../constants';
-import { readQueueStatus } from '../../background/db';
+import { ReadQueueControlMeta, readQueueStatus } from '../../background/db';
 import { queueState } from '../../models/queue_status';
 import { sessionReady } from '../../queue_status';
 import {
@@ -8,6 +8,7 @@ import {
 	LocalResetPendingKey,
 	StartupConsentDefaults,
 } from '../../models/startup_consent';
+import { isUnsafePacingAuthorized, UnsafePacingKey } from '../../models/unsafe_pacing';
 import { diagnosticReport } from '../../models/diagnostics';
 import {
 	applyDocumentI18n,
@@ -64,8 +65,8 @@ async function permitted() {
 async function processor() {
 	try {
 		const key = await activePageKey();
-		if (!key) return { state: 'account', count: -1 };
-		const snapshot = await readQueueStatus(key);
+		if (!key) return { state: 'account', count: -1, minAuthorizedRevision: 0 };
+		const [snapshot, meta] = await Promise.all([readQueueStatus(key), ReadQueueControlMeta(key)]);
 		const now = Date.now();
 		const ready =
 			queueState(snapshot, now, false) === 'session' &&
@@ -73,9 +74,13 @@ async function processor() {
 				sessionReady(),
 				new Promise<boolean>(resolve => window.setTimeout(() => resolve(false), 1500)),
 			]));
-		return { state: queueState(snapshot, now, ready), count: snapshot.count };
+		return {
+			state: queueState(snapshot, now, ready),
+			count: snapshot.count,
+			minAuthorizedRevision: meta.minAuthorizedRevision,
+		};
 	} catch {
-		return { state: 'unavailable', count: -1 };
+		return { state: 'unavailable', count: -1, minAuthorizedRevision: 0 };
 	}
 }
 
@@ -105,17 +110,38 @@ generate.onclick = async () => {
 			return;
 		}
 		const { mute, actionPacing, suspendedBlockCollection } = DefaultOptions;
-		const [settings, { state, count }] = await Promise.all([
+		const [settings, local, { state, count, minAuthorizedRevision }] = await Promise.all([
 			api.storage.sync.get({ mute, actionPacing, suspendedBlockCollection }),
+			api.storage.local.get({
+				...StartupConsentDefaults,
+				[LocalResetPendingKey]: false,
+				activeAccount: null,
+				[UnsafePacingKey]: null,
+			}),
 			processor(),
 		]);
 		if (!(await permitted()) || request !== revision) return;
+		const activeAccount = local.activeAccount as { session?: string } | null;
+		const rawGrant = local[UnsafePacingKey];
+		const unpaced = isUnsafePacingAuthorized(rawGrant, {
+			consentValid: hasStartupConsent(local),
+			resetPending: local[LocalResetPendingKey] === true,
+			activeSession: typeof activeAccount?.session === 'string' ? activeAccount.session : null,
+			minAuthorizedRevision,
+		});
+		// C5: project strictly bounded enums; never pass session, revision, or raw grant fields.
+		const projectedSettings = {
+			mute: settings.mute,
+			effectiveAction: unpaced ? rawGrant.action : undefined,
+			suspendedBlockCollection: settings.suspendedBlockCollection,
+			actionPacing: { mode: unpaced ? 'unpaced' : settings.actionPacing?.mode },
+		};
 		preview.value = diagnosticReport(
 			api.runtime.getManifest().version,
 			Browser,
 			state,
 			count,
-			settings,
+			projectedSettings,
 		);
 		consent.hidden = true;
 		result.hidden = false;

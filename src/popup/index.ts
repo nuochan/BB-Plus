@@ -1,9 +1,24 @@
 import { accountPrompt } from '../account_page';
-import { api, DefaultOptions, logstr } from '../constants.js';
-import { abbreviate, clearSafelist, commafy, exportSafelist } from '../utilities.js';
+import {
+	api,
+	DefaultOptions,
+	DisableUnsafePacingAction,
+	EnableUnsafePacingAction,
+	GetUnsafePacingStatusAction,
+	logstr,
+	SuccessStatus,
+} from '../constants.js';
+import { abbreviate, clearSafelist, commafy, exportSafelist, notifyQueueReady } from '../utilities.js';
 import { showQueueStatus } from '../queue_status';
 import { FixedIntervalSeconds, normalizeActionPacing } from '../models/pacing.js';
 import { hasStartupConsent, LocalResetPendingKey, StartupConsentDefaults } from '../models/startup_consent.js';
+import {
+	UnsafePacingKey,
+	UnsafePacingThreshold,
+	UnsafePacingWarningVersion,
+	type UnsafeDisableReason,
+	type UnsafePacingState,
+} from '../models/unsafe_pacing.js';
 import {
 	applyDocumentI18n,
 	DefaultLanguage,
@@ -19,6 +34,7 @@ import './style.css';
 let currentLocale: SupportedLocale = resolveActiveLocale(DefaultLanguage);
 let consentUnavailable = false;
 let uninstallFailed = false;
+let rerenderUnsafePacing: (() => void) | null = null;
 
 function formatSeconds(seconds: number | string): string {
 	return t(currentLocale, 'popup.appearance.secondsShort', { seconds });
@@ -229,6 +245,383 @@ function applyPopupLocale(locale: SupportedLocale) {
 		if (status) status.textContent = t(locale, 'popup.consent.stillInstalled');
 	}
 	refreshPopupTimerDisplay();
+	rerenderUnsafePacing?.();
+}
+
+interface UnsafePacingStatusResponse {
+	hasAccount: boolean;
+	authorized: boolean;
+	grant: UnsafePacingState | null;
+	minAuthorizedRevision: number;
+	eligibleCount: number;
+}
+
+interface UnsafePurgeSummary {
+	purged: number;
+	heldConflicts: number;
+	eligibleRemaining: number;
+}
+
+interface UnsafeEnableResponse {
+	ok: boolean;
+	reason?: 'stale' | 'below-threshold' | 'storage-error';
+	revision: number;
+	purgeSummary?: UnsafePurgeSummary;
+	grant?: UnsafePacingState;
+}
+
+async function sendUnsafeMessage<T>(action: string, data?: unknown): Promise<T> {
+	// Direct runtime message without sendMessage()'s 5x retry loop (C3).
+	const response = (await api.runtime.sendMessage({ action, data })) as MessageResponse | undefined;
+	if (!response || response.status !== SuccessStatus) {
+		throw new Error(response?.message || 'request failed');
+	}
+	return response.result as T;
+}
+
+function actionLabel(action: HistoryAction): string {
+	return t(currentLocale, action === 'mute' ? 'popup.unsafe.actionLabelMute' : 'popup.unsafe.actionLabelBlock');
+}
+
+function disableReasonText(reason: UnsafeDisableReason): string {
+	switch (reason) {
+		case 'threshold':
+			return t(currentLocale, 'popup.unsafe.reason.threshold');
+		case 'rate':
+			return t(currentLocale, 'popup.unsafe.reason.rate');
+		case 'auth':
+			return t(currentLocale, 'popup.unsafe.reason.auth');
+		case 'transport':
+			return t(currentLocale, 'popup.unsafe.reason.transport');
+		case 'manual':
+			return t(currentLocale, 'popup.unsafe.reason.manual');
+		case 'error':
+			return t(currentLocale, 'popup.unsafe.reason.error');
+	}
+}
+
+function formatPurgeSummary(summary: UnsafePurgeSummary): string {
+	if (summary.heldConflicts > 0) {
+		return t(currentLocale, 'popup.unsafe.purgeSummaryConflicts', {
+			purged: commafy(summary.purged),
+			conflicts: commafy(summary.heldConflicts),
+			eligible: commafy(summary.eligibleRemaining),
+		});
+	}
+	return t(currentLocale, 'popup.unsafe.purgeSummary', {
+		purged: commafy(summary.purged),
+		eligible: commafy(summary.eligibleRemaining),
+	});
+}
+
+function setupUnsafePacingController(getDefaultAction: () => HistoryAction) {
+	const banner = document.getElementById('unsafe-pacing-banner') as HTMLElement | null;
+	const bannerText = document.getElementById('unsafe-pacing-banner-text') as HTMLElement | null;
+	const disableBannerBtn = document.getElementById('unsafe-pacing-disable-banner') as HTMLButtonElement | null;
+	const wizard = document.getElementById('unsafe-pacing-wizard') as HTMLElement | null;
+	const wizardBadge = document.getElementById('unsafe-wizard-badge') as HTMLElement | null;
+	const progressBar = document.getElementById('unsafe-progress-bar') as HTMLElement | null;
+	const step3TailNote = document.getElementById('unsafe-step3-tail-note') as HTMLElement | null;
+	const step4Summary = document.getElementById('unsafe-step4-summary') as HTMLElement | null;
+	const ackCheckbox = document.getElementById('unsafe-ack-checkbox') as HTMLInputElement | null;
+	const wizardError = document.getElementById('unsafe-wizard-error') as HTMLElement | null;
+	const cancelBtn = document.getElementById('unsafe-wizard-cancel') as HTMLButtonElement | null;
+	const backBtn = document.getElementById('unsafe-wizard-back') as HTMLButtonElement | null;
+	const nextBtn = document.getElementById('unsafe-wizard-next') as HTMLButtonElement | null;
+	const enableBtn = document.getElementById('unsafe-wizard-enable') as HTMLButtonElement | null;
+	const statusLine = document.getElementById('unsafe-pacing-status-line') as HTMLElement | null;
+	const openWizardBtn = document.getElementById('open-unsafe-wizard') as HTMLButtonElement | null;
+	const disablePanelBtn = document.getElementById('unsafe-pacing-disable-panel') as HTMLButtonElement | null;
+	if (
+		!banner ||
+		!bannerText ||
+		!disableBannerBtn ||
+		!wizard ||
+		!wizardBadge ||
+		!progressBar ||
+		!step3TailNote ||
+		!step4Summary ||
+		!ackCheckbox ||
+		!wizardError ||
+		!cancelBtn ||
+		!backBtn ||
+		!nextBtn ||
+		!enableBtn ||
+		!statusLine ||
+		!openWizardBtn ||
+		!disablePanelBtn
+	) {
+		return { refreshStatus: async () => {} };
+	}
+	const stepNodes = [...wizard.querySelectorAll<HTMLElement>('.unsafe-step')];
+	const actionRadios = [...wizard.querySelectorAll<HTMLInputElement>('input[name="unsafe-action"]')];
+
+	let latestStatus: UnsafePacingStatusResponse | null = null;
+	let wizardOpen = false;
+	let wizardStep = 1;
+	let wizardExpectedRevision = 0;
+	let selectedAction: HistoryAction = 'mute';
+	let lastPurgeNote = '';
+	let busy = false;
+
+	const renderWizard = () => {
+		document.body.classList.toggle('unsafe-wizard-open', wizardOpen);
+		wizard.hidden = !wizardOpen;
+		if (!wizardOpen) return;
+
+		const level = wizardStep === 1 ? 'green' : wizardStep <= 3 ? 'yellow' : 'red';
+		wizardBadge.dataset.level = level;
+		wizardBadge.textContent = `${wizardStep} / 4`;
+		progressBar.dataset.level = level;
+		progressBar.style.width = `${wizardStep * 25}%`;
+
+		for (const node of stepNodes) {
+			node.hidden = Number(node.dataset.step) !== wizardStep;
+		}
+		backBtn.hidden = wizardStep === 1;
+		nextBtn.hidden = wizardStep === 4;
+		enableBtn.hidden = wizardStep !== 4;
+		enableBtn.disabled = busy || !ackCheckbox.checked;
+		backBtn.disabled = busy;
+		nextBtn.disabled = busy;
+		cancelBtn.disabled = busy;
+
+		const defaultAction = actionLabel(getDefaultAction());
+		step3TailNote.textContent = t(currentLocale, 'popup.unsafe.step3TailNote', {
+			defaultAction,
+		});
+		step4Summary.textContent = t(currentLocale, 'popup.unsafe.step4Summary', {
+			action: actionLabel(selectedAction),
+			defaultAction,
+		});
+	};
+
+	const renderStatus = () => {
+		const status = latestStatus;
+		if (!status) {
+			banner.hidden = true;
+			openWizardBtn.disabled = true;
+			disablePanelBtn.hidden = true;
+			statusLine.textContent = '';
+			renderWizard();
+			return;
+		}
+
+		const activeAction: HistoryAction = status.grant?.action ?? 'mute';
+		if (status.authorized) {
+			banner.hidden = false;
+			bannerText.textContent = t(currentLocale, 'popup.unsafe.bannerActive', {
+				action: actionLabel(activeAction),
+			});
+		} else {
+			banner.hidden = true;
+		}
+
+		disableBannerBtn.disabled = busy;
+		disablePanelBtn.disabled = busy;
+		disablePanelBtn.hidden = !status.authorized;
+		openWizardBtn.hidden = status.authorized;
+
+		const lines: string[] = [];
+		if (!status.hasAccount) {
+			openWizardBtn.disabled = true;
+			lines.push(t(currentLocale, 'popup.unsafe.statusNoAccount'));
+		} else if (status.authorized) {
+			openWizardBtn.disabled = true;
+			lines.push(
+				t(currentLocale, 'popup.unsafe.statusActive', {
+					action: actionLabel(activeAction),
+					eligible: commafy(status.eligibleCount),
+				}),
+			);
+		} else if (status.eligibleCount <= UnsafePacingThreshold) {
+			openWizardBtn.disabled = true;
+			lines.push(
+				t(currentLocale, 'popup.unsafe.statusBelowThreshold', {
+					eligible: commafy(status.eligibleCount),
+				}),
+			);
+		} else {
+			openWizardBtn.disabled = busy;
+			lines.push(
+				t(currentLocale, 'popup.unsafe.statusReady', {
+					eligible: commafy(status.eligibleCount),
+				}),
+			);
+		}
+
+		if (!status.authorized && status.grant?.lastAutoDisabledReason) {
+			lines.push(disableReasonText(status.grant.lastAutoDisabledReason));
+		}
+		if (lastPurgeNote) {
+			lines.push(lastPurgeNote);
+		}
+		statusLine.textContent = lines.join(' ');
+		renderWizard();
+	};
+
+	const refreshStatus = async () => {
+		try {
+			latestStatus = await sendUnsafeMessage<UnsafePacingStatusResponse>(GetUnsafePacingStatusAction);
+		} catch (error) {
+			console.error(logstr, 'could not load no-delay pacing status', error);
+			latestStatus = null;
+		}
+		renderStatus();
+	};
+
+	const closeWizard = () => {
+		wizardOpen = false;
+		wizardStep = 1;
+		ackCheckbox.checked = false;
+		wizardError.textContent = '';
+		renderStatus();
+	};
+
+	actionRadios.forEach(radio => {
+		radio.addEventListener('change', () => {
+			if (radio.checked) {
+				selectedAction = radio.value === 'block' ? 'block' : 'mute';
+				renderWizard();
+			}
+		});
+	});
+
+	ackCheckbox.addEventListener('change', () => {
+		enableBtn.disabled = busy || !ackCheckbox.checked;
+	});
+
+	openWizardBtn.addEventListener('click', async () => {
+		if (busy) return;
+		busy = true;
+		renderStatus();
+		try {
+			latestStatus = await sendUnsafeMessage<UnsafePacingStatusResponse>(GetUnsafePacingStatusAction);
+			if (!latestStatus.hasAccount || latestStatus.authorized || latestStatus.eligibleCount <= UnsafePacingThreshold) {
+				return;
+			}
+			wizardExpectedRevision = latestStatus.minAuthorizedRevision;
+			wizardStep = 1;
+			selectedAction = 'mute';
+			actionRadios.forEach(radio => {
+				radio.checked = radio.value === 'mute';
+			});
+			ackCheckbox.checked = false;
+			wizardError.textContent = '';
+			wizardOpen = true;
+		} catch (error) {
+			console.error(logstr, 'could not open no-delay wizard', error);
+		} finally {
+			busy = false;
+			renderStatus();
+		}
+	});
+
+	cancelBtn.addEventListener('click', () => {
+		if (busy) return;
+		closeWizard();
+	});
+
+	backBtn.addEventListener('click', () => {
+		if (busy || wizardStep <= 1) return;
+		wizardStep -= 1;
+		wizardError.textContent = '';
+		renderWizard();
+	});
+
+	nextBtn.addEventListener('click', () => {
+		if (busy || wizardStep >= 4) return;
+		wizardStep += 1;
+		if (wizardStep === 4) {
+			ackCheckbox.checked = false;
+		}
+		wizardError.textContent = '';
+		renderWizard();
+	});
+
+	enableBtn.addEventListener('click', async () => {
+		if (busy || !ackCheckbox.checked) return;
+		busy = true;
+		wizardError.textContent = '';
+		renderWizard();
+		try {
+			const result = await sendUnsafeMessage<UnsafeEnableResponse>(EnableUnsafePacingAction, {
+				action: selectedAction,
+				expectedRevision: wizardExpectedRevision,
+				acknowledgedVersion: UnsafePacingWarningVersion,
+			});
+			if (result.purgeSummary && (result.purgeSummary.purged > 0 || result.purgeSummary.heldConflicts > 0)) {
+				lastPurgeNote = formatPurgeSummary(result.purgeSummary);
+			}
+			if (result.ok) {
+				await notifyQueueReady();
+				closeWizard();
+				await refreshStatus();
+				return;
+			}
+			const parts: string[] = [];
+			if (result.reason === 'stale') {
+				parts.push(t(currentLocale, 'popup.unsafe.errorStale'));
+			} else if (result.reason === 'below-threshold') {
+				parts.push(
+					t(currentLocale, 'popup.unsafe.errorBelowThreshold', {
+						eligible: commafy(result.purgeSummary?.eligibleRemaining ?? 0),
+					}),
+				);
+			} else {
+				parts.push(t(currentLocale, 'popup.unsafe.errorFailed'));
+			}
+			if (result.purgeSummary && (result.purgeSummary.purged > 0 || result.purgeSummary.heldConflicts > 0)) {
+				parts.push(formatPurgeSummary(result.purgeSummary));
+			}
+			wizardError.textContent = parts.join(' ');
+			await refreshStatus();
+		} catch (error) {
+			console.error(logstr, 'could not enable no-delay mode', error);
+			wizardError.textContent = t(currentLocale, 'popup.unsafe.errorFailed');
+		} finally {
+			busy = false;
+			renderStatus();
+		}
+	});
+
+	const handleDisable = async () => {
+		if (busy) return;
+		busy = true;
+		renderStatus();
+		try {
+			await sendUnsafeMessage(DisableUnsafePacingAction);
+			lastPurgeNote = '';
+		} catch (error) {
+			console.error(logstr, 'could not disable no-delay mode', error);
+		} finally {
+			busy = false;
+			await refreshStatus();
+		}
+	};
+
+	disableBannerBtn.addEventListener('click', handleDisable);
+	disablePanelBtn.addEventListener('click', handleDisable);
+
+	api.storage.local.onChanged.addListener(items => {
+		if (
+			items.hasOwnProperty(UnsafePacingKey) ||
+			items.hasOwnProperty('activeAccount') ||
+			items.hasOwnProperty('BlockCounter')
+		) {
+			void refreshStatus();
+		}
+	});
+
+	api.storage.sync.onChanged.addListener(items => {
+		if (items.hasOwnProperty('mute')) {
+			renderStatus();
+		}
+	});
+
+	rerenderUnsafePacing = renderStatus;
+	void refreshStatus();
+	return { refreshStatus };
 }
 
 function configureActionPacing(value: Config['actionPacing']) {
@@ -459,6 +852,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 	const disallowedWordsCheckmark = document.getElementById('blockstrings') as HTMLInputElement;
 	const disallowedWordsInput = document.getElementById('blockstrings-input') as HTMLInputElement;
 
+	const unsafePacingController = setupUnsafePacingController(() =>
+		muteInsteadOfBlock.checked ? 'mute' : 'block',
+	);
+
 	api.storage.sync.get(DefaultOptions).then(_config => {
 		const config = _config as Config;
 		const languagePreference = normalizeLanguagePreference(config.language);
@@ -576,6 +973,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 			.getElementsByName('export-safelist')
 			.forEach(e => e.addEventListener('click', exportSafelist));
 		document.getElementsByName('clear-safelist').forEach(e => e.addEventListener('click', clearSafelist));
+		void unsafePacingController.refreshStatus();
 	});
 
 	// set the block value immediately
@@ -591,6 +989,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 	showQueueStatus(() => currentLocale, count => {
 		const value = commafy(count);
-		if (blockedUserQueueLength.textContent !== value) blockedUserQueueLength.textContent = value;
+		if (blockedUserQueueLength.textContent !== value) {
+			blockedUserQueueLength.textContent = value;
+			void unsafePacingController.refreshStatus();
+		}
 	});
 });

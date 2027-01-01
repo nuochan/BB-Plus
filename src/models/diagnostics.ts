@@ -22,11 +22,20 @@ export function diagnosticReport(
 	count: number,
 	settings: {
 		mute?: unknown;
+		effectiveAction?: unknown;
 		suspendedBlockCollection?: unknown;
 		actionPacing?: { mode?: unknown };
 	},
 ) {
 	const mode = settings.actionPacing?.mode;
+	const action =
+		settings.effectiveAction === 'mute' || settings.effectiveAction === 'block'
+			? settings.effectiveAction
+			: settings.mute === true
+			? 'mute'
+			: settings.mute === false
+			? 'block'
+			: 'unknown';
 	return JSON.stringify(
 		{
 			schema: 'bb-plus/1',
@@ -48,14 +57,17 @@ export function diagnosticReport(
 					: count <= 100
 					? '11-100'
 					: '101+',
-			action: settings.mute === true ? 'mute' : settings.mute === false ? 'block' : 'unknown',
+			action,
 			collection:
 				settings.suspendedBlockCollection === true
 					? 'paused'
 					: settings.suspendedBlockCollection === false
 					? 'enabled'
 					: 'unknown',
-			pacing: mode === 'fixed' || mode === 'randomized' ? mode : 'unknown',
+			pacing:
+				mode === 'fixed' || mode === 'randomized' || mode === 'unpaced'
+					? mode
+					: 'unknown',
 		},
 		null,
 		2,

@@ -1,10 +1,19 @@
-import { activePageKey, pageKey, showAccount } from '../../account_page';
+import { activePageKey, showAccount } from '../../account_page';
 import { showQueueStatus } from '../../queue_status';
-import { commafy, importQueueAccounts, notifyQueueReady, updateSafelist, UsernameElement } from '../../utilities';
+import {
+	clearAccountQueue,
+	commafy,
+	importQueueAccounts,
+	notifyQueueReady,
+	removeAccountQueueUsers,
+	retryHeldAccountQueueUser,
+	updateSafelist,
+	UsernameElement,
+} from '../../utilities';
 import { parseQueueImport } from '../../models/import_lists';
 import { LocalResetPendingKey } from '../../models/startup_consent';
 import { api, logstr } from '../../constants';
-import { ClearQueue, RemoveUsersFromQueue, RetryHeldQueueUser, WholeQueue } from '../../background/db';
+import { WholeQueue } from '../../background/db';
 import {
 	applyDocumentI18n,
 	DefaultLanguage,
@@ -51,7 +60,7 @@ async function unqueueUser(userId: string, screenName: string, safelist: boolean
 		await updateSafelist({ kind: 'manual-add', entries: [[String(userId), screenName]] });
 	}
 
-	if (!await RemoveUsersFromQueue([userId], await pageKey())) {
+	if (!await removeAccountQueueUsers([userId])) {
 		throw new Error(t(currentLocale, 'queue.error.inProgress'));
 	}
 }
@@ -121,7 +130,7 @@ function renderQueue(items: QueuedAccount[]) {
 		if (delivery === 'needs-review') {
 			const retry = addButton(t(currentLocale, 'queue.action.retry'), async () => {
 				if (!confirm(t(currentLocale, 'queue.retryConfirm'))) return;
-				if (!await RetryHeldQueueUser(user_id, await pageKey())) {
+				if (!await retryHeldAccountQueueUser(user_id)) {
 					throw new Error(t(currentLocale, 'queue.error.changed'));
 				}
 				await notifyQueueReady();
@@ -176,7 +185,7 @@ clearQueueButton.addEventListener('click', async () => {
 	clearQueueButton.disabled = true;
 	clearStatus.textContent = '';
 	try {
-		const { inProgress } = await ClearQueue(await pageKey());
+		const { inProgress } = await clearAccountQueue();
 		clearStatus.textContent = t(
 			currentLocale,
 			inProgress ? 'queue.clearDoneInProgress' : 'queue.clearDone',

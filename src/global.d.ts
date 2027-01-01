@@ -183,14 +183,15 @@ interface BlockUser {
 type QueueClaim =
 	| { status: 'empty' }
 	| { status: 'waiting'; retryAt: number }
-	| { status: 'claimed'; token: string; user: BlockUser };
+	| { status: 'claimed'; token: string; user: BlockUser; effectiveAction?: HistoryAction; unpaced?: boolean };
 
 type HistoryAction = 'mute' | 'block';
 
 type QueueOutcome =
-	| { kind: 'release'; retryAt?: number }
+	| { kind: 'release'; retryAt?: number; breaker?: 'rate' | 'auth' | 'transport' }
 	| { kind: 'discard' }
-	| { kind: 'hold'; retryAt?: number }
+	| { kind: 'hold'; retryAt?: number; breaker?: 'rate' | 'auth' | 'transport' }
+	| { kind: 'defer' }
 	| { kind: 'record'; state: number; action?: HistoryAction };
 
 interface QueuedAccount extends BlockUser {

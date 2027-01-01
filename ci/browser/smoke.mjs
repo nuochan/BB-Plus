@@ -58,7 +58,7 @@ try {
 
   const page = await context.newPage();
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => errors.push(error.stack || error.message));
 
   const preConsentPopup = await context.newPage();
   preConsentPopup.on('pageerror', error => errors.push(error.message));
@@ -606,6 +606,111 @@ try {
   await page.locator('#integrations-ui').waitFor({ state: 'visible' });
   await page.locator('#revoke-button').click();
   await page.locator('#integrations-warning').waitFor({ state: 'visible' });
+
+  // End-to-end #21 popup wizard, persistent active banner (even with silentMode), diagnostics, and return to safe pacing.
+  const unsafeImportPage = await context.newPage();
+  await unsafeImportPage.goto(origin + '/src/pages/queue/index.html');
+  const unsafeSeed = await unsafeImportPage.evaluate(async () => {
+    const users = Array.from({ length: 105 }, (_, i) => ({
+      user_id: String(40001 + i),
+      user: { name: 'Bulk ' + i, screen_name: 'bulk_' + i },
+      reason: 1,
+    }));
+    await chrome.storage.sync.set({ silentMode: true, mute: true });
+    return chrome.runtime.sendMessage({
+      binding: { actor: '11', key: 'fixture', session: 'accepted' },
+      action: 'import_queue',
+      data: { users },
+    });
+  });
+  assert.equal(unsafeSeed.status, 'SUCCESS');
+  assert.equal(unsafeSeed.result.added, 105);
+  await unsafeImportPage.close();
+
+  const unsafePopup = await context.newPage();
+  unsafePopup.on('pageerror', error => errors.push(error.stack || error.message));
+  await unsafePopup.goto(popupUrl);
+  await unsafePopup.locator('#button-advanced').click();
+  await unsafePopup.locator('#advanced').waitFor({ state: 'visible' });
+  await unsafePopup.waitForFunction(() => !document.querySelector('#open-unsafe-wizard')?.disabled);
+  await unsafePopup.locator('#open-unsafe-wizard').click();
+  await unsafePopup.locator('#unsafe-pacing-wizard').waitFor({ state: 'visible' });
+  assert.equal(await unsafePopup.locator('#unsafe-wizard-badge').getAttribute('data-level'), 'green');
+  await unsafePopup.locator('#unsafe-wizard-next').click();
+  assert.equal(await unsafePopup.locator('#unsafe-wizard-badge').getAttribute('data-level'), 'yellow');
+  await unsafePopup.locator('#unsafe-wizard-next').click();
+  assert.equal(await unsafePopup.locator('#unsafe-wizard-badge').getAttribute('data-level'), 'yellow');
+  await unsafePopup.locator('input[name="unsafe-action"][value="block"]').check();
+  await unsafePopup.locator('#unsafe-wizard-next').click();
+  assert.equal(await unsafePopup.locator('#unsafe-wizard-badge').getAttribute('data-level'), 'red');
+  assert.equal(await unsafePopup.locator('#unsafe-wizard-enable').isDisabled(), true, 'Step 4 Enable must require ack checkbox');
+  await unsafePopup.locator('#unsafe-ack-checkbox').check();
+  assert.equal(await unsafePopup.locator('#unsafe-wizard-enable').isEnabled(), true);
+  await unsafePopup.locator('#unsafe-wizard-enable').click();
+  await unsafePopup.locator('#unsafe-pacing-banner').waitFor({ state: 'visible' });
+  assert.match(await unsafePopup.locator('#unsafe-pacing-banner-text').innerText(), /Block/);
+
+  const unpacedDiag = await context.newPage();
+  unpacedDiag.on('pageerror', error => errors.push(error.stack || error.message));
+  await unpacedDiag.goto(diagnosticsUrl);
+  await unpacedDiag.waitForFunction(() => !document.querySelector('#generate')?.disabled);
+  await unpacedDiag.locator('#generate').click();
+  await unpacedDiag.locator('#result').waitFor({ state: 'visible' });
+  const unpacedDiagText = await unpacedDiag.locator('textarea').inputValue();
+  assert.ok(!unpacedDiagText.includes('accepted'), 'diagnostics must not leak session token');
+  const unpacedDiagJson = JSON.parse(unpacedDiagText);
+  assert.equal(unpacedDiagJson.pacing, 'unpaced');
+  assert.equal(unpacedDiagJson.action, 'block');
+  assert.equal(unpacedDiagJson.queueSize, '101+');
+  await unpacedDiag.close();
+
+  await unsafePopup.locator('#unsafe-pacing-disable-banner').click();
+  await unsafePopup.locator('#unsafe-pacing-banner').waitFor({ state: 'hidden' });
+  const postDisable = await unsafePopup.evaluate(async () => {
+    const waiting = await chrome.runtime.sendMessage({
+      binding: { actor: '11', key: 'fixture', session: 'accepted' },
+      action: 'claim_user_from_queue',
+    });
+    const wrongSenderClear = await chrome.runtime.sendMessage({
+      binding: { actor: '11', key: 'fixture', session: 'accepted' },
+      action: 'clear_queue',
+    });
+    await chrome.storage.sync.set({ silentMode: false });
+    return { waiting, wrongSenderClear };
+  });
+  assert.equal(postDisable.waiting.status, 'SUCCESS');
+  assert.equal(postDisable.waiting.result.status, 'waiting', 'Return to safe pacing must impose a safe cooldown');
+  assert.equal(postDisable.wrongSenderClear.status, 'ERROR', 'C2: popup must not invoke Queue-page clear_queue');
+  await unsafePopup.close();
+
+  const clearQueuePage = await context.newPage();
+  await clearQueuePage.goto(origin + '/src/pages/queue/index.html');
+  const clearedBulk = await clearQueuePage.evaluate(async () => {
+    const res = await chrome.runtime.sendMessage({
+      binding: { actor: '11', key: 'fixture', session: 'accepted' },
+      action: 'clear_queue',
+    });
+    await new Promise((resolve, reject) => {
+      const open = indexedDB.open('blue-blocker-db:fixture');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('block_queue', 'readwrite');
+        const store = tx.objectStore('block_queue');
+        const req = store.get(['bb-plus', 'delivery']);
+        req.onsuccess = () => {
+          const control = req.result ?? { user_id: ['bb-plus', 'delivery'] };
+          control.notBefore = 0;
+          store.put(control);
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+    return res;
+  });
+  assert.equal(clearedBulk.status, 'SUCCESS');
+  await clearQueuePage.close();
 
   assert.deepEqual(errors, [], 'extension pages must not throw uncaught errors');
 
