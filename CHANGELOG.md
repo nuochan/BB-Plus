@@ -9,6 +9,13 @@ Summary
 	5. version timestamp follow the yyyy.MM.dd format
 ```
 
+# v1.4.0 [2027.01.01]
+
+-   feat: isolate local Block Queue, delivery leases, and Block History per approved X account (`twid` + `ct0`), keeping legacy Queue/History and third-party integration requests under read-only manual review and surfacing account-approval state across popup, Queue, History, and Diagnostics
+-   feat: deduplicate MXGA file and live imports by canonical numeric X user ID, flag conflicting handles linked to distinct IDs for manual review without merging them, align preview and import counts, and share token-safe queue auto-purge across import and pacing flows
+-   feat: add an optional, warning-gated, device-local no-delay action pacing mode behind a four-step popup wizard when eligible queued accounts exceed 100, with run-scoped mute or block selection, persistent active warning banner, automatic reversion below 100 with safe turn-off cooldown, owed-pause retention, HTTP 429/401/403 and transport circuit breakers, and bounded Diagnostics reporting
+-   docs: update the README, store listing notes, and English and Simplified Chinese privacy policies for per-account isolation and local no-delay pacing, and update documentation site release labels to `v1.4.0`
+
 # v1.3.0 [2026.12.28]
 
 -   feat: add an optional local Diagnostic report page linked from Block Queue and Block History with per-report consent, local preview, live locale switching, and copy/discard controls
