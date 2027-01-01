@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+	alreadyHandledIds,
+	detectHandleConflicts,
 	formatMxgaReason,
 	mergeIds,
+	normalizeHandle,
+	normalizeXUserId,
 	parseMxgaApiList,
 	parseMxgaList,
 	recentUnavailableIds,
@@ -127,7 +131,15 @@ test('fetched lists and snapshots fill the limit after excluding protected and d
 		assert.deepEqual(selection.candidates.map(entry => entry.handle), ['first', 'second']);
 		assert.equal(selection.eligible, 2);
 		assert.equal(selectBlacklist(source.entries, 1, new Set(['1', '2']), new Set(['3']), queued).eligible, 2);
-		assert.deepEqual(selection.skipped, { duplicates: 1, safelisted: 2, unavailable: 1, queued: 1 });
+		assert.deepEqual(selection.skipped, {
+			duplicates: 1,
+			safelisted: 2,
+			unavailable: 1,
+			queued: 1,
+			alreadyHandled: 0,
+			conflictingHandles: 0,
+		});
+		assert.deepEqual(selection.conflicts, []);
 		assert.equal(source.withoutId, 2);
 	}
 });
@@ -210,4 +222,89 @@ test('parses the live MXGA whitelist API shape', () => {
 test('rejects a malformed API response', () => {
 	assert.throws(() => parseMxgaApiList('blacklist', {}), /missing its "list"/);
 	assert.throws(() => parseMxgaApiList('whitelist', []), /missing its "list"/);
+});
+
+test('normalizeXUserId enforces canonical positive numeric IDs without leading zeros', () => {
+	assert.equal(normalizeXUserId('1'), '1');
+	assert.equal(normalizeXUserId('2058678312587993088'), '2058678312587993088');
+	assert.equal(normalizeXUserId(42), '42');
+	assert.equal(normalizeXUserId('0'), null);
+	assert.equal(normalizeXUserId(0), null);
+	assert.equal(normalizeXUserId('00042'), null);
+	assert.equal(normalizeXUserId(-1), null);
+	assert.equal(normalizeXUserId('1'.repeat(26)), null);
+	assert.equal(normalizeXUserId('1'.repeat(25)), '1'.repeat(25));
+	assert.equal(normalizeHandle(' @MixedCase '), 'mixedcase');
+});
+
+test('selectBlacklist deduplicates same ID across handle capitalization and excludes distinct IDs sharing a handle', () => {
+	const parsed = parseMxgaList({
+		schema: 1,
+		list: [
+			{ handle: 'SameIdUpper', x_user_id: '10', confidence: 0.99 },
+			{ handle: '@sameidupper', x_user_id: '10', confidence: 0.5 },
+			{ handle: 'ConflictHandle', x_user_id: '20', confidence: 0.95 },
+			{ handle: '@conflicthandle', x_user_id: '21', confidence: 0.94 },
+			{ handle: 'QueueCollision', x_user_id: '31', confidence: 0.93 },
+			{ handle: 'AlreadyMuted', x_user_id: '40', confidence: 0.92 },
+			{ handle: 'CleanCandidate', x_user_id: '50', confidence: 0.91 },
+		],
+	});
+	const queuedHandles = new Map<string, ReadonlySet<string>>([
+		['queuecollision', new Set(['30'])],
+		['unrelatedqueued', new Set(['90', '91'])],
+	]);
+	const selection = selectBlacklist(
+		parsed.entries,
+		10,
+		new Set(),
+		new Set(),
+		new Set(['30']),
+		new Set(['40']),
+		queuedHandles,
+	);
+	assert.deepEqual(selection.candidates.map(entry => entry.userId), ['10', '50']);
+	assert.equal(selection.eligible, 2);
+	assert.deepEqual(selection.skipped, {
+		duplicates: 1,
+		safelisted: 0,
+		unavailable: 0,
+		queued: 0,
+		alreadyHandled: 1,
+		conflictingHandles: 3,
+	});
+	assert.deepEqual(selection.conflicts, [
+		{ handle: 'conflicthandle', userIds: ['20', '21'] },
+		{ handle: 'queuecollision', userIds: ['30', '31'] },
+	]);
+});
+
+test('alreadyHandledIds matches only latest same-action blocked rows and preserves legacy, other-action, and undone rows', () => {
+	const blocked = 0;
+	const unblocked = 1;
+	const gone = 2;
+	const records = [
+		{ user_id: '100', state: blocked, action: 'mute' as const, time: 1000 },
+		{ user_id: '101', state: blocked, action: 'block' as const, time: 1000 },
+		{ user_id: '102', state: blocked, time: 1000 },
+		{ user_id: '103', state: unblocked, action: 'mute' as const, time: 2000 },
+		{ user_id: 104, state: blocked, action: 'mute' as const, time: 1000 },
+		{ user_id: '104', state: unblocked, action: 'mute' as const, time: 1000 },
+		{ user_id: 105, state: blocked, action: 'mute' as const, time: 1000 },
+		{ user_id: '105', state: blocked, action: 'mute' as const, time: 2000 },
+		{ user_id: '106', state: gone, time: 2000 },
+	];
+	assert.deepEqual([...alreadyHandledIds(records, 'mute', blocked, unblocked)].sort(), ['100', '105']);
+	assert.deepEqual([...alreadyHandledIds(records, 'block', blocked, unblocked)].sort(), ['101']);
+});
+
+test('detectHandleConflicts never merges distinct numeric IDs', () => {
+	const { conflictingHandles, conflicts } = detectHandleConflicts([
+		{ userId: '1', handle: 'Alpha' },
+		{ userId: '2', handle: '@alpha' },
+		{ userId: '3', handle: 'beta' },
+		{ userId: '3', handle: 'BETA' },
+	]);
+	assert.deepEqual([...conflictingHandles], ['alpha']);
+	assert.deepEqual(conflicts, [{ handle: 'alpha', userIds: ['1', '2'] }]);
 });

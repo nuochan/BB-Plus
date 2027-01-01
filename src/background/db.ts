@@ -14,7 +14,14 @@ import {
 import { commafy, QueueId } from '../utilities';
 import { BlockPacing, DefaultActionPacing, DefaultPacing, type PaceState } from '../models/pacing';
 import { hasStartupConsent, StartupConsentDefaults } from '../models/startup_consent';
-import { recentUnavailableIds } from '../models/mxga';
+import {
+	alreadyHandledIds,
+	detectHandleConflicts,
+	normalizeHandle,
+	normalizeXUserId,
+	recentUnavailableIds,
+	type MxgaHandleConflict,
+} from '../models/mxga';
 import type { QueueImportResult } from '../models/import_lists';
 
 const expectedVerifiedUsersCount = 407520;
@@ -204,6 +211,7 @@ interface QueueUser {
 	external_reason?: string;
 	deliveryToken?: string;
 	discardOnRelease?: boolean;
+	unpacedDeferred?: boolean;
 }
 
 type LegacyQueueUser = Omit<BlockUser, 'user_id'> & {
@@ -520,63 +528,319 @@ function updateQueue<T>(
 	}));
 }
 
+export interface QueuePurgeOptions {
+	safelisted: ReadonlySet<string>;
+	targetAction: HistoryAction;
+	now?: number;
+}
+
+export interface QueuePurgeResult {
+	purged: number;
+	duplicates: number;
+	safelisted: number;
+	unavailable: number;
+	alreadyHandled: number;
+	heldConflicts: number;
+	conflictingHandles: MxgaHandleConflict[];
+	eligibleRemaining: number;
+}
+
+export interface QueueImportOptions {
+	limit?: number;
+	targetAction?: HistoryAction;
+	now?: number;
+}
+
+function isQueueRow(value: unknown): value is QueueUser {
+	return typeof value === 'object' && value !== null && !Array.isArray((value as QueueUser).user_id);
+}
+
+function canonicalQueueId(row: QueueUser): string {
+	return normalizeXUserId(row.user_id) ?? String(row.user_id);
+}
+
+function purgeQueueInTx(
+	store: IDBObjectStore,
+	control: QueueControl,
+	rawRows: unknown[],
+	historyRows: BlockedUser[],
+	options: QueuePurgeOptions,
+): {
+	result: QueuePurgeResult;
+	surviving: QueueUser[];
+	allPresentIds: Set<string>;
+	unavailable: Set<string>;
+	alreadyHandled: Set<string>;
+} {
+	const now = options.now ?? Date.now();
+	const unavailable = recentUnavailableIds(historyRows, HistoryStateGone, now);
+	const alreadyHandled = alreadyHandledIds(
+		historyRows,
+		options.targetAction,
+		HistoryStateBlocked,
+		HistoryStateUnblocked,
+	);
+	const activeKey = control.active && control.active.expiresAt > now ? control.active.key : undefined;
+	const rows = rawRows.filter(isQueueRow);
+	const allPresentIds = new Set<string>();
+	const groups = new Map<string, QueueUser[]>();
+	for (const row of rows) {
+		const id = canonicalQueueId(row);
+		let list = groups.get(id);
+		if (!list) {
+			list = [];
+			groups.set(id, list);
+		}
+		list.push(row);
+	}
+
+	const isTokenOwned = (row: QueueUser) =>
+		row.user_id === activeKey || row.deliveryToken !== undefined;
+	const markOrDelete = (row: QueueUser): boolean => {
+		if (isTokenOwned(row)) {
+			allPresentIds.add(canonicalQueueId(row));
+			if (row.discardOnRelease) return false;
+			row.discardOnRelease = true;
+			store.put(row);
+			return true;
+		}
+		store.delete(row.user_id);
+		return true;
+	};
+
+	let purged = 0;
+	let duplicates = 0;
+	let safelistedCount = 0;
+	let unavailableCount = 0;
+	let alreadyHandledCount = 0;
+	let heldConflicts = 0;
+
+	const deduped: QueueUser[] = [];
+	for (const group of groups.values()) {
+		if (group.length > 1) {
+			group.sort((a, b) => {
+				const activeDiff = Number(b.user_id === activeKey) - Number(a.user_id === activeKey);
+				if (activeDiff !== 0) return activeDiff;
+				const heldDiff = Number(b.queue < 0) - Number(a.queue < 0);
+				if (heldDiff !== 0) return heldDiff;
+				const tokenDiff = Number(b.deliveryToken !== undefined) - Number(a.deliveryToken !== undefined);
+				if (tokenDiff !== 0) return tokenDiff;
+				if (a.queue !== b.queue) return a.queue - b.queue;
+				return Number(typeof b.user_id === 'string') - Number(typeof a.user_id === 'string');
+			});
+			for (const loser of group.slice(1)) {
+				if (markOrDelete(loser)) {
+					duplicates++;
+					purged++;
+				}
+			}
+		}
+		deduped.push(group[0]);
+	}
+
+	const surviving: QueueUser[] = [];
+	for (const row of deduped) {
+		const id = canonicalQueueId(row);
+		if (row.discardOnRelease) {
+			allPresentIds.add(id);
+			continue;
+		}
+		if (options.safelisted.has(id)) {
+			if (markOrDelete(row)) {
+				safelistedCount++;
+				purged++;
+			}
+		} else if (unavailable.has(id)) {
+			if (markOrDelete(row)) {
+				unavailableCount++;
+				purged++;
+			}
+		} else if (alreadyHandled.has(id)) {
+			if (markOrDelete(row)) {
+				alreadyHandledCount++;
+				purged++;
+			}
+		} else {
+			surviving.push(row);
+			allPresentIds.add(id);
+		}
+	}
+
+	const { conflictingHandles, conflicts } = detectHandleConflicts(
+		surviving.map(row => ({ userId: canonicalQueueId(row), handle: row.user?.screen_name ?? '' })),
+	);
+	let controlChanged = false;
+	for (const row of surviving) {
+		const handle = normalizeHandle(row.user?.screen_name);
+		if (handle && conflictingHandles.has(handle) && row.queue > 0) {
+			row.queue = -row.queue;
+			store.put(row);
+			if (control.active && control.active.key === row.user_id) {
+				delete control.active;
+				controlChanged = true;
+			}
+			heldConflicts++;
+		}
+	}
+	if (controlChanged) {
+		store.put(control);
+	}
+
+	const eligibleRemaining = surviving.filter(
+		row => row.queue > 0 && !row.discardOnRelease && !row.unpacedDeferred,
+	).length;
+
+	return {
+		result: {
+			purged,
+			duplicates,
+			safelisted: safelistedCount,
+			unavailable: unavailableCount,
+			alreadyHandled: alreadyHandledCount,
+			heldConflicts,
+			conflictingHandles: conflicts,
+			eligibleRemaining,
+		},
+		surviving,
+		allPresentIds,
+		unavailable,
+		alreadyHandled,
+	};
+}
+
+export function PurgeAccountQueue(scope: string, options: QueuePurgeOptions): Promise<QueuePurgeResult> {
+	return updateQueue(scope, (store, control, done, tx) => {
+		const queueReq = store.getAll();
+		const historyReq = tx.objectStore(historyDbStore).getAll();
+		let queueRows: unknown[] | undefined;
+		let historyRows: BlockedUser[] | undefined;
+		const finish = () => {
+			if (queueRows === undefined || historyRows === undefined) return;
+			const { result } = purgeQueueInTx(store, control, queueRows, historyRows, options);
+			done(result);
+		};
+		queueReq.onsuccess = () => { queueRows = queueReq.result; finish(); };
+		historyReq.onsuccess = () => { historyRows = historyReq.result as BlockedUser[]; finish(); };
+	}, true);
+}
+
 export function AddImportedUsersToQueue(
 	users: BlockUser[],
 	safelisted: ReadonlySet<string>,
 	fromMxga: boolean,
 	scope = '',
+	options: QueueImportOptions = {},
 ): Promise<QueueImportResult> {
-	return updateQueue(scope, (queue, _control, done, tx) => {
-		const result = { added: 0, safelisted: 0, unavailable: 0, duplicates: 0 };
+	return updateQueue(scope, (queue, control, done, tx) => {
+		const result: QueueImportResult = {
+			added: 0,
+			safelisted: 0,
+			unavailable: 0,
+			duplicates: 0,
+			queued: 0,
+			alreadyHandled: 0,
+			conflictingHandles: 0,
+			conflicts: [],
+		};
 		done(result);
-		const enqueue = (unavailable: ReadonlySet<string>, tailOrder?: number) => {
+
+		const enqueue = (rawQueueRows: unknown[], historyRows: BlockedUser[]) => {
+			const now = options.now ?? Date.now();
+			const targetAction: HistoryAction = options.targetAction ?? 'mute';
+			const limit = options.limit === undefined ? undefined : Math.max(0, options.limit);
+			let surviving: QueueUser[];
+			let allPresentIds: Set<string>;
+			let unavailable: Set<string>;
+			let alreadyHandled: Set<string>;
+
+			if (fromMxga) {
+				const purged = purgeQueueInTx(queue, control, rawQueueRows, historyRows, {
+					safelisted,
+					targetAction,
+					now,
+				});
+				surviving = purged.surviving;
+				allPresentIds = purged.allPresentIds;
+				unavailable = purged.unavailable;
+				alreadyHandled = purged.alreadyHandled;
+			} else {
+				const rows = rawQueueRows.filter(isQueueRow);
+				allPresentIds = new Set(rows.map(canonicalQueueId));
+				surviving = rows.filter(row => !row.discardOnRelease);
+				unavailable = new Set();
+				alreadyHandled = new Set();
+			}
+
+			const queuedHandles = new Map<string, Set<string>>();
+			let tailOrder: number | undefined;
+			for (const row of surviving) {
+				const handle = normalizeHandle(row.user?.screen_name);
+				if (handle) {
+					let ids = queuedHandles.get(handle);
+					if (!ids) {
+						ids = new Set<string>();
+						queuedHandles.set(handle, ids);
+					}
+					ids.add(canonicalQueueId(row));
+				}
+				if (row.queue > 0 && (tailOrder === undefined || row.queue > tailOrder)) {
+					tailOrder = row.queue;
+				}
+			}
+
+			const { conflictingHandles, conflicts } = detectHandleConflicts(
+				users.map(user => ({ userId: user.user_id, handle: user.user.screen_name })),
+				queuedHandles,
+				true,
+			);
+			result.conflicts = conflicts;
+
 			const seen = new Set<string>();
-			const anchor = tailOrder ?? QueueId();
+			const anchor = fromMxga ? (tailOrder ?? QueueId()) : QueueId();
 			// Keep consecutive accounts close together while giving each a distinct index key.
 			const orderStep = Math.max(1 / (users.length + 1), Math.abs(anchor) * Number.EPSILON);
-			let nextOrder = tailOrder === undefined ? anchor : anchor + orderStep;
+			let nextOrder = fromMxga && tailOrder !== undefined ? anchor + orderStep : anchor;
 			for (const user of users) {
-				if (safelisted.has(user.user_id)) {
-					result.safelisted++;
-				} else if (unavailable.has(user.user_id)) {
-					result.unavailable++;
-				} else if (seen.has(user.user_id)) {
+				const id = user.user_id;
+				if (seen.has(id)) {
 					result.duplicates++;
-				} else {
-					seen.add(user.user_id);
+					continue;
+				}
+				seen.add(id);
+				if (safelisted.has(id)) {
+					result.safelisted++;
+				} else if (unavailable.has(id)) {
+					result.unavailable++;
+				} else if (alreadyHandled.has(id)) {
+					result.alreadyHandled++;
+				} else if (allPresentIds.has(id)) {
+					result.queued++;
+				} else if (conflictingHandles.has(normalizeHandle(user.user.screen_name))) {
+					result.conflictingHandles++;
+				} else if (limit === undefined || result.added < limit) {
 					const order = nextOrder;
 					nextOrder += orderStep;
-					const keys = queueKeys(user.user_id);
-					let pending = keys.length;
-					let exists = false;
-					for (const key of keys) {
-						const lookup = queue.getKey(key);
-						lookup.onsuccess = () => {
-							exists ||= lookup.result !== undefined;
-							if (--pending !== 0) return;
-							if (exists) {
-								result.duplicates++;
-							} else {
-								queue.add(QueueRecord(user, order));
-								result.added++;
-							}
-						};
-					}
+					queue.add(QueueRecord(user, order));
+					allPresentIds.add(id);
+					result.added++;
 				}
 			}
 		};
 
+		const queueReq = queue.getAll();
 		if (!fromMxga) {
-			enqueue(new Set());
+			queueReq.onsuccess = () => enqueue(queueReq.result, []);
 			return;
 		}
-		const history = tx.objectStore(historyDbStore).getAll();
-		history.onsuccess = () => {
-			const unavailable = recentUnavailableIds(history.result, HistoryStateGone);
-			// Read the last pending key in the same transaction that adds the batch.
-			const tail = queue.index('queue').openKeyCursor(ReadyQueueRange, 'prev');
-			tail.onsuccess = () => enqueue(unavailable, tail.result?.key as number | undefined);
+		const historyReq = tx.objectStore(historyDbStore).getAll();
+		let queueRows: unknown[] | undefined;
+		let historyRows: BlockedUser[] | undefined;
+		const ready = () => {
+			if (queueRows === undefined || historyRows === undefined) return;
+			enqueue(queueRows, historyRows);
 		};
+		queueReq.onsuccess = () => { queueRows = queueReq.result; ready(); };
+		historyReq.onsuccess = () => { historyRows = historyReq.result as BlockedUser[]; ready(); };
 	}, fromMxga);
 }
 
@@ -609,6 +873,11 @@ export async function ClaimUserFromQueue(scope = ''): Promise<QueueClaim> {
 				return;
 			}
 			const row = cursor.value as QueueUser;
+			if (row.discardOnRelease) {
+				cursor.delete();
+				cursor.continue();
+				return;
+			}
 			const reserve = () => {
 				const token = crypto.randomUUID();
 				control.active = { key: row.user_id, token, expiresAt: now + ClaimLeaseMs };
@@ -648,6 +917,13 @@ export function BeginQueuedAction(token: string, action?: HistoryAction, scope =
 		request.onsuccess = () => {
 			const row = request.result as QueueUser | undefined;
 			if (!row) {
+				delete control.active;
+				store.put(control);
+				done(null);
+				return;
+			}
+			if (row.discardOnRelease) {
+				store.delete(row.user_id);
 				delete control.active;
 				store.put(control);
 				done(null);
@@ -873,6 +1149,15 @@ export function RetryHeldQueueUser(userId: string, scope = ''): Promise<boolean>
 			request.onsuccess = () => {
 				const row = request.result as QueueUser | undefined;
 				if (row && row.queue < 0) {
+					if (row.discardOnRelease) {
+						store.delete(row.user_id);
+						if (active && key === active.key) {
+							delete control.active;
+							store.put(control);
+						}
+						done(false);
+						return;
+					}
 					releaseQueuedRow(store, row);
 					if (active && key === active.key) {
 						delete control.active;
@@ -1045,6 +1330,36 @@ export async function QueuedAccountIds(scope = ''): Promise<Set<string>> {
 		const keys = transaction.objectStore(queueDbStore).index('queue').getAllKeys();
 		transaction.onabort = transaction.onerror = () => reject(transaction.error ?? keys.error);
 		keys.onsuccess = () => resolve(new Set(keys.result.map(String)));
+	});
+}
+
+export async function QueuedAccountIndex(
+	scope = '',
+): Promise<{ ids: Set<string>; handles: Map<string, Set<string>> }> {
+	const db = await ConnectDb(scope);
+	return new Promise((resolve, reject) => {
+		const transaction = db.transaction([queueDbStore], 'readonly');
+		const request = transaction.objectStore(queueDbStore).getAll();
+		transaction.onabort = transaction.onerror = () => reject(transaction.error ?? request.error);
+		request.onsuccess = () => {
+			const ids = new Set<string>();
+			const handles = new Map<string, Set<string>>();
+			for (const raw of request.result as unknown[]) {
+				if (!isQueueRow(raw)) continue;
+				const id = canonicalQueueId(raw);
+				ids.add(id);
+				if (raw.discardOnRelease) continue;
+				const handle = normalizeHandle(raw.user?.screen_name);
+				if (!handle) continue;
+				let set = handles.get(handle);
+				if (!set) {
+					set = new Set<string>();
+					handles.set(handle, set);
+				}
+				set.add(id);
+			}
+			resolve({ ids, handles });
+		};
 	});
 }
 

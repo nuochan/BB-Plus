@@ -216,6 +216,8 @@ export const en = {
 	'queue.import.interrupted': 'Import interrupted by the local data reset.',
 	'queue.import.summary':
 		'Added {added} accounts. Skipped {safelisted} safelisted and {duplicates} duplicate entries.',
+	'queue.import.conflictingHandles':
+		'Excluded {count} accounts with conflicting handles for manual review.',
 	'queue.empty': 'Your block queue is empty.',
 	'queue.status.sending': 'Action in progress. Refresh the queue to check its outcome.',
 	'queue.status.needsReview': 'Outcome unknown. Check the account on X before retrying or removing it.',
@@ -302,6 +304,10 @@ export const en = {
 	'import.rankingNote':
 		'BB-Plus ranks eligible accounts by confidence, then by reporter count and publication date. New MXGA imports join the end of Block Queue in that order. Accounts marked unavailable in Block History are skipped for seven days.',
 	'import.previewFirst10': 'Preview first 10 ranked candidates',
+	'import.conflictingHandlesSummary': 'Conflicting handles excluded for manual review',
+	'import.conflictingHandlesNote':
+		'These normalized handles appeared with multiple distinct numeric X IDs and are excluded from automatic queueing.',
+	'import.conflictingHandlesItem': '@{handle} · IDs: {ids}',
 	'import.whitelistNote': 'BB-Plus safelists these accounts and removes matching queued entries.',
 	'import.whitelistImport': 'Add to local safelist',
 	'import.whitelistClear': 'Clear imported safelist',
@@ -321,7 +327,7 @@ export const en = {
 	'import.preview.unlabelled': 'unlabelled',
 	'import.preview.whitelistDesc': 'accounts the MXGA maintainers have confirmed as legitimate',
 	'import.candidates.summary':
-		'{selected} of {limit} requested candidates from this list. Excluded {safelisted} safelisted, {unavailable} recently unavailable, {duplicates} duplicate entries, and {queued} already queued.',
+		'{selected} of {limit} requested candidates from this list. Excluded {safelisted} safelisted, {unavailable} recently unavailable, {alreadyHandled} already handled, {duplicates} duplicate entries, {queued} already queued, and {conflictingHandles} conflicting handles.',
 	'import.candidates.eligibleTotal': ' {eligible} eligible in total.',
 	'import.candidates.confidenceValue': 'confidence {confidence}',
 	'import.candidates.confidenceUnavailable': 'confidence unavailable',

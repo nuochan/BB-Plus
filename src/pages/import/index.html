@@ -79,6 +79,13 @@
 						<summary data-i18n="import.previewFirst10">Preview first 10 ranked candidates</summary>
 						<ol id="ranked-candidate-list"></ol>
 					</details>
+					<details id="conflicting-handles" hidden>
+						<summary data-i18n="import.conflictingHandlesSummary">Conflicting handles excluded for manual review</summary>
+						<p class="note" data-i18n="import.conflictingHandlesNote">
+							These normalized handles appeared with multiple distinct numeric X IDs and are excluded from automatic queueing.
+						</p>
+						<ul id="conflicting-handle-list"></ul>
+					</details>
 				</div>
 
 				<div id="whitelist-actions" class="preview-actions" hidden>

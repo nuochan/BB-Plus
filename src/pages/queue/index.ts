@@ -262,7 +262,14 @@ document.addEventListener('DOMContentLoaded', () => {
 				if (generation !== resetGeneration) return;
 				added += result.added;
 				safelisted += result.safelisted;
-				duplicates += result.duplicates;
+				duplicates += result.duplicates + result.queued;
+				if (result.conflictingHandles > 0) {
+					issues.push(
+						t(currentLocale, 'queue.import.conflictingHandles', {
+							count: commafy(result.conflictingHandles),
+						}),
+					);
+				}
 			}
 		} catch (error) {
 			console.error(logstr, 'queue import could not finish', error);

@@ -152,16 +152,21 @@ async function changeImportLists(change: SafelistChange | {
 	kind: 'queue-import';
 	users: unknown;
 	fromMxga: boolean;
+	limit?: unknown;
 }, scope: string) {
 	switch (change.kind) {
 		case 'queue-import': {
 			const users = validateQueueAccounts(change.users);
-			const [{ unblocked }, { mxgaWhitelist }] = await Promise.all([
-				api.storage.sync.get({ unblocked: {} }),
+			const limit = typeof change.limit === 'number' && Number.isSafeInteger(change.limit) && change.limit >= 0
+				? change.limit
+				: undefined;
+			const [{ unblocked, mute }, { mxgaWhitelist }] = await Promise.all([
+				api.storage.sync.get({ unblocked: {}, mute: DefaultOptions.mute }),
 				api.storage.local.get({ mxgaWhitelist: [] as string[] }),
 			]);
 			const safelisted = new Set([...Object.keys(unblocked), ...mxgaWhitelist]);
-			return AddImportedUsersToQueue(users, safelisted, change.fromMxga, scope);
+			const targetAction: HistoryAction = mute ? 'mute' : 'block';
+			return AddImportedUsersToQueue(users, safelisted, change.fromMxga, scope, { limit, targetAction });
 		}
 		case 'manual-add': {
 			if (!Array.isArray(change.entries) || !change.entries.every(entry =>
@@ -275,6 +280,7 @@ api.runtime.onMessage.addListener((m, s, r) => {
 							kind: 'queue-import',
 							users: message.data.users,
 							fromMxga: page === mxgaImportPage,
+							limit: page === mxgaImportPage ? message.data.limit : undefined,
 						}, scope),
 					};
 					break;
@@ -403,7 +409,7 @@ async function updateStartupConsent(granted: boolean): Promise<void> {
 }
 
 function isValidUserId(value: unknown): value is string {
-	return typeof value === 'string' && /^\d{1,25}$/.test(value);
+	return typeof value === 'string' && normalizeXUserId(value) !== null;
 }
 
 function isSafeText(value: unknown, maxLength: number): value is string {
