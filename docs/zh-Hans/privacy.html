@@ -25,7 +25,7 @@
 	</head>
 	<body id="top">
 		<!-- Synced counterparts: privacy.md, docs/privacy.html, docs/zh-Hans/privacy.html -->
-		<!-- privacy-source-sha256: 93ba362f625ffd69c235592bb6a92e933f0e486314fe5abc307f66d8c32cb210 -->
+		<!-- privacy-source-sha256: 59e46bee4a09445535a0cd36a0e1f445a69c8ea858cc45745f26488291450cf5 -->
 		<main class="policy">
 			<div class="policy-bar">
 				<a class="policy-home" href="./">
@@ -41,7 +41,7 @@
 
 			<h1>BB-Plus 隐私政策</h1>
 			<p class="muted">
-				最后更新：<time datetime="2026-12-25">2026 年 12 月 25 日</time>。
+				最后更新：<time datetime="2026-12-31">2026 年 12 月 31 日</time>。
 			</p>
 			<p class="notice" data-governing-notice="en">
 				本页面为简体中文译文，仅供参考。如与英文版本存在任何差异，以仓库中的<a
@@ -70,6 +70,12 @@
 					请求头。在使用这些请求头前，扩展会核对可读的 X CSRF Cookie
 					与已捕获的令牌是否一致。当 BB-Plus
 					使用您的会话发送操作请求时，由浏览器向 X 提供会话 Cookie。
+				</li>
+				<li>
+					同意启动披露后，BB-Plus 会从可读取的 twid Cookie 中获取 X 数字账号 ID。
+					授权账号后，扩展在本机保存该 ID 和随机本地标识符，分别管理各账号的队列、操作和历史记录。
+					切换账号后需再次授权。设置和白名单共享。无法确定归属的记录（包括其他扩展发来的请求）单独保留供手动审核。
+					撤回同意将清除所有账号的记录，匿名冷却时间可能保留。
 				</li>
 				<li>
 					<strong>设置与本地状态。</strong>扩展设置及手动维护的白名单（Safelist）使用浏览器同步存储，可能会通过浏览器的同步服务复制到您的其他设备。队列（Queue）、屏蔽历史（History，包括已记录的操作类型）、工具栏累计计数以及导入的

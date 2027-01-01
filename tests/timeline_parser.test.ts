@@ -41,8 +41,8 @@ const hooks = registerHooks({
 					'data:text/javascript,' +
 					encodeURIComponent(
 						'export const BlockBlueVerified = async user => globalThis.recordTimelineUser(user);' +
-							'export const SetHeaders = async headers => globalThis.recordTimelineHeaders(headers);' +
-							'export const hasCurrentSession = () => false; export const clearActionHeaders = () => {};' +
+							'export const SetHeaders = async headers => (globalThis.recordTimelineHeaders(headers), true);' +
+							'export const checkActor = () => null; export const hasCurrentSession = () => false; export const clearActionHeaders = () => {};' +
 							'export const UnblockCache = new Set();',
 					),
 				shortCircuit: true,
@@ -342,8 +342,8 @@ test('native reversals report the endpoint action even for an already safelisted
 	await receive('mutes/users/destroy.json', user);
 	await receive('blocks/destroy.json', user);
 	assert.deepEqual(messages.filter(message => message.action === 'remove_user_from_history'), [
-		{ action: 'remove_user_from_history', data: { user_id: '812', action: 'mute' } },
-		{ action: 'remove_user_from_history', data: { user_id: '812', action: 'block' } },
+		{ action: 'remove_user_from_history', binding: null, data: { user_id: '812', action: 'mute' } },
+		{ action: 'remove_user_from_history', binding: null, data: { user_id: '812', action: 'block' } },
 	]);
 	assert.equal(messages.filter(message => message.action === 'change_safelist').length, 1);
 });

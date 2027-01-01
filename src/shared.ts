@@ -1,3 +1,4 @@
+import { actorCookie, authorized, documentBinding, pin, accountState } from './models/account';
 import { DefaultPacing } from './models/pacing';
 import { QueueConsumer } from './models/queue_consumer';
 import { hasStartupConsent, StartupConsentDefaults, StartupConsentVersion } from './models/startup_consent';
@@ -99,7 +100,7 @@ api.storage.local.onChanged.addListener(items => {
 });
 
 const CsrfTokenRegex = /(?:^|;\s*)ct0=(\w+)(?:;|$)/;
-let actionSession: { headers: Record<string, string>; hasReadableCookie: boolean } | undefined;
+let actionSession: { epoch: symbol; headers: Record<string, string> } | undefined;
 
 export function clearActionHeaders() {
 	if (!actionSession) return;
@@ -107,14 +108,24 @@ export function clearActionHeaders() {
 	consumer.stop();
 }
 
+export function checkActor() {
+	const actor = actorCookie(document.cookie);
+	const binding = documentBinding();
+	if (binding && actor !== binding.actor) {
+		clearActionHeaders();
+		void api.runtime.sendMessage({ action: 'pause-account', binding }).catch(() => {});
+	}
+	return actor;
+}
+
 export function hasCurrentSession(): boolean {
 	return Boolean(getActionHeaders(false));
 }
 
 function getActionHeaders(invalidate = true): Record<string, string> | undefined {
-	if (!actionSession) return;
+	if (!actionSession || checkActor() !== documentBinding()?.actor) return;
 	const cookieToken = CsrfTokenRegex.exec(document.cookie)?.[1];
-	if ((cookieToken || actionSession.hasReadableCookie) && cookieToken !== actionSession.headers['x-csrf-token']) {
+	if (cookieToken !== actionSession.headers['x-csrf-token']) {
 		if (invalidate) clearActionHeaders();
 		return;
 	}
@@ -125,8 +136,15 @@ function getActionHeaders(invalidate = true): Record<string, string> | undefined
 // credentials from different sessions. The browser supplies the cookies.
 export async function SetHeaders(headers: { [k: string]: string }) {
 	const generation = localDataGeneration;
-	const items = await api.storage.local.get(StartupConsentDefaults);
+	const items = await accountState();
 	if (!hasStartupConsent(items) || generation !== localDataGeneration) return;
+	const actor = checkActor();
+	if (!authorized(items.activeAccount, items)) return;
+	if (items.activeAccount.actor !== actor) {
+		await api.runtime.sendMessage({ action: 'pause-account', binding: items.activeAccount });
+		return;
+	}
+	if (!pin(items.activeAccount)) return;
 	const allowed = ['authorization', 'x-csrf-token', 'x-twitter-active-user', 'x-twitter-auth-type'];
 	const filtered: Record<string, string> = {};
 	for (const [header, value] of Object.entries(headers ?? {})) {
@@ -137,10 +155,13 @@ export async function SetHeaders(headers: { [k: string]: string }) {
 	}
 	const cookieToken = CsrfTokenRegex.exec(document.cookie)?.[1];
 	const observedToken = filtered['x-csrf-token'];
-	if (!filtered.authorization || !observedToken || (cookieToken && observedToken !== cookieToken)) return;
-	const hadCurrentHeaders = Boolean(getActionHeaders());
-	actionSession = { headers: filtered, hasReadableCookie: Boolean(cookieToken) };
-	if (!hadCurrentHeaders) wakeQueueConsumer();
+	if (!filtered.authorization || !observedToken || observedToken !== cookieToken) return;
+	const previous = getActionHeaders();
+	const epoch = previous && previous['x-csrf-token'] === observedToken && previous.authorization === filtered.authorization
+		? actionSession!.epoch : Symbol();
+	actionSession = { epoch, headers: filtered };
+	if (!previous) wakeQueueConsumer();
+	return true;
 }
 
 // Passing the method itself loses its `this` binding; every call then throws
@@ -151,13 +172,19 @@ setInterval(() => UnblockCache.clear(), 10 * 60e3);
 
 const twitterWindowRegex = /^https?:\/\/(?:\w+\.)?(?:twitter|x)\.com(?=$|\/)/;
 
+function sameSession(epoch: symbol) {
+	return Boolean(getActionHeaders()) && actionSession?.epoch === epoch;
+}
+
 async function unblockUser(
+	epoch: symbol,
 	user: { name: string; screen_name: string },
 	user_id: string,
 	mute: boolean,
 	attempt: number = 1,
 ) {
-	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults))) return;
+	if (!authorized(documentBinding(), await accountState())) return;
+	if (!sameSession(epoch)) return;
 	const action = mute ? 'mute' : 'block';
 	UnblockCache.add(user_id);
 	void updateSafelist({ kind: 'manual-add', entries: [[String(user_id), user.screen_name]] })
@@ -191,11 +218,11 @@ async function unblockUser(
 		}
 
 		api.storage.local
-			.get(StartupConsentDefaults)
+			.get({ ...StartupConsentDefaults, activeAccount: null })
 			.then(items => {
-				if (!hasStartupConsent(items)) return;
+				if (!hasStartupConsent(items) || items.activeAccount?.session !== documentBinding()?.session) return;
 				const reqHeaders = getActionHeaders();
-				if (!reqHeaders) {
+				if (!reqHeaders || !sameSession(epoch)) {
 					MakeToast(t(resolveActiveLocale(config.language), 'toast.reloadSession'), config, { warn: true });
 					return;
 				}
@@ -219,6 +246,7 @@ async function unblockUser(
 				fetch(url, options)
 					.then(async response => {
 						const locale = resolveActiveLocale(config.language);
+						if (!sameSession(epoch) && !response.ok) return;
 						if (response.status === 401 || response.status === 403) {
 							clearActionHeaders();
 							// user has been logged out, we need to stop queue and re-add
@@ -265,10 +293,12 @@ async function unblockUser(
 						} else {
 							const result: unknown = await response.json().catch(() => null);
 							if (confirmedActionAccount(result) !== user_id) {
+								if (!sameSession(epoch)) return;
 								MakeToast(t(locale, 'toast.undoNotConfirmed'), config, { warn: true });
 								return;
 							}
 							RemoveUserBlockHistory(user_id, action).catch(e => console.error(logstr, e));
+							if (!sameSession(epoch)) return;
 							console.log(
 								logstr,
 								`un${mute ? 'mut' : 'block'}ed ${FormatLegacyName(user)}`,
@@ -281,8 +311,9 @@ async function unblockUser(
 							);
 						}
 					}, error => {
+						if (!sameSession(epoch)) return;
 						if (attempt < 3) {
-							unblockUser(user, user_id, mute, attempt + 1).catch(() => console.error(logstr, 'unblock retry failed'));
+							unblockUser(epoch, user, user_id, mute, attempt + 1).catch(() => console.error(logstr, 'unblock retry failed'));
 						} else {
 							console.error(
 								logstr,
@@ -298,13 +329,13 @@ async function unblockUser(
 	});
 }
 
-function showCompletedAction({ user, user_id }: BlockUser, config: Config) {
+function showCompletedAction(epoch: symbol, { user, user_id }: BlockUser, config: Config) {
 	const locale = resolveActiveLocale(config.language);
 	const name = user.name.length > 25 ? user.name.substring(0, 23).trim() + '...' : user.name;
 	const undo = document.createElement('button');
 	undo.textContent = t(locale, 'toast.undo');
 	undo.onclick = () => {
-		unblockUser(user, user_id, config.mute).catch(() => console.error(logstr, 'unblock failed'));
+		unblockUser(epoch, user, user_id, config.mute).catch(() => console.error(logstr, 'unblock failed'));
 		undo.remove();
 	};
 	const account = document.createElement('a');
@@ -323,6 +354,11 @@ function showCompletedAction({ user, user_id }: BlockUser, config: Config) {
 
 const UserLogoutEvent = 'UserLogoutEvent';
 api.storage.local.onChanged.addListener(items => {
+	if (items.activeAccount && items.activeAccount.newValue?.session !== documentBinding()?.session) {
+		clearActionHeaders();
+		blockCache.clear();
+		UnblockCache.clear();
+	}
 	// we're using local storage as a really dirty event driver
 	// TODO: replace this with chrome.tabs.sendmessage at some point. (requires adding tabs permission)
 
@@ -474,6 +510,7 @@ async function checkBlockQueue(): Promise<boolean> {
 	}
 	if (!getActionHeaders()) return false;
 
+	const epoch = actionSession!.epoch;
 	let claim: QueueClaim;
 	queueChangedDuringClaim = false;
 	try {
@@ -494,7 +531,7 @@ async function checkBlockQueue(): Promise<boolean> {
 	}
 
 	try {
-		return await blockUser(claim.user, claim.token);
+		return await blockUser(epoch, claim.user, claim.token);
 	} catch (error) {
 		console.error(logstr, 'unexpected error while processing the queue', error);
 		if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== localDataGeneration) return false;
@@ -522,7 +559,7 @@ function confirmedActionAccount(result: unknown): unknown {
 	return id_str ?? rest_id ?? (typeof id === 'number' && Number.isSafeInteger(id) ? String(id) : id);
 }
 
-async function blockUser(user: BlockUser, token: string): Promise<boolean> {
+async function blockUser(epoch: symbol, user: BlockUser, token: string): Promise<boolean> {
 	const generation = localDataGeneration;
 	const match = window.location.href.match(twitterWindowRegex);
 	if (!match) {
@@ -552,16 +589,16 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	const base = root.includes('tweetdeck') ? 'https://api.twitter.com/1.1/' : `${root}/i/api/1.1/`;
 	const url = base + (config.mute ? 'mutes/users/create.json' : 'blocks/create.json');
 	const verb = config.mute ? 'mute' : 'block';
-	if (!getActionHeaders()) {
+	if (!sameSession(epoch)) {
 		await QueueFinish(token, { kind: 'release' }, user.user_id);
 		return false;
 	}
 
 	const sendBy = await QueueBegin(token, config.mute ? 'mute' : 'block');
-	const allowed = await api.storage.local.get(StartupConsentDefaults).then(hasStartupConsent, () => false);
+	const allowed = await accountState().then(state => authorized(documentBinding(), state), () => false);
 	const sessionHeaders = getActionHeaders();
 	if (generation !== localDataGeneration) return false;
-	if (!allowed || !sessionHeaders || sendBy === null || Date.now() >= sendBy) {
+	if (!allowed || !sessionHeaders || !sameSession(epoch) || sendBy === null || Date.now() >= sendBy) {
 		await QueueFinish(token, { kind: 'release' }, user.user_id);
 		return false;
 	}
@@ -599,6 +636,10 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 	if (!hasStartupConsent(await api.storage.local.get(StartupConsentDefaults)) || generation !== localDataGeneration) return false;
 
 	if (response.status === 403 || response.status === 401) {
+		if (!sameSession(epoch)) {
+			await finish({ kind: 'release' });
+			return false;
+		}
 		clearActionHeaders();
 		await api.storage.local.set({ [EventKey]: { type: UserLogoutEvent } });
 		await finish({ kind: 'release' });
@@ -639,9 +680,9 @@ async function blockUser(user: BlockUser, token: string): Promise<boolean> {
 			ReasonMap?.[user.reason] ?? user?.external_reason
 		}.`,
 	);
-	if (config.showBlockPopups) {
+	if (config.showBlockPopups && sameSession(epoch)) {
 		try {
-			showCompletedAction(user, config);
+			showCompletedAction(epoch, user, config);
 		} catch {
 			console.error(logstr, 'could not show the completed action');
 		}
@@ -870,7 +911,8 @@ export async function BlockBlueVerified(user: BlueBlockerUser, config: CompiledC
 
 				const refid = RefId();
 				try {
-					const current = await api.storage.local.get({ integrations: {}, integrationConsent: null, ...StartupConsentDefaults });
+					const current = await api.storage.local.get({ integrations: {}, integrationConsent: null, ...StartupConsentDefaults, activeAccount: null });
+					if (!hasCurrentSession() || current.activeAccount?.session !== documentBinding()?.session) return;
 					if (!hasStartupConsent(current) || !isCurrentIntegrationConsent(current.integrationConsent) || generation !== localDataGeneration) return;
 					const state = (current.integrations as typeof integrations)[extensionId]?.state;
 					if (state !== IntegrationStateSendOnly && state !== IntegrationStateSendAndReceive) continue;

@@ -21,13 +21,15 @@ const messages: RuntimeMessage[] = [];
 const requestPaths: string[] = [];
 const pauses: number[] = [];
 const storageWrites: object[] = [];
+let actor = '123';
 let cookie = '';
+let account: typeof import('../src/models/account.ts');
 let setHeaders: typeof import('../src/shared.ts').SetHeaders;
 let clearActionHeaders: typeof import('../src/shared.ts').clearActionHeaders;
 
 Object.assign(globalThis, {
 	window: { location: { href: 'https://x.com/home' } },
-	document: { get cookie() { return cookie; } },
+	document: { get cookie() { return cookie + '; twid=u%3D' + actor; } },
 	setQueueCycle: (cycle: () => Promise<boolean>) => { consume = cycle; },
 	pauseFixture: (time: number) => { pauses.push(time); },
 	stopQueueFixture: () => { stopped++; },
@@ -38,7 +40,7 @@ Object.assign(globalThis, {
 				onChanged: { addListener(listener: typeof onStorageChange) { onStorageChange = listener; } },
 				get: async (defaults: object) => {
 					if (messages.at(-1)?.action === 'begin_queued_action') beforeFinalConsentRead();
-					return { ...defaults, startupConsentVersion: allowed ? 1 : 0, mxgaWhitelist: safelist };
+					return { ...defaults, activeAccount: { actor: '123', key: 'a', session: 's' }, accountStores: { '123': 'a' }, startupConsentVersion: allowed ? 1 : 0, mxgaWhitelist: safelist };
 				},
 				set: async (items: object) => { storageWrites.push(items); },
 			},
@@ -57,6 +59,7 @@ Object.assign(globalThis, {
 						return { status: 'SUCCESS', result: deadline };
 					case 'finish_queued_action':
 						return { status: 'SUCCESS', result: true };
+					case 'pause-account':
 					case 'change_safelist':
 					case 'remove_user_from_history':
 						return { status: 'SUCCESS' };
@@ -106,6 +109,7 @@ globalThis.setInterval = ((...args: Parameters<typeof setInterval>) => {
 	return timer;
 }) as typeof setInterval;
 try {
+	account = await import('../src/models/account.ts');
 	({ SetHeaders: setHeaders, clearActionHeaders } = await import('../src/shared.ts'));
 } finally {
 	globalThis.setInterval = originalInterval;
@@ -127,6 +131,7 @@ test.beforeEach(async () => {
 	requestPaths.length = 0;
 	pauses.length = 0;
 	storageWrites.length = 0;
+	actor = '123';
 	cookie = 'ct0=fixture';
 	clearActionHeaders();
 	await setHeaders({ Authorization: 'Bearer fixture', 'X-Csrf-Token': 'fixture' });
@@ -319,7 +324,7 @@ for (const [name, originalMute, response] of [
 	const endpoint = originalMute ? '/i/api/1.1/mutes/users' : '/i/api/1.1/blocks';
 	assert.deepEqual(requestPaths, [endpoint + '/create.json', endpoint + '/destroy.json']);
 	assert.deepEqual(messages.filter(message => message.action === 'remove_user_from_history'), response ? [] : [
-		{ action: 'remove_user_from_history', data: { user_id: user.user_id, action: originalMute ? 'mute' : 'block' } },
+		{ action: 'remove_user_from_history', binding: { actor: '123', key: 'a', session: 's' }, data: { user_id: user.user_id, action: originalMute ? 'mute' : 'block' } },
 	]);
 });
 
@@ -437,4 +442,108 @@ test('a network failure on an in-flight request after consent withdrawal does no
 		'a post-withdrawal network failure must not write a held row',
 	);
 	assert.deepEqual(pauses, []);
+});
+
+test('replacement credentials during claim must not authorize a send', async () => {
+	beforeClaimReply = () => {
+		cookie = 'ct0=second';
+		void setHeaders({ authorization: 'Bearer second', 'x-csrf-token': 'second' });
+	};
+	await consume();
+	assert.deepEqual(requestPaths, []);
+	assert.deepEqual(lastOutcome(), { kind: 'release' });
+});
+
+for (const stage of ['click', 'retry']) test('Undo cannot follow a session switch before ' + stage, async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const elements: Array<{ onclick?: () => void }> = [];
+	Object.assign(document, {
+		getElementById: () => ({ appendChild() {} }),
+		createElement: () => {
+			const element = { append() {}, appendChild() {}, remove() {} };
+			elements.push(element);
+			return element;
+		},
+	});
+	showBlockPopups = true;
+	t.after(() => { showBlockPopups = false; });
+	assert.equal(await consume(), true);
+	elements[4].onclick!();
+	const switchAccount = async () => {
+		cookie = 'ct0=second';
+		await setHeaders({ authorization: 'Bearer second', 'x-csrf-token': 'second' });
+	};
+	if (stage === 'click') await switchAccount();
+	else reply = async () => {
+		await switchAccount();
+		reply = Response.json({ id_str: user.user_id });
+		throw new Error('synthetic connection failure');
+	};
+	elements[0].onclick!();
+	await setImmediate();
+	assert.equal(requestPaths.length, stage === 'click' ? 1 : 2);
+	assert.equal(messages.some(m => m.action === 'remove_user_from_history'), false);
+	if (stage === 'click') assert.equal(messages.some(m => m.action === 'change_safelist'), false);
+});
+
+test('repeat observation of the same session keeps a valid claim', async () => {
+	beforeClaimReply = () => {
+		void setHeaders({ authorization: 'Bearer fixture', 'x-csrf-token': 'fixture' });
+	};
+	assert.equal(await consume(), true);
+	assert.equal(requestPaths.length, 1);
+});
+
+test('a switch during final consent read releases a granted action', async () => {
+	beforeFinalConsentRead = () => {
+		beforeFinalConsentRead = () => {};
+		cookie = 'ct0=second';
+		void setHeaders({ authorization: 'Bearer second', 'x-csrf-token': 'second' });
+	};
+	assert.equal(await consume(), false);
+	assert.deepEqual(requestPaths, []);
+	assert.deepEqual(lastOutcome(), { kind: 'release' });
+});
+
+test('actor parsing preserves large IDs and refuses missing or ambiguous identities', () => {
+	for (const cookie of ['twid=u%3D9007199254740999', 'ct0=test; twid="u=9007199254740999"']) {
+		assert.equal(account.actorCookie(cookie), '9007199254740999');
+	}
+	for (const cookie of ['', 'twid=u=0', 'twid=u=1; twid=u=2', 'twid=%', 'twid=u=1x', 'other_twid=u=1']) {
+		assert.equal(account.actorCookie(cookie), null);
+	}
+});
+
+test('account switch with unchanged CSRF token cannot dispatch a previously claimed action', async () => {
+	beforeClaimReply = () => { actor = '456'; };
+	await consume();
+	assert.deepEqual(requestPaths, []);
+	assert.equal(messages.some(m => m.action === 'pause-account'), true);
+	assert.deepEqual(lastOutcome(), { kind: 'release' });
+});
+
+test('switch after dispatch keeps a confirmed receipt bound to the initiating account', async () => {
+	reply = async () => {
+		actor = '456';
+		onStorageChange({ activeAccount: { newValue: { session: 'other' } } });
+		return Response.json({ id_str: user.user_id });
+	};
+	await consume();
+	assert.equal(requestPaths.length, 1);
+	assert.equal(lastOutcome().kind, 'record');
+	assert.equal(messages.find(m => m.action === 'finish_queued_action')?.binding?.actor, '123');
+});
+
+test('reapproval never rebinds old work and withdrawal invalidates outstanding receipts', () => {
+	const a = { actor: '123', key: 'a', session: 'first' };
+	const b = { actor: '456', key: 'b', session: 'second' };
+	const state = { startupConsentVersion: 1, activeAccount: b, accountStores: { '123': 'a', '456': 'b' } };
+	assert.equal(account.authorized(a, state), false);
+	assert.equal(account.authorized(b, state), true);
+	assert.equal(account.authorized(a, state, true), true);
+	assert.equal(account.authorized({ ...a, key: b.key }, state, true), false);
+	assert.equal(account.authorized(null, state), false);
+	assert.equal(account.authorized(a, { ...state, activeAccount: { ...a, session: 'third' } }), false);
+	assert.equal(account.authorized(a, { ...state, startupConsentVersion: 0 }, true), false);
+	assert.equal(account.authorized(a, { ...state, accountStores: {} }, true), false);
 });

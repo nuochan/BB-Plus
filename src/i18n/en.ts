@@ -1,4 +1,10 @@
 export const en = {
+	'account.active': 'Selected X account · {actor}',
+	'account.wait': 'Open BB-Plus on a signed-in X tab to approve an account. Refresh X if needed.',
+	'account.approve': 'Allow BB-Plus to store X ID {actor} locally and resume its queue and history? Settings and safelists are shared. Refresh X after approval.',
+	'account.enable': 'Allow and resume',
+	'account.held': 'Held for review · {count} entries without a known owner. Recreate intended actions manually.',
+	'account.history': 'Read-only history · {count} entries without a known owner',
 	// Page titles (all retain the "BB-Plus" prefix for package/branding consistency)
 	'pageTitle.popup': 'BB-Plus',
 	'pageTitle.consent': 'BB-Plus Data Disclosure',
@@ -29,6 +35,7 @@ export const en = {
 	'processor.mute': 'Muting account…',
 	'processor.review': 'Queue needs manual review',
 	'processor.session': 'Waiting for an active X session',
+	'processor.account': 'Account approval required',
 	'processor.ready': 'Waiting for queue processing',
 	'processor.gap': 'Next action in {time}',
 	'processor.rest': 'Batch rest · resumes in {time}',
@@ -151,7 +158,7 @@ export const en = {
 		'Before you use BB-Plus, read how it handles your data. BB-Plus is an unofficial, open-source fork of Blue Blocker.',
 	'consent.handlesLead': 'BB-Plus handles the following data:',
 	'consent.handlesItem1': 'X API responses (posts, profiles, relationship and verification flags)',
-	'consent.handlesItem2': 'The X session cookie and CSRF token used for mute and block requests',
+	'consent.handlesItem2': 'The X session cookie and CSRF token used for mute and block requests and the numeric X ID used to separate accounts locally',
 	'consent.handlesItem3': 'Local settings, queue, history, safelist and imported list identifiers',
 	'consent.purpose':
 		'The data is used to decide whether an account matches your settings and to perform the mute or block action you requested.',

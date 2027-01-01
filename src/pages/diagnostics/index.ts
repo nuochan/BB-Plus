@@ -1,3 +1,4 @@
+import { activePageKey } from '../../account_page';
 import { api, Browser, DefaultOptions } from '../../constants';
 import { readQueueStatus } from '../../background/db';
 import { queueState } from '../../models/queue_status';
@@ -62,7 +63,9 @@ async function permitted() {
 
 async function processor() {
 	try {
-		const snapshot = await readQueueStatus();
+		const key = await activePageKey();
+		if (!key) return { state: 'account', count: -1 };
+		const snapshot = await readQueueStatus(key);
 		const now = Date.now();
 		const ready =
 			queueState(snapshot, now, false) === 'session' &&

@@ -117,6 +117,7 @@ type ErrorStatus = 'ERROR';
 type MessageStatus = SuccessStatus | ErrorStatus;
 
 interface RuntimeMessage {
+	binding?: import('./models/account').Binding | null;
 	action: string;
 	data: any;
 }

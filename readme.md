@@ -45,16 +45,26 @@ fixed interval between 45 and 240 seconds. A saved setting applies when the
 next wait is scheduled. The first eligible action can run immediately. Batch
 rests and rate-limit cooldowns apply in both modes.
 
-**Switching X accounts:** Queue and History are shared within a browser profile.
-Pending actions can run under the newly signed-in account. Use separate browser
-profiles for separate accounts. Queue and History refresh every 60 seconds.
+**Switching X accounts** — Open BB-Plus on a signed-in X tab, check the
+numeric account ID and choose **Allow and resume**. Refresh X after approval.
+The extension requires a readable account cookie and matching CSRF header
+and cookie. If it cannot verify these, delivery stays paused. On a detected
+switch, approve the new account before resuming. Returning to an account
+restores its own pending queue and unexpired history. One account is active
+per browser profile. Use separate profiles for simultaneous logins.
+
+Settings and safelists remain shared. Older entries without a known owner and
+incoming requests from other extensions stay in a separate review section.
+Recreate intended actions manually. Old History is read-only. Withdrawing
+consent clears local records for all accounts. Queue and History refresh
+every 60 seconds.
 
 The queue retains an account until the result is recorded. If a request's
 outcome is uncertain, the Queue page keeps the account available for review.
 Check the account on X before retrying or removing it. A rate-limit delay
 applies across all X tabs in the browser profile.
 
-Use **Clear Queue** to remove all queued accounts from this browser. A request
+Use **Clear Queue** to remove queued entries for the selected account. A request
 already in progress can finish and report its result. It will be removed from
 the queue if X asks BB-Plus to retry it. Review any entry with an uncertain outcome.
 

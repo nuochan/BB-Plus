@@ -1,3 +1,4 @@
+import { activePageKey } from './account_page';
 import { api } from './constants';
 import { readQueueStatus } from './background/db';
 import { countdown, queueState } from './models/queue_status';
@@ -33,7 +34,16 @@ export function showQueueStatus(locale: () => SupportedLocale, onCount?: (count:
 				element.hidden = true;
 				return;
 			}
-			const snapshot = await readQueueStatus();
+			const key = await activePageKey();
+			if (!key) {
+				onCount?.(0);
+				element.hidden = false;
+				element.dataset.state = 'account';
+				const text = t(locale(), 'processor.account');
+				if (element.textContent !== text) element.textContent = text;
+				return;
+			}
+			const snapshot = await readQueueStatus(key);
 			onCount?.(snapshot.count);
 			const now = Date.now();
 			if (queueState(snapshot, now, false) === 'session' && now >= checkSessionAt) {

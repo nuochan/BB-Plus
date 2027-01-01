@@ -36,4 +36,7 @@ test('diagnostics distinguish empty, unavailable and approximate backlog', () =>
 		n => JSON.parse(diagnosticReport('1', 'firefox', 'session', n, {})).queueSize,
 	);
 	assert.deepEqual(sizes, ['unknown', 'empty', '1-10', '1-10', '11-100', '11-100', '101+']);
+	const unapproved = JSON.parse(diagnosticReport('1.3.0', 'chrome', 'account', -1, {}));
+	assert.equal(unapproved.processor, 'account');
+	assert.equal(unapproved.queueSize, 'unknown');
 });

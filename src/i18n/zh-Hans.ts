@@ -1,6 +1,12 @@
 import type { MessageKey } from './en';
 
 export const zhHans: Record<MessageKey, string> = {
+	'account.active': '已选 X 账号 · {actor}',
+	'account.wait': '请在已登录的 X 标签页打开 BB-Plus 并授权账号。如有需要，请刷新 X。',
+	'account.approve': '允许 BB-Plus 在本地保存 X ID {actor} 并恢复该账号的队列和历史记录？设置和安全名单共享。授权后请刷新 X。',
+	'account.enable': '允许并恢复',
+	'account.held': '待审核 · {count} 条记录归属未知，请手动重新添加。',
+	'account.history': '只读历史 · {count} 条记录归属未知',
 	// Page titles (retain the "BB-Plus" prefix for package/branding consistency)
 	'pageTitle.popup': 'BB-Plus',
 	'pageTitle.consent': 'BB-Plus 数据披露说明',
@@ -31,6 +37,7 @@ export const zhHans: Record<MessageKey, string> = {
 	'processor.mute': '正在静音账号…',
 	'processor.review': '队列需要手动检查',
 	'processor.session': '正在等待有效的 X 登录会话',
+	'processor.account': '需要授权 X 账号',
 	'processor.ready': '正在等待队列处理',
 	'processor.gap': '距离下次操作还有 {time}',
 	'processor.rest': '批次休眠 · {time} 后恢复',
@@ -153,7 +160,7 @@ export const zhHans: Record<MessageKey, string> = {
 		'在使用 BB-Plus 之前，请先阅读扩展处理数据的方式。BB-Plus 是 Blue Blocker 的持续维护非官方开源分支。',
 	'consent.handlesLead': 'BB-Plus 会处理以下数据：',
 	'consent.handlesItem1': 'X API 响应数据（帖子、个人资料、关注关系与认证标记）',
-	'consent.handlesItem2': '用于发送静音与屏蔽请求的 X 会话 Cookie 与 CSRF 令牌',
+	'consent.handlesItem2': '用于发送静音与屏蔽请求的 X 会话 Cookie 与 CSRF 令牌，以及用于在本地区分账号的 X 数字 ID',
 	'consent.handlesItem3': '本地设置、队列、历史记录、白名单以及导入的名单标识符',
 	'consent.purpose': '上述数据仅用于判断账号是否符合您配置的规则，并执行您请求的静音或屏蔽操作。',
 	'consent.storage':

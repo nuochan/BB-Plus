@@ -485,6 +485,38 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
         globalThis.Date = RealDate;
         Math.random = originalRandom;
       }
+      // Stay beyond the earlier simulated cooldowns when testing new databases.
+      Date.now = () => importTime;
+      try {
+        // Same target, separate leases, receipts and History across a cold restart.
+        const target = { user_id: '8901', user: { name: 'Test', screen_name: 'test' }, reason: 1 };
+        await db.AddUserToQueue(target);
+        await db.AddUserToQueue(target, 'first');
+        await second.AddImportedUsersToQueue([target], new Set(), true, 'second');
+        const cold = await importDb();
+        const a = await cold.ClaimUserFromQueue('first');
+        const b = await db.ClaimUserFromQueue('second');
+        if (a.status !== 'claimed' || b.status !== 'claimed') throw new Error('Missing account claim');
+        if (await db.BeginQueuedAction(a.token, 'block', 'second')) throw new Error('Foreign token accepted');
+        if (!await db.BeginQueuedAction(a.token, 'block', 'first')) throw new Error('Owner could not send');
+        await second.FinishQueuedAction(a.token, { kind: 'record', state: 0, action: 'block' }, target.user_id, 'first');
+        if (!await cold.BeginQueuedAction(b.token, 'mute', 'second')) throw new Error('Second owner could not send');
+        await cold.FinishQueuedAction(b.token, { kind: 'hold' }, target.user_id, 'second');
+        if ((await db.WholeHistory('first')).length !== 1 || (await cold.WholeHistory('second')).length ||
+            (await db.WholeQueue('first')).length || (await db.WholeQueue('second'))[0]?.delivery !== 'needs-review' ||
+            !(await db.WholeQueue()).some(row => row.user_id === target.user_id)) throw new Error('Account stores mixed');
+        await db.ClearQueue('first');
+        if (!await cold.RetryHeldQueueUser(target.user_id, 'second')) throw new Error('Foreign clear removed held row');
+        const local = globalThis.queueTestExtensionApi.storage.local;
+        const get = local.get;
+        local.get = async defaults => ({ ...await get(defaults), accountStores: { '11': 'first', '22': 'second' } });
+        local.clear = async () => {};
+        await db.ClearLocalData();
+        if ((await cold.WholeQueue('second')).length || (await cold.WholeHistory('first')).length ||
+            (await cold.WholeQueue()).length) throw new Error('Withdrawal left account data');
+      } finally {
+        Date.now = originalNow;
+      }
       const higherVersion = await openDb(3);
       higherVersion.close();
       const failedStart = await importDb();

@@ -25,7 +25,7 @@
 	</head>
 	<body id="top">
 		<!-- Synced counterparts: privacy.md, docs/privacy.html, docs/zh-Hans/privacy.html -->
-		<!-- privacy-source-sha256: 93ba362f625ffd69c235592bb6a92e933f0e486314fe5abc307f66d8c32cb210 -->
+		<!-- privacy-source-sha256: 59e46bee4a09445535a0cd36a0e1f445a69c8ea858cc45745f26488291450cf5 -->
 		<main class="policy">
 			<div class="policy-bar">
 				<a class="policy-home" href="./">
@@ -43,7 +43,7 @@
 
 			<h1>BB-Plus Privacy Policy</h1>
 			<p class="muted">
-				Last updated: <time datetime="2026-12-25">25 December 2026</time>.
+				Last updated: <time datetime="2026-12-31">31 December 2026</time>.
 			</p>
 
 			<p>
@@ -71,6 +71,15 @@
 					It checks a readable X CSRF cookie against the captured token before
 					using the headers. The browser supplies session cookies to X when
 					BB-Plus sends an action under your session.
+				</li>
+				<li>
+					After startup consent, BB-Plus reads the numeric X account ID from the
+					twid cookie when available. Approving an account stores that ID and random
+					local identifiers on this device to separate queues, delivery records and
+					history. Switching accounts requires approval before processing resumes.
+					Settings and safelists remain shared. Entries without an owner, including
+					incoming extension requests, stay separate for manual review. Withdrawing
+					consent clears records for all accounts. An anonymous cooldown may remain.
 				</li>
 				<li>
 					<strong>Settings and local state.</strong> Settings and the manually

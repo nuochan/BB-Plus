@@ -96,8 +96,8 @@ def async_call(driver, source, *args):
 
 def reset_cooldown(driver):
     return async_call(driver, """
-        return await new Promise((resolve, reject) => {
-            const open = indexedDB.open('blue-blocker-db');
+        return await Promise.all(["blue-blocker-db", "blue-blocker-db:fixture"].map(name => new Promise((resolve, reject) => {
+            const open = indexedDB.open(name);
             open.onerror = () => reject(open.error);
             open.onsuccess = () => {
                 const db = open.result;
@@ -112,22 +112,36 @@ def reset_cooldown(driver):
                 tx.oncomplete = () => { db.close(); resolve(true); };
                 tx.onabort = () => { db.close(); reject(tx.error); };
             };
-        });
+        })));
     """)
 
 
 def db_counts(driver):
     return async_call(driver, """
+        if (typeof indexedDB.databases === 'function') {
+            const databases = await indexedDB.databases();
+            if (!databases.some(entry => entry.name === 'blue-blocker-db:fixture')) return [0, 0];
+        }
         return await new Promise((resolve, reject) => {
-            const open = indexedDB.open('blue-blocker-db');
+            const open = indexedDB.open('blue-blocker-db:fixture');
             open.onerror = () => reject(open.error);
             open.onsuccess = () => {
                 const db = open.result;
-                const tx = db.transaction(['block_queue', 'blocked_users'], 'readonly');
-                const queue = tx.objectStore('block_queue').index('queue').count();
-                const history = tx.objectStore('blocked_users').count();
-                tx.oncomplete = () => { db.close(); resolve([queue.result, history.result]); };
-                tx.onabort = () => { db.close(); reject(tx.error); };
+                try {
+                    if (!db.objectStoreNames.contains('block_queue') || !db.objectStoreNames.contains('blocked_users')) {
+                        db.close();
+                        resolve([0, 0]);
+                        return;
+                    }
+                    const tx = db.transaction(['block_queue', 'blocked_users'], 'readonly');
+                    const queue = tx.objectStore('block_queue').index('queue').count();
+                    const history = tx.objectStore('blocked_users').count();
+                    tx.oncomplete = () => { db.close(); resolve([queue.result, history.result]); };
+                    tx.onabort = () => { db.close(); reject(tx.error); };
+                } catch (error) {
+                    db.close();
+                    reject(error);
+                }
             };
         });
     """)
@@ -147,7 +161,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
 
     # Verify the installed background worker/page and its IndexedDB messaging
     # path with synthetic accounts. No X pages are open, so nothing is sent to X.
-    claim = "return await api.runtime.sendMessage({action: 'claim_user_from_queue'});"
+    claim = "return await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'}, action: 'claim_user_from_queue'});"
     empty = {"status": "SUCCESS", "result": {"status": "empty"}}
     assert async_call(driver, claim)["status"] == "ERROR", "claim requires startup consent"
 
@@ -198,18 +212,12 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     driver.close()
     driver.switch_to.window(control_handle)
 
-    migrated = async_call(driver, claim)
-    assert migrated["status"] == "SUCCESS", migrated
-    assert migrated["result"]["status"] == "claimed" and migrated["result"]["user"]["user_id"] == "900001", migrated
+    assert async_call(driver, claim)["status"] == "ERROR", "ownerless claims require approval"
+    approve_fixture = "await api.storage.local.set({accountStores: {'11': 'fixture'}, activeAccount: {actor:'11',key:'fixture',session:'accepted'}});"
+    async_call(driver, approve_fixture)
+    assert async_call(driver, claim) == empty, "legacy rows must stay separate"
     remaining_legacy = async_call(driver, "return (await api.storage.local.get('BlockQueue')).BlockQueue;")
     assert isinstance(remaining_legacy, list) and len(remaining_legacy) == 1 and remaining_legacy[0]["user_id"] is None, remaining_legacy
-    finished = async_call(driver, """
-        return await api.runtime.sendMessage({
-            action: 'finish_queued_action',
-            data: {token: args[0], outcome: {kind: 'discard'}},
-        });
-    """, migrated["result"]["token"])
-    assert finished == {"status": "SUCCESS", "result": True}, finished
     async_call(driver, "await api.storage.local.set({ BlockQueue: null });")
     assert async_call(driver, claim) == empty
 
@@ -218,13 +226,13 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     manual_user = {"user_id": "900003", "user": {"name": "Manual safe", "screen_name": "manual_safe"}, "reason": 1}
     mxga_user = {"user_id": "900002", "user": {"name": "MXGA safe", "screen_name": "mxga_safe"}, "reason": 1}
     safelist_check = async_call(driver, """
-        const added = await api.runtime.sendMessage({ action: 'add_user_to_queue', data: args[0] });
+        const added = await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},  action: 'add_user_to_queue', data: args[0] });
         if (added.status !== 'SUCCESS') throw new Error('Could not enqueue MXGA safelist fixture');
-        const manual = await api.runtime.sendMessage({
+        const manual = await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},
             action: 'change_safelist',
             data: { kind: 'manual-add', entries: [['900003', 'manual_safe']] },
         });
-        const mxga = await api.runtime.sendMessage({
+        const mxga = await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},
             action: 'change_safelist',
             data: { kind: 'mxga-add', ids: ['900002'] },
         });
@@ -240,7 +248,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
         driver.switch_to.new_window("tab")
     open_page(driver, origin + "/src/pages/queue/index.html", firefox)
     import_check = async_call(driver, """
-        return await api.runtime.sendMessage({ action: 'import_queue', data: { users: args[0] } });
+        return await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},  action: 'import_queue', data: { users: args[0] } });
     """, [manual_user, mxga_user])
     assert import_check["status"] == "SUCCESS", import_check
     assert import_check["result"]["added"] == 0 and import_check["result"]["safelisted"] == 2, import_check
@@ -252,21 +260,21 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
         "user": {"name": "Held fixture", "screen_name": "held_fixture"},
         "reason": 1,
     }
-    response = async_call(driver, "return await api.runtime.sendMessage({action: 'add_user_to_queue', data: args[0]});", held_fixture)
+    response = async_call(driver, "return await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'}, action: 'add_user_to_queue', data: args[0]});", held_fixture)
     assert response["status"] == "SUCCESS", response
     competing = async_call(driver, """
         return await Promise.all([
-            api.runtime.sendMessage({ action: 'claim_user_from_queue' }),
-            api.runtime.sendMessage({ action: 'claim_user_from_queue' }),
+            api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},  action: 'claim_user_from_queue' }),
+            api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},  action: 'claim_user_from_queue' }),
         ]);
     """)
     assert sorted(item["result"]["status"] for item in competing) == ["claimed", "waiting"], competing
     claimed_row = next(item["result"] for item in competing if item["result"]["status"] == "claimed")
     assert claimed_row["user"] == held_fixture, claimed_row
-    began = async_call(driver, "return await api.runtime.sendMessage({action: 'begin_queued_action', data: {token: args[0]}});", claimed_row["token"])
+    began = async_call(driver, "return await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'}, action: 'begin_queued_action', data: {token: args[0]}});", claimed_row["token"])
     assert began["status"] == "SUCCESS" and isinstance(began["result"], (int, float)), began
     held_done = async_call(driver, """
-        return await api.runtime.sendMessage({
+        return await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},
             action: 'finish_queued_action',
             data: { token: args[0], outcome: { kind: 'hold' } },
         });
@@ -292,7 +300,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     reclaimed = async_call(driver, claim)
     assert reclaimed["status"] == "SUCCESS" and reclaimed["result"]["status"] == "claimed" and reclaimed["result"]["user"]["user_id"] == "900004", reclaimed
     discarded = async_call(driver, """
-        return await api.runtime.sendMessage({
+        return await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},
             action: 'finish_queued_action',
             data: { token: args[0], outcome: { kind: 'discard' } },
         });
@@ -305,7 +313,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
         delivery = async_call(driver, """
             const [userId, handle, action] = args;
             const user = { user_id: userId, user: { name: action + ' wd', screen_name: handle }, reason: 1 };
-            const send = (a, d) => api.runtime.sendMessage({ action: a, data: d });
+            const send = (a, d) => api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},  action: a, data: d });
             await send('add_user_to_queue', user);
             const c = await send('claim_user_from_queue');
             if (c.result?.user?.user_id !== userId) throw new Error('Could not claim ' + userId);
@@ -321,14 +329,14 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     open_page(driver, origin + "/src/pages/history/index.html", firefox)
     wait.until(lambda d: "current state: muted" in d.find_element(By.ID, "block-history").text
                and "current state: blocked" in d.find_element(By.ID, "block-history").text)
-    wrong_undo = async_call(driver, "return await api.runtime.sendMessage({action: 'remove_user_from_history', data: {user_id: '900011', action: 'block'}});")
+    wrong_undo = async_call(driver, "return await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'}, action: 'remove_user_from_history', data: {user_id: '900011', action: 'block'}});")
     assert wrong_undo["status"] == "SUCCESS", wrong_undo
     driver.refresh()
     wait.until(lambda d: "current state: muted" in d.find_element(By.ID, "block-history").text)
     undo_results = async_call(driver, """
         return await Promise.all([
-            api.runtime.sendMessage({ action: 'remove_user_from_history', data: { user_id: '900011', action: 'mute' } }),
-            api.runtime.sendMessage({ action: 'remove_user_from_history', data: { user_id: '900012', action: 'block' } }),
+            api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},  action: 'remove_user_from_history', data: { user_id: '900011', action: 'mute' } }),
+            api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},  action: 'remove_user_from_history', data: { user_id: '900012', action: 'block' } }),
         ]);
     """)
     assert all(r["status"] == "SUCCESS" for r in undo_results), undo_results
@@ -342,7 +350,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     reset_cooldown(driver)
     cooldown_info = async_call(driver, """
         const user = { user_id: '900013', user: { name: 'Cooldown wd', screen_name: 'cooldown_wd' }, reason: 1 };
-        const send = (a, d) => api.runtime.sendMessage({ action: a, data: d });
+        const send = (a, d) => api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},  action: a, data: d });
         await send('add_user_to_queue', user);
         const c = await send('claim_user_from_queue');
         if (c.result?.user?.user_id !== '900013') throw new Error('Could not claim cooldown fixture');
@@ -422,10 +430,11 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     driver.close()
     driver.switch_to.window(control_handle)
     wait.until(lambda d: async_call(d, "return (await api.storage.local.get('startupConsentVersion')).startupConsentVersion;") == 1)
+    async_call(driver, approve_fixture)
     reconsent_check = async_call(driver, """
         const user = { user_id: '900014', user: { name: 'Reconsent wd', screen_name: 'reconsent_wd' }, reason: 1 };
-        await api.runtime.sendMessage({ action: 'add_user_to_queue', data: user });
-        return await api.runtime.sendMessage({ action: 'claim_user_from_queue' });
+        await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},  action: 'add_user_to_queue', data: user });
+        return await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},  action: 'claim_user_from_queue' });
     """)
     assert reconsent_check["status"] == "SUCCESS" and reconsent_check["result"]["status"] == "waiting", reconsent_check
     assert reconsent_check["result"]["retryAt"] >= cooldown_info["retryAt"], "active 429 cooldown must survive withdrawal and reconsent"
@@ -433,7 +442,7 @@ def smoke(driver, origin, manifest, extension_id, firefox=False):
     resumed = async_call(driver, claim)
     assert resumed["status"] == "SUCCESS" and resumed["result"]["status"] == "claimed" and resumed["result"]["user"]["user_id"] == "900014", resumed
     assert async_call(driver, """
-        return await api.runtime.sendMessage({
+        return await api.runtime.sendMessage({binding:{actor:'11',key:'fixture',session:'accepted'},
             action: 'finish_queued_action',
             data: { token: args[0], outcome: { kind: 'discard' } },
         });
