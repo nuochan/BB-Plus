@@ -213,6 +213,7 @@ export const zhHans: Record<MessageKey, string> = {
 	'queue.import.saveFailed': '未能完成队列保存，请重试。',
 	'queue.import.interrupted': '导入已被本地数据重置中断。',
 	'queue.import.summary': '已添加 {added} 个账号，跳过 {safelisted} 个白名单账号与 {duplicates} 个重复条目。',
+	'queue.import.conflictingHandles': '已排除 {count} 个用户名冲突的账号，供人工核查。',
 	'queue.empty': '您的屏蔽队列为空。',
 	'queue.status.sending': '操作正在进行中，请刷新队列以查看结果。',
 	'queue.status.needsReview': '结果未知。请在重试或移除前先到 X 上核实该账号状态。',
@@ -297,6 +298,10 @@ export const zhHans: Record<MessageKey, string> = {
 	'import.rankingNote':
 		'BB-Plus 会先按置信度，再按举报人数与发布日期对符合条件的账号排序，并按该顺序追加至屏蔽队列末尾。在屏蔽历史中标记为不可用的账号将在七天内跳过。',
 	'import.previewFirst10': '预览排名前 10 的候选账号',
+	'import.conflictingHandlesSummary': '已排除供人工核查的冲突用户名',
+	'import.conflictingHandlesNote':
+		'以下规范化后的用户名对应多个不同的 X 数字 ID，已从自动入队中排除。',
+	'import.conflictingHandlesItem': '@{handle} · ID：{ids}',
 	'import.whitelistNote': 'BB-Plus 会将这些账号加入本地白名单，并移除队列中匹配的条目。',
 	'import.whitelistImport': '添加到本地白名单',
 	'import.whitelistClear': '清除已导入白名单',
@@ -315,7 +320,7 @@ export const zhHans: Record<MessageKey, string> = {
 	'import.preview.unlabelled': '未标注',
 	'import.preview.whitelistDesc': '经 MXGA 维护者确认为正常的账号',
 	'import.candidates.summary':
-		'从本名单选出 {selected} / {limit} 个候选账号。已排除 {safelisted} 个白名单账号、{unavailable} 个近期不可用账号、{duplicates} 个重复条目以及 {queued} 个已在队列中的账号。',
+		'从本名单选出 {selected} / {limit} 个候选账号。已排除 {safelisted} 个白名单账号、{unavailable} 个近期不可用账号、{alreadyHandled} 个已处理账号、{duplicates} 个重复条目、{queued} 个已在队列中的账号以及 {conflictingHandles} 个冲突用户名。',
 	'import.candidates.eligibleTotal': ' 共计 {eligible} 个符合条件。',
 	'import.candidates.confidenceValue': '置信度 {confidence}',
 	'import.candidates.confidenceUnavailable': '无置信度',

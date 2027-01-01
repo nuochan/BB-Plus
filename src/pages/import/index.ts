@@ -1,10 +1,21 @@
 import { pageKey, showAccount } from '../../account_page';
-import { api, HistoryStateBlocked, HistoryStateGone, ReasonExternal, ReasonMap, logstr } from '../../constants';
-import { QueuedAccountIds, WholeHistory, WholeQueue } from '../../background/db';
 import {
+	api,
+	DefaultOptions,
+	HistoryStateBlocked,
+	HistoryStateGone,
+	HistoryStateUnblocked,
+	ReasonExternal,
+	ReasonMap,
+	logstr,
+} from '../../constants';
+import { QueuedAccountIndex, WholeHistory, WholeQueue } from '../../background/db';
+import {
+	alreadyHandledIds,
 	formatMxgaReason,
 	parseMxgaApiList,
 	parseMxgaList,
+	rankMxgaEntries,
 	recentUnavailableIds,
 	selectBlacklist,
 } from '../../models/mxga';
@@ -42,6 +53,8 @@ const queueButton = document.getElementById('queue-import') as HTMLButtonElement
 const candidateCounts = document.getElementById('candidate-counts') as HTMLElement;
 const rankedCandidates = document.getElementById('ranked-candidates') as HTMLDetailsElement;
 const rankedCandidateList = document.getElementById('ranked-candidate-list') as HTMLOListElement;
+const conflictingHandlesDetails = document.getElementById('conflicting-handles') as HTMLDetailsElement;
+const conflictingHandleList = document.getElementById('conflicting-handle-list') as HTMLUListElement;
 const whitelistButton = document.getElementById('whitelist-import') as HTMLButtonElement;
 const whitelistClear = document.getElementById('whitelist-clear') as HTMLButtonElement;
 const whitelistCount = document.getElementById('whitelist-count') as HTMLElement;
@@ -80,21 +93,25 @@ function requestedQueueCount(): number {
 }
 
 async function loadLocalExclusions() {
-	const [{ unblocked }, { mxgaWhitelist }, history, queued] = await Promise.all([
-		api.storage.sync.get({ unblocked: {} }),
+	const scope = await pageKey();
+	const [{ unblocked, mute }, { mxgaWhitelist }, history, queueIndex] = await Promise.all([
+		api.storage.sync.get({ unblocked: {}, mute: DefaultOptions.mute }),
 		api.storage.local.get({ mxgaWhitelist: [] as string[] }),
-		WholeHistory(await pageKey()),
-		QueuedAccountIds(await pageKey()),
+		WholeHistory(scope),
+		QueuedAccountIndex(scope),
 	]);
+	const targetAction: HistoryAction = mute ? 'mute' : 'block';
 	return {
 		safelisted: new Set([...Object.keys(unblocked), ...mxgaWhitelist]),
 		unavailable: recentUnavailableIds(history, HistoryStateGone),
-		queued,
+		alreadyHandled: alreadyHandledIds(history, targetAction, HistoryStateBlocked, HistoryStateUnblocked),
+		queued: queueIndex.ids,
+		queuedHandles: queueIndex.handles,
 	};
 }
 
 function showCandidateCounts(selection: ReturnType<typeof selectBlacklist>, limit: number) {
-	const { candidates, eligible, skipped } = selection;
+	const { candidates, eligible, skipped, conflicts } = selection;
 	const remaining =
 		eligible > candidates.length
 			? t(currentLocale, 'import.candidates.eligibleTotal', { eligible })
@@ -105,8 +122,10 @@ function showCandidateCounts(selection: ReturnType<typeof selectBlacklist>, limi
 			limit,
 			safelisted: skipped.safelisted,
 			unavailable: skipped.unavailable,
+			alreadyHandled: skipped.alreadyHandled,
 			duplicates: skipped.duplicates,
 			queued: skipped.queued,
+			conflictingHandles: skipped.conflictingHandles,
 		}) + remaining;
 	const rows = candidates.slice(0, 10).map(entry => {
 		const row = document.createElement('li');
@@ -119,6 +138,16 @@ function showCandidateCounts(selection: ReturnType<typeof selectBlacklist>, limi
 	});
 	rankedCandidateList.replaceChildren(...rows);
 	rankedCandidates.hidden = rows.length === 0;
+	const conflictRows = conflicts.map(conflict => {
+		const row = document.createElement('li');
+		row.textContent = t(currentLocale, 'import.conflictingHandlesItem', {
+			handle: conflict.handle,
+			ids: conflict.userIds.join(', '),
+		});
+		return row;
+	});
+	conflictingHandleList.replaceChildren(...conflictRows);
+	conflictingHandlesDetails.hidden = conflictRows.length === 0;
 	queueButton.disabled = queueing || candidates.length === 0;
 }
 
@@ -128,12 +157,16 @@ async function refreshBlacklistPreview() {
 	const revision = ++previewRevision;
 	queueButton.disabled = true;
 	rankedCandidates.hidden = true;
+	conflictingHandlesDetails.hidden = true;
 	candidateCounts.textContent = t(currentLocale, 'import.candidates.checking');
 	try {
-		const { safelisted, unavailable, queued } = await loadLocalExclusions();
+		const { safelisted, unavailable, alreadyHandled, queued, queuedHandles } = await loadLocalExclusions();
 		if (list !== source || revision !== previewRevision || queueing) return;
 		const limit = requestedQueueCount();
-		showCandidateCounts(selectBlacklist(source.entries, limit, safelisted, unavailable, queued), limit);
+		showCandidateCounts(
+			selectBlacklist(source.entries, limit, safelisted, unavailable, queued, alreadyHandled, queuedHandles),
+			limit,
+		);
 	} catch (error) {
 		if (list === source && revision === previewRevision) {
 			candidateCounts.textContent = t(currentLocale, 'import.candidates.checkFailed');
@@ -180,6 +213,9 @@ function resetPreview() {
 	rankedCandidates.open = false;
 	rankedCandidates.hidden = true;
 	rankedCandidateList.replaceChildren();
+	conflictingHandlesDetails.open = false;
+	conflictingHandlesDetails.hidden = true;
+	conflictingHandleList.replaceChildren();
 }
 
 function renderPreview() {
@@ -321,7 +357,15 @@ queueButton.addEventListener('click', async () => {
 	try {
 		const initial = await loadLocalExclusions();
 		if (list !== source || requestedQueueCount() !== limit) return;
-		const selection = selectBlacklist(source.entries, limit, initial.safelisted, initial.unavailable, initial.queued);
+		const selection = selectBlacklist(
+			source.entries,
+			limit,
+			initial.safelisted,
+			initial.unavailable,
+			initial.queued,
+			initial.alreadyHandled,
+			initial.queuedHandles,
+		);
 		showCandidateCounts(selection, limit);
 		if (
 			!selection.candidates.length ||
@@ -330,15 +374,25 @@ queueButton.addEventListener('click', async () => {
 			return;
 		}
 
-		const result = await importQueueAccounts(selection.candidates.map(entry => ({
-			user_id: entry.userId,
-			user: { name: entry.handle, screen_name: entry.handle },
-			reason: ReasonExternal,
-			external_reason: formatMxgaReason(entry),
-		})));
+		const rankedEntries = rankMxgaEntries(source.entries);
+		const result = await importQueueAccounts(
+			rankedEntries.map(entry => ({
+				user_id: entry.userId,
+				user: { name: entry.handle, screen_name: entry.handle },
+				reason: ReasonExternal,
+				external_reason: formatMxgaReason(entry),
+			})),
+			limit,
+		);
 		if (result.added > 0) await notifyQueueReady();
 		if (list === source) {
-			const skipped = result.safelisted + result.unavailable + result.duplicates;
+			const skipped =
+				result.safelisted +
+				result.unavailable +
+				result.alreadyHandled +
+				result.duplicates +
+				result.queued +
+				result.conflictingHandles;
 			const change = skipped
 				? t(currentLocale, 'import.status.addedSkipped', { skipped })
 				: '';

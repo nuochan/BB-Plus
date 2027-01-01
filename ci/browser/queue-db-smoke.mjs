@@ -458,10 +458,10 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
           static now() { return importTime; }
         };
         Math.random = () => 0.5;
-        const existing = { user_id: '7100', user: { name: 'Live fixture', screen_name: 'live_fixture' }, reason: 1 };
+        const existing = { user_id: '7100', user: { name: 'Live fixture', screen_name: 'live_fixture_7100' }, reason: 1 };
         await db.AddUserToQueue(existing);
         importTime += 2;
-        await db.AddUserToQueue({ ...existing, user_id: '7099' });
+        await db.AddUserToQueue({ ...existing, user_id: '7099', user: { name: 'Live fixture', screen_name: 'live_fixture_7099' } });
         importTime += 2;
         // Each batch starts with an ID that would sort before the preceding tail if keys tied.
         const ranked = ['7097', '7103', '7101'].map(user_id => ({
@@ -470,7 +470,11 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
         const inserted = await db.AddImportedUsersToQueue([...ranked, ranked[1]], new Set(), true);
         const repeated = await second.AddImportedUsersToQueue(ranked, new Set(), true);
         importTime += 2;
-        const laterBatch = ['7098', '7096'].map(user_id => ({ ...ranked[0], user_id }));
+        const laterBatch = ['7098', '7096'].map(user_id => ({
+          ...ranked[0],
+          user_id,
+          user: { name: 'Ranked fixture', screen_name: 'ranked_' + user_id },
+        }));
         await second.AddImportedUsersToQueue(laterBatch, new Set(), true);
         const displayed = (await db.WholeQueue()).map(row => row.user_id);
         const claimed = [];
@@ -484,6 +488,115 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       } finally {
         globalThis.Date = RealDate;
         Math.random = originalRandom;
+      }
+      let purgeChecks;
+      Date.now = () => importTime;
+      try {
+        const purgeScope = 'purge-scope';
+        const makeRow = (user_id, screen_name) => ({
+          user_id,
+          user: { name: 'Name ' + user_id, screen_name },
+          reason: 1,
+        });
+        // Put 9110 into held state with a deliveryToken first so it is unambiguously claimed.
+        await db.AddUserToQueue(makeRow('9110', 'active_safelisted'), purgeScope);
+        const claimHeld = await db.ClaimUserFromQueue(purgeScope);
+        if (claimHeld.status !== 'claimed' || claimHeld.user.user_id !== '9110') {
+          throw new Error('Expected claim of 9110, got ' + JSON.stringify(claimHeld));
+        }
+        await db.BeginQueuedAction(claimHeld.token, 'mute', purgeScope);
+        await db.FinishQueuedAction(claimHeld.token, { kind: 'hold' }, '9110', purgeScope);
+        await db.AddUserToQueue(makeRow('9101', 'safe_user'), purgeScope);
+        await db.AddUserToQueue(makeRow('9102', 'gone_user'), purgeScope);
+        await db.AddUserToQueue(makeRow('9103', 'same_action_muted'), purgeScope);
+        await db.AddUserToQueue(makeRow('9104', 'other_action_blocked'), purgeScope);
+        await db.AddUserToQueue(makeRow('9105', 'legacy_no_action'), purgeScope);
+        await db.AddUserToQueue(makeRow('9106', 'undone_muted'), purgeScope);
+        await db.AddUserToQueue(makeRow('9107', 'ConflictHandle'), purgeScope);
+        await db.AddUserToQueue(makeRow('9108', '@conflicthandle'), purgeScope);
+        await db.AddUserToQueue(makeRow('9109', 'clean_keep'), purgeScope);
+        // Inject legacy numeric duplicate pair for 9111 (held numeric + pending string).
+        const purgeDb = await new Promise((resolve, reject) => {
+          const req = indexedDB.open('blue-blocker-db:' + purgeScope, 2);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        await new Promise((resolve, reject) => {
+          const tx = purgeDb.transaction(['block_queue', 'blocked_users'], 'readwrite');
+          tx.oncomplete = () => resolve();
+          tx.onabort = tx.onerror = () => reject(tx.error);
+          const qStore = tx.objectStore('block_queue');
+          qStore.put({ user_id: 9111, user: { name: 'Held num', screen_name: 'dup_9111' }, reason: 1, queue: -50 });
+          qStore.put({ user_id: '9111', user: { name: 'Pending str', screen_name: 'dup_9111' }, reason: 1, queue: 50 });
+          const hStore = tx.objectStore('blocked_users');
+          hStore.put({ ...makeRow('9102', 'gone_user'), state: 2, time: new Date(importTime - 1000) });
+          hStore.put({ ...makeRow('9103', 'same_action_muted'), state: 0, action: 'mute', time: new Date(importTime - 1000) });
+          hStore.put({ ...makeRow('9104', 'other_action_blocked'), state: 0, action: 'block', time: new Date(importTime - 1000) });
+          hStore.put({ ...makeRow('9105', 'legacy_no_action'), state: 0, time: new Date(importTime - 1000) });
+          hStore.put({ ...makeRow('9106', 'undone_muted'), state: 1, action: 'mute', time: new Date(importTime - 1000) });
+        });
+        purgeDb.close();
+
+        const purgeSummary = await db.PurgeAccountQueue(purgeScope, {
+          safelisted: new Set(['9101', '9110']),
+          targetAction: 'mute',
+          now: importTime,
+        });
+        const queueAfterPurge = await db.WholeQueue(purgeScope);
+        // Test B4: manual Retry on a purge-marked held row must delete it and return false.
+        const retryPurgedHeld = await db.RetryHeldQueueUser('9110', purgeScope);
+        const queueAfterRetry = await db.WholeQueue(purgeScope);
+
+        // Also test late 429 on a purge-marked held row 9120 in a clean scope.
+        const lateScope = 'purge-scope-late';
+        await db.AddUserToQueue(makeRow('9120', 'late_429_purged'), lateScope);
+        const claim9120 = await db.ClaimUserFromQueue(lateScope);
+        if (claim9120.status !== 'claimed' || claim9120.user.user_id !== '9120') {
+          throw new Error('Expected claim of 9120, got ' + JSON.stringify(claim9120));
+        }
+        await db.BeginQueuedAction(claim9120.token, 'mute', lateScope);
+        await db.FinishQueuedAction(claim9120.token, { kind: 'hold' }, '9120', lateScope);
+        await db.PurgeAccountQueue(lateScope, { safelisted: new Set(['9120']), targetAction: 'mute', now: importTime });
+        const late429At = importTime + 600_000;
+        const late429Accepted = await db.FinishQueuedAction(
+          claim9120.token,
+          { kind: 'release', retryAt: late429At },
+          '9120',
+          lateScope,
+        );
+        const queueAfterLate429 = await db.WholeQueue(lateScope);
+        const waitAfterLate429 = await db.ClaimUserFromQueue(lateScope);
+
+        // Test AddImportedUsersToQueue limit + parity + auto-purge.
+        const mxgaBatch = [
+          makeRow('9201', 'batch_one'),
+          makeRow('9201', 'BATCH_ONE'),
+          makeRow('9202', 'batch_two'),
+          makeRow('9203', 'batch_three'),
+          makeRow('9103', 'same_action_muted'),
+          makeRow('9204', 'shared_conflict'),
+          makeRow('9205', 'SHARED_CONFLICT'),
+        ];
+        const mxgaImport = await db.AddImportedUsersToQueue(
+          mxgaBatch,
+          new Set(['9202']),
+          true,
+          purgeScope,
+          { limit: 1, targetAction: 'mute', now: importTime },
+        );
+        purgeChecks = {
+          purgeSummary,
+          queueAfterPurge: queueAfterPurge.map(r => [r.user_id, r.delivery ?? 'ready']),
+          retryPurgedHeld,
+          has9110AfterRetry: queueAfterRetry.some(r => r.user_id === '9110'),
+          late429Accepted,
+          has9120AfterLate429: queueAfterLate429.some(r => r.user_id === '9120'),
+          waitAfterLate429,
+          late429At,
+          mxgaImport,
+        };
+      } finally {
+        Date.now = originalNow;
       }
       // Stay beyond the earlier simulated cooldowns when testing new databases.
       Date.now = () => importTime;
@@ -521,7 +634,7 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
       higherVersion.close();
       const failedStart = await importDb();
       const openFailure = await settle(failedStart.ClaimUserFromQueue());
-      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, bulkClear, rankedImport, openFailure, retainedHistoryIds, undoneState, undoRefreshedTime, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
+      return { legacyVerification, abort, afterAbort, cleanupFailure, afterCleanupFailure, afterRetry, first, coldClaim, reservedCount, remaining, afterMalformed, malformed, delivery, bulkClear, rankedImport, purgeChecks, openFailure, retainedHistoryIds, undoneState, undoRefreshedTime, removedLegacyEvent, cleared, queueBeforeClear, queueAfterClear };
     });
 
     assert.equal(result.legacyVerification.downloadsBeforeConsent, 0, 'neither legacy entry point may fetch before acceptance');
@@ -613,8 +726,38 @@ export async function checkQueueDatabase(context, entry = 'src/background/db.ts'
     const rankedOrder = ['7099', '7100', '7097', '7103', '7101', '7098', '7096'];
     assert.deepEqual(result.rankedImport.displayed, rankedOrder, 'the Queue must append each MXGA import in rank order');
     assert.deepEqual(result.rankedImport.claimed, rankedOrder, 'claims must serve existing accounts before ranked MXGA imports');
-    assert.deepEqual(result.rankedImport.inserted, { added: 3, safelisted: 0, unavailable: 0, duplicates: 1 });
-    assert.deepEqual(result.rankedImport.repeated, { added: 0, safelisted: 0, unavailable: 0, duplicates: 3 });
+    assert.deepEqual(result.rankedImport.inserted, {
+      added: 3, safelisted: 0, unavailable: 0, duplicates: 1, queued: 0, alreadyHandled: 0, conflictingHandles: 0, conflicts: [],
+    });
+    assert.deepEqual(result.rankedImport.repeated, {
+      added: 0, safelisted: 0, unavailable: 0, duplicates: 0, queued: 3, alreadyHandled: 0, conflictingHandles: 0, conflicts: [],
+    });
+    const pc = result.purgeChecks;
+    assert.equal(pc.purgeSummary.duplicates, 1, 'same-ID numeric/string pair must purge one duplicate');
+    assert.equal(pc.purgeSummary.safelisted, 2, 'safelisted purge must cover pending and token-owned held rows');
+    assert.equal(pc.purgeSummary.unavailable, 1, 'recent 7-day gone row must be purged');
+    assert.equal(pc.purgeSummary.alreadyHandled, 1, 'same-action HistoryStateBlocked row must be purged');
+    assert.equal(pc.purgeSummary.heldConflicts, 2, 'distinct-ID handle collision must be held, not deleted');
+    assert.equal(pc.purgeSummary.eligibleRemaining, 4, 'other-action, legacy, undone, and clean rows remain eligible');
+    assert.deepEqual(pc.purgeSummary.conflictingHandles, [{ handle: 'conflicthandle', userIds: ['9107', '9108'] }]);
+    assert.ok(pc.queueAfterPurge.some(([id, st]) => id === '9111' && st === 'needs-review'), 'held duplicate must win over pending copy');
+    assert.ok(pc.queueAfterPurge.some(([id, st]) => id === '9107' && st === 'needs-review'), 'conflicting handle 9107 must be held');
+    assert.ok(pc.queueAfterPurge.some(([id, st]) => id === '9108' && st === 'needs-review'), 'conflicting handle 9108 must be held');
+    assert.equal(pc.retryPurgedHeld, false, 'B4: manual Retry must delete purge-marked held row and return false');
+    assert.equal(pc.has9110AfterRetry, false, 'B4: purged held row must not be resurrected by manual Retry');
+    assert.equal(pc.late429Accepted, true, 'N6: late 429 correlation on purge-marked held row must succeed');
+    assert.equal(pc.has9120AfterLate429, false, 'N6: purge-marked held row must be deleted on late release');
+    assert.deepEqual(pc.waitAfterLate429, { status: 'waiting', retryAt: pc.late429At }, 'N6: late 429 cooldown must persist');
+    assert.deepEqual(pc.mxgaImport, {
+      added: 1,
+      safelisted: 1,
+      unavailable: 0,
+      duplicates: 1,
+      queued: 0,
+      alreadyHandled: 1,
+      conflictingHandles: 2,
+      conflicts: [{ handle: 'shared_conflict', userIds: ['9204', '9205'] }],
+    });
     assert.equal(result.openFailure.error, 'VersionError', 'database open failure must settle the queue claim');
     console.log('Queue database smoke passed: migration, reservation recovery, atomic History, review, cooldown and bulk clear');
   } finally {

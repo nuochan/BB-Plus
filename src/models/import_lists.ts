@@ -103,4 +103,8 @@ export interface QueueImportResult {
 	safelisted: number;
 	unavailable: number;
 	duplicates: number;
+	queued: number;
+	alreadyHandled: number;
+	conflictingHandles: number;
+	conflicts: Array<{ handle: string; userIds: string[] }>;
 }

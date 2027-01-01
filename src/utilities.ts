@@ -287,11 +287,11 @@ export async function updateSafelist(change: SafelistChange): Promise<unknown> {
 	return response.result;
 }
 
-export async function importQueueAccounts(users: BlockUser[]): Promise<QueueImportResult> {
+export async function importQueueAccounts(users: BlockUser[], limit?: number): Promise<QueueImportResult> {
 	const response = await api.runtime.sendMessage<RuntimeMessage, MessageResponse>({
 		action: ImportQueueAction,
 		binding: documentBinding(),
-		data: { users },
+		data: limit === undefined ? { users } : { users, limit },
 	});
 	if (!response || response.status !== SuccessStatus) {
 		throw new Error(response?.message ?? 'Could not save the queue import.');
